@@ -118,7 +118,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val snapshot by stateHolder.snapshot.collectAsState()
-            persistAppLanguage(applicationContext, snapshot.settings.language)
+            androidx.compose.runtime.LaunchedEffect(snapshot.settings.language) {
+                persistAppLanguage(applicationContext, snapshot.settings.language)
+            }
             ProvideSereneLocale(language = snapshot.settings.language) {
                 SerenityTheme(
                     themeMode = snapshot.settings.themeMode,

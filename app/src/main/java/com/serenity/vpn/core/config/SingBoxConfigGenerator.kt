@@ -9,7 +9,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -17,8 +16,9 @@ import kotlinx.serialization.json.putJsonObject
 
 /**
  * Deterministic `sing-box 1.14+` JSON generator implementing the exact Serenity spec:
- * - `mixed` TUN stack, default MTU 1400
- * - `FakeIP` with LAN/captive-portal bypass + `store_fakeip` + `store_rdrc`
+ * - `mixed` TUN stack, clamped MTU (1280..1500, RFC 8200 floor)
+ * - `FakeIP` with LAN, `.home.arpa` (RFC 8375), and captive-portal bypass
+ * - IPv4/IPv6 private & multicast route exclusions to avoid TUN loops
  * - `sniff` (300ms) first rule, `package_name` strictly in `route.rules`
  * - Optional `anti-quic` (UDP/443 reject on routed traffic only)
  * - Zero open local SOCKS/HTTP/Clash API ports on `127.0.0.1`
@@ -39,6 +39,10 @@ object SingBoxConfigGenerator {
         bypassPackages: List<String> = emptyList(),
         localRulesDir: String,
     ): String {
+        val uniqueNodes = allNodes.distinctBy { it.tag }
+        val uniqueGroupTags = activeGroupNodes.map { it.tag }.distinct()
+        val safeMtu = settings.tunMtu.coerceIn(1280, 1500)
+
         val strategy = when (settings.ipv6Mode) {
             Ipv6Mode.OFF -> "ipv4_only"
             Ipv6Mode.PREFER_IPV4 -> "prefer_ipv4"
@@ -87,6 +91,8 @@ object SingBoxConfigGenerator {
                         putJsonArray("domain_suffix") {
                             add(".local")
                             add(".lan")
+                            add(".home.arpa")
+                            add("localhost")
                             add("connectivitycheck.gstatic.com")
                             add("captive.apple.com")
                         }
@@ -110,7 +116,7 @@ object SingBoxConfigGenerator {
                     put("type", "tun")
                     put("tag", "tun-in")
                     put("interface_name", "tun0")
-                    put("mtu", settings.tunMtu)
+                    put("mtu", safeMtu)
                     put("stack", "mixed")
                     put("auto_route", true)
                     put("strict_route", true)
@@ -125,6 +131,12 @@ object SingBoxConfigGenerator {
                         add("172.16.0.0/12")
                         add("192.168.0.0/16")
                         add("169.254.0.0/16")
+                        add("224.0.0.0/4")
+                        if (settings.ipv6Mode != Ipv6Mode.OFF) {
+                            add("fc00::/7")
+                            add("fe80::/10")
+                            add("ff00::/8")
+                        }
                     }
                 }
             }
@@ -134,21 +146,28 @@ object SingBoxConfigGenerator {
                     put("type", "selector")
                     put("tag", "proxy")
                     putJsonArray("outbounds") {
-                        if (activeGroupNodes.isNotEmpty()) {
+                        if (uniqueGroupTags.isNotEmpty()) {
                             add(activeGroupTag)
                         }
-                        allNodes.forEach { add(it.tag) }
-                        if (allNodes.isEmpty()) add("direct")
+                        uniqueNodes.forEach { add(it.tag) }
+                        if (uniqueNodes.isEmpty()) add("direct")
                     }
-                    put("default", if (activeGroupNodes.isNotEmpty()) activeGroupTag else (allNodes.firstOrNull()?.tag ?: "direct"))
+                    put(
+                        "default",
+                        if (uniqueGroupTags.isNotEmpty()) {
+                            activeGroupTag
+                        } else {
+                            uniqueNodes.firstOrNull()?.tag ?: "direct"
+                        },
+                    )
                 }
 
-                if (activeGroupNodes.isNotEmpty()) {
+                if (uniqueGroupTags.isNotEmpty()) {
                     addJsonObject {
                         put("type", "urltest")
                         put("tag", activeGroupTag)
                         putJsonArray("outbounds") {
-                            activeGroupNodes.forEach { add(it.tag) }
+                            uniqueGroupTags.forEach { add(it) }
                         }
                         put("url", URL_TEST_ENDPOINT)
                         put("interval", DEFAULT_URL_TEST_INTERVAL)
@@ -158,7 +177,7 @@ object SingBoxConfigGenerator {
                     }
                 }
 
-                allNodes.forEach { node ->
+                uniqueNodes.forEach { node ->
                     addJsonObject {
                         put("type", node.protocol.name.lowercase())
                         put("tag", node.tag)
@@ -216,7 +235,7 @@ object SingBoxConfigGenerator {
                     if (bypassPackages.isNotEmpty()) {
                         addJsonObject {
                             putJsonArray("package_name") {
-                                bypassPackages.forEach { add(JsonPrimitive(it)) }
+                                bypassPackages.distinct().forEach { add(JsonPrimitive(it)) }
                             }
                             put("outbound", "direct")
                         }

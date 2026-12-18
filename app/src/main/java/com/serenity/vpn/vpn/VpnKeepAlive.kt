@@ -22,7 +22,12 @@ object VpnKeepAlive {
         runCatching {
             val file = File(context.filesDir, DESIRED_FILE)
             if (connected) {
-                file.writeText("1", Charsets.UTF_8)
+                val tmp = File(context.filesDir, "$DESIRED_FILE.tmp")
+                tmp.writeText("1", Charsets.UTF_8)
+                if (!tmp.renameTo(file)) {
+                    file.writeText("1", Charsets.UTF_8)
+                    tmp.delete()
+                }
             } else if (file.exists()) {
                 file.delete()
             }
@@ -51,20 +56,18 @@ object VpnKeepAlive {
     fun cancelWatchdog(context: Context) {
         val alarm = context.getSystemService(AlarmManager::class.java) ?: return
         runCatching { alarm.cancel(watchdogPendingIntent(context)) }
+        runCatching { alarm.cancel(restartPendingIntent(context)) }
+    }
+
+    fun cancelQuickRestart(context: Context) {
+        val alarm = context.getSystemService(AlarmManager::class.java) ?: return
+        runCatching { alarm.cancel(restartPendingIntent(context)) }
     }
 
     fun scheduleQuickRestart(context: Context, delayMs: Long = 1_500L) {
         val alarm = context.getSystemService(AlarmManager::class.java) ?: return
-        val intent = Intent(context, VpnWatchdogReceiver::class.java).apply {
-            action = VpnWatchdogReceiver.ACTION_RESTART_NOW
-        }
-        val pi = PendingIntent.getBroadcast(
-            context,
-            RESTART_REQ_CODE,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val triggerAt = SystemClock.elapsedRealtime() + delayMs
+        val pi = restartPendingIntent(context)
+        val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(500L)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
@@ -85,6 +88,18 @@ object VpnKeepAlive {
                 context.startService(intent)
             }
         }
+    }
+
+    private fun restartPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, VpnWatchdogReceiver::class.java).apply {
+            action = VpnWatchdogReceiver.ACTION_RESTART_NOW
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            RESTART_REQ_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun watchdogPendingIntent(context: Context): PendingIntent {

@@ -12,22 +12,41 @@ import java.io.File
  */
 class VpnWatchdogReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (!VpnKeepAlive.isDesiredConnected(context)) {
-            VpnKeepAlive.cancelWatchdog(context)
+        val desired = runCatching { VpnKeepAlive.isDesiredConnected(context) }.getOrDefault(false)
+        if (!desired) {
+            runCatching { VpnKeepAlive.cancelWatchdog(context) }
             return
         }
-        val configFile = File(context.filesDir, "last_active_config.json")
-        if (!configFile.exists() || configFile.length() < 10L) {
-            return
-        }
-        VpnKeepAlive.scheduleWatchdog(context)
+
+        val configFile = runCatching { File(context.filesDir, "last_active_config.json") }.getOrNull() ?: return
+        if (!isValidConfigFile(configFile)) return
+
+        runCatching { VpnKeepAlive.scheduleWatchdog(context) }
+
         val state = runCatching {
             File(context.filesDir, SereneVpnService.TILE_STATE_FILE).readText(Charsets.UTF_8).trim()
         }.getOrDefault(SereneVpnService.STATE_DISCONNECTED)
-        if (state != SereneVpnService.STATE_CONNECTED || intent?.action == ACTION_RESTART_NOW) {
+
+        val forceRestart = intent?.action == ACTION_RESTART_NOW
+        if (state == SereneVpnService.STATE_CONNECTED && !forceRestart) {
+            runCatching { VpnKeepAlive.cancelQuickRestart(context) }
+            return
+        }
+
+        runCatching {
             VpnKeepAlive.startServiceCompat(context, action = SereneVpnService.ACTION_RECONNECT)
         }
     }
+
+    private fun isValidConfigFile(file: File): Boolean = runCatching {
+        if (!file.exists() || file.length() < 10L) return false
+        val head = file.inputStream().use { input ->
+            val buf = ByteArray(64)
+            val n = input.read(buf)
+            if (n <= 0) "" else String(buf, 0, n, Charsets.UTF_8)
+        }
+        head.trimStart().startsWith("{")
+    }.getOrDefault(false)
 
     companion object {
         const val ACTION_HEARTBEAT = "com.serenity.vpn.action.WATCHDOG_HEARTBEAT"

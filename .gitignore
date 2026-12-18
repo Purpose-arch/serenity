@@ -10,3 +10,4 @@ dist/
 *.keystore
 *.b64
 keystore.properties
+RESEARCH_*.md

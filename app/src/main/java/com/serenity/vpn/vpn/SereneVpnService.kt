@@ -79,7 +79,7 @@ class SereneVpnService : VpnService() {
 
         override fun onLost(network: Network) {
             lifecycleLog.record("NET_LOST")
-            if (isRunning && VpnKeepAlive.isDesiredConnected(this@SereneVpnService)) {
+            if (isRunning && VpnKeepAlive.isDesiredConnected(this@SereneVpnService) && !crashBreaker.isTripped()) {
                 VpnKeepAlive.scheduleQuickRestart(this@SereneVpnService, delayMs = 3_000L)
             }
         }
@@ -125,7 +125,9 @@ class SereneVpnService : VpnService() {
         }
 
         val configFile = File(filesDir, "last_active_config.json")
-        val configJson = if (configFile.exists()) configFile.readText(Charsets.UTF_8) else ""
+        val configJson = runCatching {
+            if (configFile.exists()) configFile.readText(Charsets.UTF_8) else ""
+        }.getOrDefault("")
         val mtu = intent?.getIntExtra(EXTRA_MTU, -1)?.takeIf { it > 0 }
             ?: extractMtuFromConfig(configJson)
             ?: 1400
@@ -134,9 +136,9 @@ class SereneVpnService : VpnService() {
         val preflight = coreBridge.checkConfig(configJson)
         if (preflight.isFailure) {
             lifecycleLog.record("CONFIG_INVALID", preflight.exceptionOrNull()?.message.orEmpty())
-            if (crashBreaker.recordFailure()) {
-                broadcastState(STATE_ERROR)
-            }
+            crashBreaker.recordFailure()
+            ensureForeground(locCtx.getString(R.string.vpn_notif_error), isConnected = false)
+            broadcastState(STATE_ERROR)
             if (!isRunning) stopSelf()
             return START_NOT_STICKY
         }
@@ -167,12 +169,16 @@ class SereneVpnService : VpnService() {
             START_STICKY
         } catch (t: Throwable) {
             lifecycleLog.record("TUN_FAIL", t.javaClass.simpleName)
-            crashBreaker.recordFailure()
+            val tripped = crashBreaker.recordFailure()
             stopTunnel(broadcast = false)
             ensureForeground(locCtx.getString(R.string.vpn_notif_error), isConnected = false)
             broadcastState(STATE_ERROR)
-            VpnKeepAlive.scheduleQuickRestart(this, delayMs = 5_000L)
-            START_STICKY
+            if (!tripped) {
+                VpnKeepAlive.scheduleQuickRestart(this, delayMs = 5_000L)
+                START_STICKY
+            } else {
+                START_NOT_STICKY
+            }
         } finally {
             releaseHandshakeWakeLock()
         }
@@ -208,8 +214,9 @@ class SereneVpnService : VpnService() {
         unregisterScreenReceiver()
         unregisterNetworkCallback()
         releaseHandshakeWakeLock()
-        stopTunnel(broadcast = !VpnKeepAlive.isDesiredConnected(this))
-        if (VpnKeepAlive.isDesiredConnected(this)) {
+        val shouldRestart = VpnKeepAlive.isDesiredConnected(this) && !crashBreaker.isTripped()
+        stopTunnel(broadcast = true)
+        if (shouldRestart) {
             VpnKeepAlive.scheduleQuickRestart(this, delayMs = 2_000L)
         }
         super.onDestroy()
@@ -326,7 +333,7 @@ class SereneVpnService : VpnService() {
         try {
             val locCtx = localizedFor()
             val manager = getSystemService(NotificationManager::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager != null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     locCtx.getString(R.string.vpn_channel_name),

@@ -271,14 +271,16 @@ class SerenityStateHolder(
                     return@launch
                 }
                 store.update { snap ->
-                    val updatedSub = sub.copy(
+                    val currentSub = snap.subscriptions.firstOrNull { it.id == sub.id }
+                        ?: return@update snap
+                    val updatedSub = currentSub.copy(
                         nodeCount = parsed.nodes.size,
-                        usedBytes = parsed.metadata.usedBytes ?: sub.usedBytes,
-                        totalBytes = parsed.metadata.totalBytes ?: sub.totalBytes,
-                        expireTimestampSec = parsed.metadata.expireTimestampSec ?: sub.expireTimestampSec,
+                        usedBytes = parsed.metadata.usedBytes ?: currentSub.usedBytes,
+                        totalBytes = parsed.metadata.totalBytes ?: currentSub.totalBytes,
+                        expireTimestampSec = parsed.metadata.expireTimestampSec ?: currentSub.expireTimestampSec,
                         updatedAtMillis = System.currentTimeMillis(),
-                        requestsHwid = parsed.metadata.requestsHwid || sub.requestsHwid,
-                        hasProviderRouting = parsed.metadata.hasProviderRouting || sub.hasProviderRouting,
+                        requestsHwid = parsed.metadata.requestsHwid || currentSub.requestsHwid,
+                        hasProviderRouting = parsed.metadata.hasProviderRouting || currentSub.hasProviderRouting,
                     )
                     snap.copy(
                         subscriptions = snap.subscriptions.map { if (it.id == sub.id) updatedSub else it },
@@ -300,7 +302,7 @@ class SerenityStateHolder(
         latencyJob = scope.launch {
             _isTestingLatency.value = true
             try {
-                val results = NodeLatencyTester.measureAll(currentNodes)
+                val results = NodeLatencyTester.measureAll(context, currentNodes)
                 store.update { snap ->
                     snap.copy(
                         nodes = snap.nodes.map { node ->
@@ -345,9 +347,13 @@ class SerenityStateHolder(
     fun deleteSubscription(subId: String) {
         scope.launch {
             store.update { snap ->
+                val remainingNodes = snap.nodes.filterNot { it.subscriptionId == subId }
+                val keepManual = snap.manualNodeId != null && remainingNodes.any { it.nodeId == snap.manualNodeId }
                 snap.copy(
                     subscriptions = snap.subscriptions.filterNot { it.id == subId },
-                    nodes = snap.nodes.filterNot { it.subscriptionId == subId },
+                    nodes = remainingNodes,
+                    manualNodeId = if (keepManual) snap.manualNodeId else null,
+                    globalSelectionMode = if (keepManual) snap.globalSelectionMode else SelectionMode.AUTO_URLTEST,
                 )
             }
         }
@@ -379,10 +385,16 @@ class SerenityStateHolder(
                     ArrayList(snap.bypassPackages),
                 )
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            val started = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            }
+            if (started.isFailure) {
+                _vpnState.value = VpnState.ERROR
+                _statusBanner.value = started.exceptionOrNull()?.message
             }
         }
     }

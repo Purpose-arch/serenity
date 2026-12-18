@@ -112,26 +112,6 @@ fun HomeScreen(
         formatDuration((nowMs - connectedSinceMs).coerceAtLeast(0L))
     } else null
 
-    val pulseTransition = rememberInfiniteTransition(label = "OrbPulse")
-    val ring1 by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isConnecting) 1400 else 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "Ring1",
-    )
-    val ring2 by pulseTransition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 1.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isConnecting) 1400 else 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "Ring2",
-    )
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -188,6 +168,25 @@ fun HomeScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 if (isConnected || isConnecting) {
+                    val pulseTransition = rememberInfiniteTransition(label = "OrbPulse")
+                    val ring1 by pulseTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(if (isConnecting) 1400 else 2800, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart,
+                        ),
+                        label = "Ring1",
+                    )
+                    val ring2 by pulseTransition.animateFloat(
+                        initialValue = 0.5f,
+                        targetValue = 1.5f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(if (isConnecting) 1400 else 2800, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart,
+                        ),
+                        label = "Ring2",
+                    )
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val baseR = size.minDimension * 0.36f
                         val maxExpand = size.minDimension * 0.15f

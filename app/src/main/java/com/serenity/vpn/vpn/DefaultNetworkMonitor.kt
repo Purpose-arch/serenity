@@ -14,8 +14,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Tracks active underlying network (`WIFI` / `CELLULAR` / `CAPTIVE_PORTAL` / `OTHER`)
+ * Tracks active underlying physical network (`WIFI` / `CELLULAR` / `CAPTIVE_PORTAL` / `OTHER`)
  * with a strict 2500ms debounce to avoid subgroup thrashing in elevators/subways.
+ * Skips `TRANSPORT_VPN` so active tunnel interfaces never mask the real network kind or Private DNS.
  */
 class DefaultNetworkMonitor(
     context: Context,
@@ -40,8 +41,12 @@ class DefaultNetworkMonitor(
 
     fun start() {
         if (registered) return
+        val manager = cm ?: return
+        val ok = runCatching {
+            manager.registerDefaultNetworkCallback(callback)
+        }.isSuccess
+        if (!ok) return
         registered = true
-        cm.registerDefaultNetworkCallback(callback)
         refreshImmediate()
     }
 
@@ -50,7 +55,8 @@ class DefaultNetworkMonitor(
         registered = false
         pendingJob?.cancel()
         pendingJob = null
-        runCatching { cm.unregisterNetworkCallback(callback) }
+        val manager = cm ?: return
+        runCatching { manager.unregisterNetworkCallback(callback) }
     }
 
     private fun refreshImmediate() {
@@ -74,10 +80,20 @@ class DefaultNetworkMonitor(
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun inspectCurrentNetwork(): Pair<NetworkKind, Boolean> {
-        val network = cm.activeNetwork ?: return NetworkKind.OTHER to false
-        val caps = cm.getNetworkCapabilities(network) ?: return NetworkKind.OTHER to false
-        val linkProps = cm.getLinkProperties(network)
+        val manager = cm ?: return NetworkKind.OTHER to false
+        val physical = runCatching {
+            manager.allNetworks.firstOrNull { net ->
+                val c = manager.getNetworkCapabilities(net) ?: return@firstOrNull false
+                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            } ?: manager.activeNetwork
+        }.getOrNull() ?: return NetworkKind.OTHER to false
+
+        val caps = runCatching { manager.getNetworkCapabilities(physical) }.getOrNull()
+            ?: return NetworkKind.OTHER to false
+        val linkProps = runCatching { manager.getLinkProperties(physical) }.getOrNull()
         val dnsConflict = !linkProps?.privateDnsServerName.isNullOrBlank()
         val isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         val kind = when {

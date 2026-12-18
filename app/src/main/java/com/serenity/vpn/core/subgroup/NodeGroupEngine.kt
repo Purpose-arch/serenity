@@ -150,7 +150,7 @@ object NodeGroupEngine {
         }
         // Fallback: keep all nodes not explicitly excluded by country/protocol/keyword
         val safeFallback = nodes.filter { node ->
-            val reason = compiled.checkExclusion(node)
+            val reason = excluded[node.nodeId]
             reason != ExclusionReason.COUNTRY_EXCLUDED &&
                 reason != ExclusionReason.PROTOCOL_EXCLUDED &&
                 reason != ExclusionReason.KEYWORD_EXCLUDED &&

@@ -178,7 +178,14 @@ object SubscriptionParser {
         subscriptionId: String,
         protocol: NodeProtocol,
     ): ParseLineResult {
-        val uri = runCatching { URI(line) }.getOrNull() ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)
+        val expandedLine = if (protocol == NodeProtocol.SHADOWSOCKS) {
+            expandLegacyShadowsocks(line)
+        } else {
+            line
+        }
+        val sanitized = sanitizeUri(expandedLine)
+        val uri = runCatching { URI(sanitized) }.getOrNull()
+            ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)
         val host = uri.host ?: return ParseLineResult.Skip(SkipReason.MISSING_FIELD)
         val port = uri.port
         if (port !in 1..65535) return ParseLineResult.Skip(SkipReason.INVALID_PORT)
@@ -202,6 +209,36 @@ object SubscriptionParser {
                 countryCode = CountryDictionary.detectCountryCode(rawName),
             ),
         )
+    }
+
+    /**
+     * Expands legacy Shadowsocks `ss://BASE64(method:password@host:port)#remark`
+     * into SIP002 form so [URI] can parse host/port/userinfo consistently.
+     */
+    private fun expandLegacyShadowsocks(line: String): String {
+        val afterScheme = line.removePrefix("ss://")
+        val fragmentIdx = afterScheme.indexOf('#')
+        val mainPart = if (fragmentIdx >= 0) afterScheme.substring(0, fragmentIdx) else afterScheme
+        val fragment = if (fragmentIdx >= 0) afterScheme.substring(fragmentIdx) else ""
+        if (mainPart.contains('@')) return line
+        val decoded = Base64AndUrl.decodeFlexibleBase64(mainPart) ?: return line
+        val atIdx = decoded.lastIndexOf('@')
+        if (atIdx <= 0) return line
+        val userInfo = Base64AndUrl.decodeFragment(decoded.substring(0, atIdx))
+        val hostPort = decoded.substring(atIdx + 1)
+        return "ss://$userInfo@$hostPort$fragment"
+    }
+
+    /**
+     * Percent-encodes raw spaces inside query/fragment so `java.net.URI` does not reject
+     * real-world proxy links with human-readable node remarks.
+     */
+    private fun sanitizeUri(raw: String): String {
+        val hashIdx = raw.indexOf('#')
+        if (hashIdx < 0) return raw.replace(" ", "%20")
+        val prefix = raw.substring(0, hashIdx).replace(" ", "%20")
+        val fragment = raw.substring(hashIdx + 1).replace(" ", "%20")
+        return "$prefix#$fragment"
     }
 
     private fun parseVmess(line: String, subscriptionId: String): ParseLineResult {
@@ -235,11 +272,19 @@ object SubscriptionParser {
     }
 
     private fun deduplicateTags(nodes: List<Node>): List<Node> {
-        val counts = HashMap<String, Int>()
+        val used = HashSet<String>()
         return nodes.map { node ->
-            val seen = (counts[node.tag] ?: 0) + 1
-            counts[node.tag] = seen
-            if (seen == 1) node else node.copy(tag = "${node.tag} #$seen")
+            if (used.add(node.tag)) {
+                node
+            } else {
+                var suffix = 2
+                var candidate = "${node.tag} #$suffix"
+                while (!used.add(candidate)) {
+                    suffix++
+                    candidate = "${node.tag} #$suffix"
+                }
+                node.copy(tag = candidate)
+            }
         }
     }
 }

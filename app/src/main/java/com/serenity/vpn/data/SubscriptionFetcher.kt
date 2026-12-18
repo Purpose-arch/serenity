@@ -1,6 +1,8 @@
 package com.serenity.vpn.data
 
 import com.serenity.vpn.BuildConfig
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -12,12 +14,15 @@ data class SubscriptionFetchResponse(
 )
 
 /**
- * Fetches remote subscription links with strict timeouts (6s connect / 12s read).
+ * Fetches remote subscription links with strict timeouts (6s connect / 12s read),
+ * bounded body size (4 MiB), explicit 301-308 redirect handling, and UTF-8 BOM stripping.
  * Never silently attaches HWID; only sends it when user explicitly enables it per subscription.
  */
 object SubscriptionFetcher {
     private const val CONNECT_TIMEOUT_MS = 6_000
     private const val READ_TIMEOUT_MS = 12_000
+    private const val MAX_BODY_BYTES = 4 * 1024 * 1024
+    private const val MAX_REDIRECTS = 4
 
     suspend fun fetch(
         url: String,
@@ -25,32 +30,71 @@ object SubscriptionFetcher {
         deviceHwid: String? = null,
     ): Result<SubscriptionFetchResponse> = withContext(Dispatchers.IO) {
         runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Serenity/${BuildConfig.VERSION_NAME} (Android)")
-                if (sendHwid && !deviceHwid.isNullOrBlank()) {
-                    setRequestProperty("X-HWID", deviceHwid)
-                }
+            val trimmed = url.trim()
+            var currentUrl = URL(trimmed)
+            require(currentUrl.protocol == "https" || currentUrl.protocol == "http") {
+                "unsupported scheme: ${currentUrl.protocol}"
             }
-            try {
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    error("HTTP $code")
-                }
-                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val headers = LinkedHashMap<String, String>()
-                conn.headerFields.forEach { (key, values) ->
-                    if (!key.isNullOrBlank() && !values.isNullOrEmpty()) {
-                        headers[key.lowercase()] = values.first()
+
+            var redirects = 0
+            while (true) {
+                val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "Serenity/${BuildConfig.VERSION_NAME} (Android)")
+                    setRequestProperty("Accept-Encoding", "identity")
+                    if (sendHwid && !deviceHwid.isNullOrBlank()) {
+                        setRequestProperty("X-HWID", deviceHwid)
                     }
                 }
-                SubscriptionFetchResponse(body = body, headers = headers)
-            } finally {
-                conn.disconnect()
+                try {
+                    val code = conn.responseCode
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                        val location = conn.getHeaderField("Location")
+                            ?: error("HTTP $code missing location")
+                        require(redirects < MAX_REDIRECTS) { "too many redirects" }
+                        currentUrl = URL(currentUrl, location)
+                        require(currentUrl.protocol == "https" || currentUrl.protocol == "http") {
+                            "unsupported redirect scheme: ${currentUrl.protocol}"
+                        }
+                        redirects++
+                        continue
+                    }
+                    if (code !in 200..299) {
+                        error("HTTP $code")
+                    }
+                    val rawBytes = conn.inputStream.use { readLimited(it, MAX_BODY_BYTES) }
+                    val body = rawBytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
+                    val headers = LinkedHashMap<String, String>()
+                    conn.headerFields.forEach { (key, values) ->
+                        if (!key.isNullOrBlank() && !values.isNullOrEmpty()) {
+                            headers[key.lowercase()] = values.first()
+                        }
+                    }
+                    return@runCatching SubscriptionFetchResponse(body = body, headers = headers)
+                } finally {
+                    conn.disconnect()
+                }
             }
+            error("unreachable")
+        }.onFailure { throwable ->
+            if (throwable is kotlinx.coroutines.CancellationException) throw throwable
         }
+    }
+
+    private fun readLimited(stream: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n < 0) break
+            total += n
+            require(total <= maxBytes) { "subscription too large" }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 }

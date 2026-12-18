@@ -6,13 +6,17 @@ import java.util.Base64
 
 object Base64AndUrl {
     /**
-     * Decodes standard or URL-safe Base64 with optional missing padding, stripping BOM and whitespace.
+     * Decodes standard or URL-safe Base64 with optional missing padding,
+     * stripping BOM, line breaks, ASCII spaces, and non-breaking spaces.
      */
     fun decodeFlexibleBase64(input: String): String? {
         val clean = input
             .removePrefix("\uFEFF")
             .replace("\r", "")
             .replace("\n", "")
+            .replace("\t", "")
+            .replace(" ", "")
+            .replace("\u00A0", "")
             .trim()
         if (clean.isEmpty()) return null
         val normalized = clean.replace('-', '+').replace('_', '/')
@@ -27,13 +31,15 @@ object Base64AndUrl {
     }
 
     /**
-     * Safely decodes `#fragment` up to 2 iterations to fix double percent-encoding.
+     * Safely decodes `#fragment` up to 2 iterations to fix double percent-encoding,
+     * while preserving literal `+` characters (e.g., `EU+US` or `100M+`).
      */
     fun decodeFragment(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
         var current: String = raw
         repeat(2) {
-            val decoded = runCatching { URLDecoder.decode(current, "UTF-8") }.getOrDefault(current)
+            val protected = current.replace("+", "%2B")
+            val decoded = runCatching { URLDecoder.decode(protected, "UTF-8") }.getOrDefault(current)
             if (decoded == current) return current
             current = decoded
         }
@@ -49,7 +55,11 @@ object Base64AndUrl {
         transport: String,
         path: String,
     ): String {
-        val material = "$protocol|$server|$port|$authId|$sni|$transport|$path"
+        val normProto = protocol.trim().lowercase()
+        val normServer = server.trim().lowercase()
+        val normSni = sni.trim().lowercase()
+        val normTransport = transport.trim().lowercase()
+        val material = "$normProto|$normServer|$port|$authId|$normSni|$normTransport|$path"
         val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
         return digest.take(12).joinToString("") { "%02x".format(it) }
     }
@@ -61,9 +71,11 @@ object Base64AndUrl {
             if (pair.isBlank()) continue
             val idx = pair.indexOf('=')
             if (idx <= 0) continue
-            val k = decodeFragment(pair.substring(0, idx))
-            val v = decodeFragment(pair.substring(idx + 1))
-            result[k] = v
+            val k = decodeFragment(pair.substring(0, idx)).trim()
+            val v = decodeFragment(pair.substring(idx + 1)).trim()
+            if (k.isNotEmpty()) {
+                result[k] = v
+            }
         }
         return result
     }
