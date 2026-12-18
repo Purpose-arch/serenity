@@ -149,13 +149,16 @@ fun SettingsScreen(
         }
 
         // Expressive grouped list of exact SereneType theme presets
+        val previewPalettes = remember(context, effectiveDark) {
+            ThemePreset.entries.associateWith { preset ->
+                resolveSerenePalette(context, preset, effectiveDark)
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap)) {
             val presets = ThemePreset.entries
             presets.forEachIndexed { index, preset ->
                 val active = settings.themePreset == preset
-                val preview = remember(context, preset, effectiveDark) {
-                    resolveSerenePalette(context, preset, effectiveDark)
-                }
+                val preview = previewPalettes.getValue(preset)
                 val rowBg by animateColorAsState(
                     targetValue = if (active) palette.accentSoft else palette.surfaceRow,
                     animationSpec = tween(160),

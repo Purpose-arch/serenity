@@ -41,7 +41,10 @@
     <string name="servers_fallback_notice">fallback list</string>
     <string name="servers_empty">no servers yet</string>
     <string name="servers_ms">%1$d ms</string>
+    <string name="servers_ms_timeout">timeout</string>
     <string name="servers_ms_unknown"></string>
+    <string name="servers_active_label">selected</string>
+    <string name="servers_ping_progress">testing %1$d / %2$d</string>
 
     <string name="subs_empty">tap + to add link, base64 or uri</string>
     <string name="subs_nodes_count">%1$d</string>
@@ -120,4 +123,5 @@
     <string name="vpn_notif_connected">%1$s</string>
     <string name="vpn_notif_reconnecting">reconnecting…</string>
     <string name="vpn_notif_error">error</string>
+    <string name="vpn_core_missing">vpn core (libbox.aar) not installed</string>
 </resources>

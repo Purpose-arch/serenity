@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.NetworkKind
@@ -68,6 +69,7 @@ fun HomeScreen(
     connectedSinceMs: Long?,
     onToggleConnection: () -> Unit,
     modifier: Modifier = Modifier,
+    isActiveTab: Boolean = true,
 ) {
     val palette = LocalSerenePalette.current
     val isConnected = vpnState == VpnState.CONNECTED
@@ -95,22 +97,9 @@ fun HomeScreen(
             vpnState == VpnState.ERROR -> palette.warning
             else -> palette.accent
         },
-        animationSpec = tween(420),
+        animationSpec = tween(360),
         label = "OrbAccent",
     )
-
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(isConnected, connectedSinceMs) {
-        if (isConnected && connectedSinceMs != null) {
-            while (true) {
-                nowMs = System.currentTimeMillis()
-                delay(1000L)
-            }
-        }
-    }
-    val uptimeText = if (isConnected && connectedSinceMs != null) {
-        formatDuration((nowMs - connectedSinceMs).coerceAtLeast(0L))
-    } else null
 
     Column(
         modifier = modifier
@@ -119,7 +108,6 @@ fun HomeScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Unified header bar matching every other tab
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -158,7 +146,6 @@ fun HomeScreen(
             }
         }
 
-        // Liquid Glass Power Orb centerpiece (glass belongs strictly to primary interactive controls)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(SereneTokens.Space20),
@@ -167,39 +154,11 @@ fun HomeScreen(
                 modifier = Modifier.size(SereneTokens.OrbStageSize),
                 contentAlignment = Alignment.Center,
             ) {
-                if (isConnected || isConnecting) {
-                    val pulseTransition = rememberInfiniteTransition(label = "OrbPulse")
-                    val ring1 by pulseTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 1f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(if (isConnecting) 1400 else 2800, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart,
-                        ),
-                        label = "Ring1",
+                if (isActiveTab && (isConnected || isConnecting)) {
+                    OrbPulseRings(
+                        accentColor = accentColor,
+                        isConnecting = isConnecting,
                     )
-                    val ring2 by pulseTransition.animateFloat(
-                        initialValue = 0.5f,
-                        targetValue = 1.5f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(if (isConnecting) 1400 else 2800, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart,
-                        ),
-                        label = "Ring2",
-                    )
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val baseR = size.minDimension * 0.36f
-                        val maxExpand = size.minDimension * 0.15f
-                        listOf(ring1, ring2 % 1f).forEach { p ->
-                            val r = baseR + p * maxExpand
-                            val alpha = (1f - p) * if (isConnecting) 0.38f else 0.24f
-                            drawCircle(
-                                color = accentColor.copy(alpha = alpha.coerceIn(0f, 1f)),
-                                radius = r,
-                                style = Stroke(width = 1.6.dp.toPx()),
-                            )
-                        }
-                    }
                 }
 
                 Box(
@@ -238,6 +197,7 @@ fun HomeScreen(
                             rimBottom = if (isConnected) accentColor.copy(alpha = 0.22f) else palette.rimBottom,
                             rimWidth = 1.15.dp,
                             specularTopAlpha = 0.20f,
+                            drawTopHairline = true,
                         )
                         .clickable(
                             interactionSource = interaction,
@@ -278,23 +238,23 @@ fun HomeScreen(
                     )
                 }
 
-                if (uptimeText != null) {
-                    Text(
-                        text = uptimeText,
-                        style = MaterialTheme.typography.labelLarge,
+                if (isConnected && connectedSinceMs != null && isActiveTab) {
+                    UptimeText(
+                        connectedSinceMs = connectedSinceMs,
                         color = palette.textSecondary,
                     )
                 } else if (!statusBanner.isNullOrBlank()) {
                     Text(
                         text = statusBanner.lowercase(),
                         style = MaterialTheme.typography.labelLarge,
-                        color = palette.textSecondary,
+                        color = if (vpnState == VpnState.ERROR) palette.warning else palette.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
 
-        // Calm matte profile card (zero glare), clears floating bottom bar
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -317,7 +277,7 @@ fun HomeScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = palette.textPrimary,
                     maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
                 )
                 Icon(
@@ -350,6 +310,64 @@ fun HomeScreen(
             }
         }
     }
+}
+
+@Composable
+private fun OrbPulseRings(
+    accentColor: Color,
+    isConnecting: Boolean,
+) {
+    val pulseTransition = rememberInfiniteTransition(label = "OrbPulse")
+    val ring1 by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (isConnecting) 1400 else 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "Ring1",
+    )
+    val ring2 by pulseTransition.animateFloat(
+        initialValue = 0.5f,
+        targetValue = 1.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (isConnecting) 1400 else 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "Ring2",
+    )
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val baseR = size.minDimension * 0.36f
+        val maxExpand = size.minDimension * 0.15f
+        listOf(ring1, ring2 % 1f).forEach { p ->
+            val r = baseR + p * maxExpand
+            val alpha = (1f - p) * if (isConnecting) 0.38f else 0.24f
+            drawCircle(
+                color = accentColor.copy(alpha = alpha.coerceIn(0f, 1f)),
+                radius = r,
+                style = Stroke(width = 1.6.dp.toPx()),
+            )
+        }
+    }
+}
+
+@Composable
+private fun UptimeText(
+    connectedSinceMs: Long,
+    color: Color,
+) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(connectedSinceMs) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+    Text(
+        text = formatDuration((nowMs - connectedSinceMs).coerceAtLeast(0L)),
+        style = MaterialTheme.typography.labelLarge,
+        color = color,
+    )
 }
 
 private fun formatDuration(millis: Long): String {

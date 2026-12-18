@@ -3,9 +3,12 @@ package com.serenity.vpn.core.config
 import com.serenity.vpn.core.model.AppSettings
 import com.serenity.vpn.core.model.Ipv6Mode
 import com.serenity.vpn.core.model.Node
+import com.serenity.vpn.core.model.NodeProtocol
 import com.serenity.vpn.core.model.RouteMode
+import com.serenity.vpn.core.parser.Base64AndUrl
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
@@ -16,6 +19,8 @@ import kotlinx.serialization.json.putJsonObject
 
 /**
  * Deterministic `sing-box 1.14+` JSON generator implementing the exact Serenity spec:
+ * - Full protocol outbounds from [Node.rawParams] (`vless`, `vmess`, `trojan`,
+ *   `shadowsocks`, `hysteria2`, `tuic`, `wireguard`) with TLS, Reality, uTLS, WS/gRPC/HTTP
  * - `mixed` TUN stack, clamped MTU (1280..1500, RFC 8200 floor)
  * - `FakeIP` with LAN, `.home.arpa` (RFC 8375), and captive-portal bypass
  * - IPv4/IPv6 private & multicast route exclusions to avoid TUN loops
@@ -179,13 +184,7 @@ object SingBoxConfigGenerator {
 
                 uniqueNodes.forEach { node ->
                     addJsonObject {
-                        put("type", node.protocol.name.lowercase())
-                        put("tag", node.tag)
-                        put("server", node.server)
-                        put("server_port", node.port)
-                        put("connect_timeout", "5s")
-                        put("tcp_keep_alive", "30s")
-                        put("tcp_keep_alive_interval", "15s")
+                        writeNodeOutbound(node)
                     }
                 }
 
@@ -274,5 +273,151 @@ object SingBoxConfigGenerator {
             }
         }
         return compactJson.encodeToString(JsonObject.serializer(), root)
+    }
+
+    private fun JsonObjectBuilder.writeNodeOutbound(node: Node) {
+        val p = node.rawParams
+        val auth = Base64AndUrl.decodeFragment(p["auth"])
+        val sni = p["sni"].orEmpty().ifBlank { node.server }
+        val security = p["security"].orEmpty().lowercase()
+        val netType = p["type"].orEmpty().ifBlank { node.transport }.lowercase()
+
+        put("type", node.protocol.name.lowercase())
+        put("tag", node.tag)
+        put("server", node.server)
+        put("server_port", node.port)
+        put("connect_timeout", "5s")
+        put("tcp_keep_alive", "30s")
+        put("tcp_keep_alive_interval", "15s")
+
+        when (node.protocol) {
+            NodeProtocol.VLESS -> {
+                if (auth.isNotBlank()) put("uuid", auth)
+                p["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
+                writeTlsIfNeeded(p, sni, security, forceTls = security == "tls" || security == "reality")
+                writeTransportIfNeeded(p, netType)
+            }
+            NodeProtocol.VMESS -> {
+                if (auth.isNotBlank()) put("uuid", auth)
+                put("security", p["scy"].orEmpty().ifBlank { "auto" })
+                p["aid"]?.toIntOrNull()?.let { put("alter_id", it) }
+                writeTlsIfNeeded(p, sni, security, forceTls = security == "tls")
+                writeTransportIfNeeded(p, netType)
+            }
+            NodeProtocol.TROJAN -> {
+                if (auth.isNotBlank()) put("password", auth)
+                writeTlsIfNeeded(p, sni, security, forceTls = true)
+                writeTransportIfNeeded(p, netType)
+            }
+            NodeProtocol.SHADOWSOCKS -> {
+                val sep = auth.indexOf(':')
+                if (sep > 0) {
+                    put("method", auth.substring(0, sep))
+                    put("password", auth.substring(sep + 1))
+                } else if (auth.isNotBlank()) {
+                    put("password", auth)
+                }
+            }
+            NodeProtocol.HYSTERIA2 -> {
+                if (auth.isNotBlank()) put("password", auth)
+                val obfsType = p["obfs"].orEmpty()
+                val obfsPass = p["obfs-password"].orEmpty()
+                if (obfsType.isNotBlank()) {
+                    putJsonObject("obfs") {
+                        put("type", obfsType)
+                        if (obfsPass.isNotBlank()) put("password", obfsPass)
+                    }
+                }
+                writeTlsIfNeeded(p, sni, security, forceTls = true)
+            }
+            NodeProtocol.TUIC -> {
+                val sep = auth.indexOf(':')
+                if (sep > 0) {
+                    put("uuid", auth.substring(0, sep))
+                    put("password", auth.substring(sep + 1))
+                } else if (auth.isNotBlank()) {
+                    put("uuid", auth)
+                }
+                p["congestion_control"]?.takeIf { it.isNotBlank() }?.let {
+                    put("congestion_control", it)
+                }
+                writeTlsIfNeeded(p, sni, security, forceTls = true)
+            }
+            NodeProtocol.WIREGUARD -> {
+                if (auth.isNotBlank()) put("private_key", auth)
+                p["publickey"]?.takeIf { it.isNotBlank() }?.let { put("peer_public_key", it) }
+            }
+        }
+    }
+
+    private fun JsonObjectBuilder.writeTlsIfNeeded(
+        p: Map<String, String>,
+        sni: String,
+        security: String,
+        forceTls: Boolean,
+    ) {
+        if (!forceTls && security != "tls" && security != "reality") return
+        val insecure = p["insecure"] == "1" || p["insecure"].equals("true", true) ||
+            p["allowInsecure"] == "1" || p["allowInsecure"].equals("true", true)
+        val fp = p["fp"].orEmpty()
+        val alpnList = p["alpn"].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val pbk = p["pbk"].orEmpty()
+        val sid = p["sid"].orEmpty()
+
+        putJsonObject("tls") {
+            put("enabled", true)
+            put("server_name", sni)
+            if (insecure) put("insecure", true)
+            if (alpnList.isNotEmpty()) {
+                putJsonArray("alpn") { alpnList.forEach { add(it) } }
+            }
+            if (fp.isNotBlank()) {
+                putJsonObject("utls") {
+                    put("enabled", true)
+                    put("fingerprint", fp)
+                }
+            }
+            if (security == "reality" && pbk.isNotBlank()) {
+                putJsonObject("reality") {
+                    put("enabled", true)
+                    put("public_key", pbk)
+                    if (sid.isNotBlank()) put("short_id", sid)
+                }
+            }
+        }
+    }
+
+    private fun JsonObjectBuilder.writeTransportIfNeeded(
+        p: Map<String, String>,
+        netType: String,
+    ) {
+        val path = p["path"].orEmpty()
+        val host = p["host"].orEmpty()
+        val serviceName = p["serviceName"].orEmpty()
+        when (netType) {
+            "ws" -> putJsonObject("transport") {
+                put("type", "ws")
+                if (path.isNotBlank()) put("path", path)
+                if (host.isNotBlank()) {
+                    putJsonObject("headers") { put("Host", host) }
+                }
+            }
+            "grpc" -> putJsonObject("transport") {
+                put("type", "grpc")
+                if (serviceName.isNotBlank()) put("service_name", serviceName)
+            }
+            "httpupgrade" -> putJsonObject("transport") {
+                put("type", "httpupgrade")
+                if (path.isNotBlank()) put("path", path)
+                if (host.isNotBlank()) put("host", host)
+            }
+            "http", "h2" -> putJsonObject("transport") {
+                put("type", "http")
+                if (path.isNotBlank()) put("path", path)
+                if (host.isNotBlank()) {
+                    putJsonArray("host") { add(host) }
+                }
+            }
+        }
     }
 }

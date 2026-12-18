@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -14,7 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,8 +52,8 @@ import com.serenity.vpn.core.model.SelectionMode
 import com.serenity.vpn.core.model.Subscription
 import com.serenity.vpn.core.subgroup.CompiledNodeGroupRule
 import com.serenity.vpn.core.subgroup.NodeGroupEngine
+import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.theme.LocalSerenePalette
-import com.serenity.vpn.theme.SereneMotion
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
@@ -75,6 +73,8 @@ fun ServersScreen(
     selectionMode: SelectionMode,
     manualNodeId: String?,
     isTestingLatency: Boolean,
+    liveLatencies: Map<String, Int> = emptyMap(),
+    pingProgress: Pair<Int, Int>? = null,
     onSetSelectionMode: (SelectionMode) -> Unit,
     onSelectNode: (String) -> Unit,
     onPinGroup: (String?) -> Unit,
@@ -122,13 +122,29 @@ fun ServersScreen(
         }
     }
 
-    val autoBestNodeId = remember(visibleNodes, selectionMode) {
+    val autoBestNode = remember(visibleNodes, liveLatencies, selectionMode) {
         if (selectionMode == SelectionMode.AUTO_URLTEST) {
-            visibleNodes.filter { it.latencyMs != null }.minByOrNull { it.latencyMs!! }?.nodeId
+            val fastest = visibleNodes
+                .mapNotNull { n ->
+                    val ms = liveLatencies[n.nodeId] ?: n.latencyMs
+                    if (ms != null && ms > 0) n to ms else null
+                }
+                .minByOrNull { it.second }
+                ?.first
+            fastest ?: visibleNodes.firstOrNull()
         } else {
             null
         }
     }
+
+    val selectedNode = remember(uniqueNodes, visibleNodes, selectionMode, manualNodeId, autoBestNode) {
+        if (selectionMode == SelectionMode.MANUAL && manualNodeId != null) {
+            uniqueNodes.firstOrNull { it.nodeId == manualNodeId }
+        } else {
+            autoBestNode
+        }
+    }
+    val selectedNodeId = selectedNode?.nodeId
 
     Column(
         modifier = modifier
@@ -229,6 +245,68 @@ fun ServersScreen(
             height = SereneTokens.SegmentedHeight,
         )
 
+        if (selectedNode != null) {
+            val activeMs = liveLatencies[selectedNode.nodeId] ?: selectedNode.latencyMs
+            val activeBadgeColor = latencyColor(activeMs, palette)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .sereneRowSurface(
+                        shape = SereneShapes.Inner,
+                        fillColor = palette.accentSoft,
+                        borderColor = palette.accent.copy(alpha = 0.42f),
+                        borderWidth = 0.75.dp,
+                    )
+                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
+                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = SereneIcons.Check,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(SereneTokens.IconInline),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = selectedNode.name.lowercase(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = buildString {
+                        append(stringResource(R.string.servers_active_label).lowercase())
+                        append(" · ")
+                        append(
+                            stringResource(
+                                if (selectionMode == SelectionMode.MANUAL) R.string.mode_manual else R.string.mode_auto,
+                            ).lowercase(),
+                        )
+                        if (pingProgress != null && isTestingLatency) {
+                            append(" · ")
+                            append(
+                                stringResource(
+                                    R.string.servers_ping_progress,
+                                    pingProgress.first,
+                                    pingProgress.second,
+                                ).lowercase(),
+                            )
+                        }
+                    }
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                LatencyBadge(latencyMs = activeMs, color = activeBadgeColor)
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -287,48 +365,22 @@ fun ServersScreen(
                 verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
             ) {
                 itemsIndexed(visibleNodes, key = { index, node -> "${node.nodeId}_$index" }) { index, node ->
-                    val isManualSelected = selectionMode == SelectionMode.MANUAL && manualNodeId == node.nodeId
-                    val isAutoSelected = selectionMode == SelectionMode.AUTO_URLTEST && autoBestNodeId == node.nodeId
-                    val isSelected = isManualSelected || isAutoSelected
+                    val isSelected = selectedNodeId == node.nodeId
                     val itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size)
-                    val interaction = remember { MutableInteractionSource() }
-                    val pressed by interaction.collectIsPressedAsState()
-                    val rowScale by animateFloatAsState(
-                        targetValue = if (pressed) 0.985f else 1f,
-                        animationSpec = SereneMotion.AppleInteractive,
-                        label = "ServerRowScale",
-                    )
-                    val rowBg by animateColorAsState(
-                        targetValue = if (isSelected) palette.accentSoft else palette.surfaceRow,
-                        animationSpec = tween(160),
-                        label = "ServerRowBg",
-                    )
-                    val latencyMs = node.latencyMs
-                    val latencyColor = when {
-                        latencyMs == null -> palette.textSecondary
-                        latencyMs < 130 -> palette.connected
-                        latencyMs < 280 -> palette.warning
-                        else -> palette.danger
-                    }
+                    val nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs
+                    val badgeColor = latencyColor(nodeLatency, palette)
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                            .graphicsLayer {
-                                scaleX = rowScale
-                                scaleY = rowScale
-                            }
                             .sereneRowSurface(
                                 shape = itemShape,
-                                fillColor = rowBg,
-                                borderColor = if (isSelected) palette.accent.copy(alpha = 0.45f) else Color.Transparent,
+                                fillColor = if (isSelected) palette.accentSoft else palette.surfaceRow,
+                                borderColor = if (isSelected) palette.accent.copy(alpha = 0.48f) else Color.Transparent,
                                 borderWidth = 0.8.dp,
                             )
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = null,
-                                onClick = { onSelectNode(node.nodeId) },
-                            )
+                            .clickable(onClick = { onSelectNode(node.nodeId) })
                             .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
                         horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
                         verticalAlignment = Alignment.CenterVertically,
@@ -362,18 +414,7 @@ fun ServersScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
                         ) {
-                            if (latencyMs != null) {
-                                Text(
-                                    text = stringResource(R.string.servers_ms, latencyMs).lowercase(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = latencyColor,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier
-                                        .background(latencyColor.copy(alpha = 0.12f), SereneShapes.Capsule)
-                                        .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
-                                )
-                            }
+                            LatencyBadge(latencyMs = nodeLatency, color = badgeColor)
                             if (isSelected) {
                                 Icon(
                                     imageVector = SereneIcons.Check,
@@ -399,6 +440,37 @@ fun ServersScreen(
             onDelete = onDeleteGroup,
         )
     }
+}
+
+private fun latencyColor(ms: Int?, palette: com.serenity.vpn.theme.SerenePalette): Color = when {
+    ms == null -> palette.textSecondary
+    ms == NodeLatencyTester.TIMEOUT_MS || ms <= 0 -> palette.danger
+    ms < 130 -> palette.connected
+    ms < 280 -> palette.warning
+    else -> palette.danger
+}
+
+@Composable
+private fun LatencyBadge(
+    latencyMs: Int?,
+    color: Color,
+) {
+    if (latencyMs == null) return
+    val text = if (latencyMs == NodeLatencyTester.TIMEOUT_MS || latencyMs <= 0) {
+        stringResource(R.string.servers_ms_timeout).lowercase()
+    } else {
+        stringResource(R.string.servers_ms, latencyMs).lowercase()
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .background(color.copy(alpha = 0.12f), SereneShapes.Capsule)
+            .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
+    )
 }
 
 @Composable

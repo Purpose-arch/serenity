@@ -13,21 +13,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -38,15 +32,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.serenity.vpn.core.model.VpnState
 import com.serenity.vpn.theme.LocalSerenePalette
-import com.serenity.vpn.theme.SereneMotion
 import com.serenity.vpn.theme.SerenityTheme
 import com.serenity.vpn.ui.i18n.ProvideSereneLocale
 import com.serenity.vpn.ui.i18n.persistAppLanguage
@@ -193,8 +185,16 @@ private fun SerenityRoot(
     val privateDnsConflict by stateHolder.privateDnsConflict.collectAsState()
     val isBusy by stateHolder.isBusy.collectAsState()
     val isTestingLatency by stateHolder.isTestingLatency.collectAsState()
+    val liveLatencies by stateHolder.liveLatencies.collectAsState()
+    val pingProgress by stateHolder.pingProgress.collectAsState()
     val statusBanner by stateHolder.statusBanner.collectAsState()
+
     var selectedTab by remember { mutableStateOf(SereneTab.HOME) }
+    var visitedTabs by remember { mutableStateOf(setOf(SereneTab.HOME)) }
+    val selectTab: (SereneTab) -> Unit = { tab ->
+        if (tab !in visitedTabs) visitedTabs = visitedTabs + tab
+        selectedTab = tab
+    }
 
     val primarySub = remember(snapshot.subscriptions) {
         snapshot.subscriptions.firstOrNull {
@@ -211,13 +211,13 @@ private fun SerenityRoot(
             (it.usedBytes!!.toFloat() / it.totalBytes!!.toFloat()).coerceIn(0f, 1f)
         }
     }
-    val activeLabel = remember(snapshot, networkKind) {
-        stateHolder.activeNodeLabel(snapshot)
+    val activeLabel = remember(snapshot, networkKind, liveLatencies) {
+        stateHolder.activeNodeLabel(snapshot, liveLatencies)
     }
 
     val bgColor by animateColorAsState(
         targetValue = palette.background,
-        animationSpec = tween(260),
+        animationSpec = tween(240),
         label = "RootBgColor",
     )
 
@@ -231,74 +231,115 @@ private fun SerenityRoot(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars),
         ) {
-            AnimatedContent(
-                targetState = selectedTab,
-                transitionSpec = {
-                    SereneMotion.tabTransition(forward = targetState.ordinal >= initialState.ordinal)
-                },
-                modifier = Modifier.fillMaxSize(),
-                label = "SerenityTabTransition",
-            ) { tab ->
-                when (tab) {
-                    SereneTab.HOME -> HomeScreen(
-                        vpnState = vpnState,
-                        networkKind = networkKind,
-                        activeLabel = activeLabel,
-                        trafficSummary = trafficSummary,
-                        trafficFraction = trafficFraction,
-                        statusBanner = statusBanner,
-                        connectedSinceMs = connectedSinceMs,
-                        onToggleConnection = onToggleConnection,
+            Box(modifier = Modifier.fillMaxSize()) {
+                SereneTab.entries.forEach { tab ->
+                    if (tab !in visitedTabs) return@forEach
+                    val isSelected = selectedTab == tab
+                    val alpha by animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0f,
+                        animationSpec = tween(durationMillis = if (isSelected) 160 else 100),
+                        label = "TabAlpha_${tab.name}",
                     )
-                    SereneTab.SERVERS -> ServersScreen(
-                        nodes = snapshot.nodes,
-                        subscriptions = snapshot.subscriptions,
-                        groups = snapshot.groups,
-                        pinnedGroupId = snapshot.pinnedGroupId,
-                        selectionMode = snapshot.globalSelectionMode,
-                        manualNodeId = snapshot.manualNodeId,
-                        isTestingLatency = isTestingLatency,
-                        onSetSelectionMode = stateHolder::setSelectionMode,
-                        onSelectNode = stateHolder::selectManualNode,
-                        onPinGroup = stateHolder::pinGroup,
-                        onSaveGroup = stateHolder::saveGroup,
-                        onDeleteGroup = stateHolder::deleteGroup,
-                        onPingNodes = stateHolder::pingNodes,
+                    val offsetSign = when {
+                        isSelected -> 0f
+                        tab.ordinal < selectedTab.ordinal -> -1f
+                        else -> 1f
+                    }
+                    val slideFraction by animateFloatAsState(
+                        targetValue = offsetSign,
+                        animationSpec = spring(dampingRatio = 1.0f, stiffness = 460f),
+                        label = "TabSlide_${tab.name}",
                     )
-                    SereneTab.SUBSCRIPTIONS -> SubscriptionsScreen(
-                        subscriptions = snapshot.subscriptions,
-                        isBusy = isBusy,
-                        statusBanner = statusBanner,
-                        onAddSubscription = stateHolder::importSubscription,
-                        onRefreshSubscription = stateHolder::refreshSubscription,
-                        onToggleHwid = stateHolder::toggleSubHwid,
-                        onToggleRouting = stateHolder::toggleSubRouting,
-                        onDeleteSubscription = stateHolder::deleteSubscription,
-                    )
-                    SereneTab.SETTINGS -> SettingsScreen(
-                        settings = snapshot.settings,
-                        bypassPackages = snapshot.bypassPackages,
-                        privateDnsConflict = privateDnsConflict,
-                        onSelectRouteMode = stateHolder::setRouteMode,
-                        onSelectThemeMode = stateHolder::setThemeMode,
-                        onSelectThemePreset = stateHolder::setThemePreset,
-                        onSelectLanguage = stateHolder::setLanguage,
-                        onSelectIpv6Mode = stateHolder::setIpv6Mode,
-                        onSelectMtu = stateHolder::setTunMtu,
-                        onToggleFakeIp = stateHolder::toggleFakeIp,
-                        onToggleAntiQuic = stateHolder::toggleAntiQuic,
-                        onToggleAutoConnect = stateHolder::toggleAutoConnect,
-                        onToggleBypassPackage = stateHolder::toggleBypassPackage,
-                        onApplyRussianBypassPreset = stateHolder::applyRussianBypassPreset,
-                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(if (isSelected) 1f else 0f)
+                            .graphicsLayer {
+                                this.alpha = alpha
+                                translationX = slideFraction * size.width * 0.04f
+                            }
+                            .then(
+                                if (!isSelected) {
+                                    Modifier.pointerInput(tab) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
+                        when (tab) {
+                            SereneTab.HOME -> HomeScreen(
+                                vpnState = vpnState,
+                                networkKind = networkKind,
+                                activeLabel = activeLabel,
+                                trafficSummary = trafficSummary,
+                                trafficFraction = trafficFraction,
+                                statusBanner = statusBanner,
+                                connectedSinceMs = connectedSinceMs,
+                                onToggleConnection = onToggleConnection,
+                                isActiveTab = isSelected,
+                            )
+                            SereneTab.SERVERS -> ServersScreen(
+                                nodes = snapshot.nodes,
+                                subscriptions = snapshot.subscriptions,
+                                groups = snapshot.groups,
+                                pinnedGroupId = snapshot.pinnedGroupId,
+                                selectionMode = snapshot.globalSelectionMode,
+                                manualNodeId = snapshot.manualNodeId,
+                                isTestingLatency = isTestingLatency,
+                                liveLatencies = liveLatencies,
+                                pingProgress = pingProgress,
+                                onSetSelectionMode = stateHolder::setSelectionMode,
+                                onSelectNode = stateHolder::selectManualNode,
+                                onPinGroup = stateHolder::pinGroup,
+                                onSaveGroup = stateHolder::saveGroup,
+                                onDeleteGroup = stateHolder::deleteGroup,
+                                onPingNodes = stateHolder::pingNodes,
+                            )
+                            SereneTab.SUBSCRIPTIONS -> SubscriptionsScreen(
+                                subscriptions = snapshot.subscriptions,
+                                isBusy = isBusy,
+                                statusBanner = statusBanner,
+                                onAddSubscription = stateHolder::importSubscription,
+                                onRefreshSubscription = stateHolder::refreshSubscription,
+                                onToggleHwid = stateHolder::toggleSubHwid,
+                                onToggleRouting = stateHolder::toggleSubRouting,
+                                onDeleteSubscription = stateHolder::deleteSubscription,
+                            )
+                            SereneTab.SETTINGS -> SettingsScreen(
+                                settings = snapshot.settings,
+                                bypassPackages = snapshot.bypassPackages,
+                                privateDnsConflict = privateDnsConflict,
+                                onSelectRouteMode = stateHolder::setRouteMode,
+                                onSelectThemeMode = stateHolder::setThemeMode,
+                                onSelectThemePreset = stateHolder::setThemePreset,
+                                onSelectLanguage = stateHolder::setLanguage,
+                                onSelectIpv6Mode = stateHolder::setIpv6Mode,
+                                onSelectMtu = stateHolder::setTunMtu,
+                                onToggleFakeIp = stateHolder::toggleFakeIp,
+                                onToggleAntiQuic = stateHolder::toggleAntiQuic,
+                                onToggleAutoConnect = stateHolder::toggleAutoConnect,
+                                onToggleBypassPackage = stateHolder::toggleBypassPackage,
+                                onApplyRussianBypassPreset = stateHolder::applyRussianBypassPreset,
+                            )
+                        }
+                    }
                 }
             }
 
             SereneBottomBar(
                 selectedTab = selectedTab,
-                onSelectTab = { selectedTab = it },
+                onSelectTab = selectTab,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .zIndex(10f)
                     .windowInsetsPadding(WindowInsets.navigationBars),
             )
         }

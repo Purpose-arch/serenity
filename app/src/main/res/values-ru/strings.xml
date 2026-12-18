@@ -41,7 +41,10 @@
     <string name="servers_fallback_notice">резервный список</string>
     <string name="servers_empty">нет серверов</string>
     <string name="servers_ms">%1$d мс</string>
+    <string name="servers_ms_timeout">таймаут</string>
     <string name="servers_ms_unknown"></string>
+    <string name="servers_active_label">выбран</string>
+    <string name="servers_ping_progress">замер %1$d / %2$d</string>
 
     <string name="subs_empty">нажмите +, чтобы добавить ссылку</string>
     <string name="subs_nodes_count">%1$d</string>
@@ -120,4 +123,5 @@
     <string name="vpn_notif_connected">%1$s</string>
     <string name="vpn_notif_reconnecting">переподключение…</string>
     <string name="vpn_notif_error">ошибка</string>
+    <string name="vpn_core_missing">ядро vpn (libbox.aar) не установлено</string>
 </resources>

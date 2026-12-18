@@ -10,3 +10,9 @@
 -keepclassmembers class com.serenity.vpn.core.model.** {
     *** Companion;
 }
+
+# Preserve gomobile / libbox JNI bindings
+-keep class io.nekohasekai.libbox.** { *; }
+-keep class go.** { *; }
+-dontwarn io.nekohasekai.libbox.**
+-dontwarn go.**

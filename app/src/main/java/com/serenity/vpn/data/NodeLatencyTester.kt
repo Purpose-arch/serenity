@@ -12,6 +12,9 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
@@ -32,26 +35,26 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
- * Real-world proxy node RTT probe running strictly off the main thread:
+ * Fast, streaming proxy node RTT probe inspired by FlClash / Clash Meta / NekoBox:
  * - Binds sockets to the underlying physical (non-VPN) [Network] when available so
  *   probes never terminate inside local `tun0` in 1–4 ms.
  * - Filters out FakeIP (`198.18.0.0/15`), local TUN (`172.19.0.0/30`), loopback, and
  *   unspecified addresses returned by poisoned/intercepted resolvers.
- * - Measures real TCP + TLS handshake round-trip time (with SNI) for TLS/443/VLESS/
- *   Trojan/VMess nodes, or when a bare TCP handshake finishes suspiciously fast
- *   (`<= 5 ms` from a middlebox/transparent proxy SYN-ACK).
- * - Uses 2 samples and takes the median to stabilize rankings without overloading mobile links.
- * - Safely closes in-flight sockets immediately upon coroutine cancellation so repeated
- *   re-measurements never leak file descriptors or crash native SSL stacks.
- *
- * Security note: The timing-only SSLContext transmits zero user data or credentials;
- * it exists solely to complete a TLS handshake and measure remote server response RTT.
+ * - Runs up to [MAX_CONCURRENCY] parallel workers with a tight [DEFAULT_TIMEOUT_MS] timeout.
+ * - Uses single-shot TCP (+ TLS SNI when needed); only retries once when a bare TCP handshake
+ *   finishes suspiciously fast (`<= 5 ms` from a middlebox SYN-ACK).
+ * - Streams live results via [onProgress] batched every [PROGRESS_INTERVAL_MS] so the UI
+ *   updates smoothly without waiting for the slowest dead node or hammering disk I/O.
+ * - Returns [TIMEOUT_MS] (`-1`) for unreachable/timed-out nodes so they can be distinguished
+ *   from untested (`null`) nodes.
+ * - Immediately closes active `Socket` / `SSLSocket` on coroutine cancellation.
  */
 object NodeLatencyTester {
-    private const val MAX_CONCURRENCY = 6
-    private const val DEFAULT_TIMEOUT_MS = 3000
+    const val TIMEOUT_MS = -1
+    private const val MAX_CONCURRENCY = 10
+    private const val DEFAULT_TIMEOUT_MS = 2000
     private const val SUSPICIOUS_FAST_TCP_MS = 5
-    private const val SAMPLE_COUNT = 2
+    private const val PROGRESS_INTERVAL_MS = 140L
 
     private val timingSslFactory: SSLSocketFactory? by lazy {
         runCatching {
@@ -72,12 +75,30 @@ object NodeLatencyTester {
         context: Context,
         nodes: List<Node>,
         timeoutMs: Int = DEFAULT_TIMEOUT_MS,
-    ): Map<String, Int?> = withContext(Dispatchers.IO) {
+        onProgress: ((Map<String, Int>) -> Unit)? = null,
+    ): Map<String, Int> = withContext(Dispatchers.IO) {
         if (nodes.isEmpty()) return@withContext emptyMap()
         val uniqueNodes = nodes.distinctBy { it.nodeId }
         val appContext = context.applicationContext ?: context
         val physicalNetwork = findPhysicalNetwork(appContext)
         val semaphore = Semaphore(MAX_CONCURRENCY)
+        val results = ConcurrentHashMap<String, Int>(uniqueNodes.size)
+        val lastEmitMs = AtomicLong(0L)
+        val emitting = AtomicBoolean(false)
+
+        fun maybeEmit(force: Boolean = false) {
+            val callback = onProgress ?: return
+            val now = System.currentTimeMillis()
+            val prev = lastEmitMs.get()
+            if (!force && now - prev < PROGRESS_INTERVAL_MS) return
+            if (!emitting.compareAndSet(false, true)) return
+            try {
+                lastEmitMs.set(now)
+                callback(HashMap(results))
+            } finally {
+                emitting.set(false)
+            }
+        }
 
         coroutineScope {
             uniqueNodes.map { node ->
@@ -85,17 +106,20 @@ object NodeLatencyTester {
                     semaphore.withPermit {
                         currentCoroutineContext().ensureActive()
                         val rtt = try {
-                            measureNodeRtt(node, physicalNetwork, timeoutMs)
+                            measureNodeRtt(node, physicalNetwork, timeoutMs) ?: TIMEOUT_MS
                         } catch (ce: CancellationException) {
                             throw ce
                         } catch (_: Throwable) {
-                            null
+                            TIMEOUT_MS
                         }
-                        node.nodeId to rtt
+                        results[node.nodeId] = rtt
+                        maybeEmit(force = false)
                     }
                 }
-            }.awaitAll().toMap()
+            }.awaitAll()
         }
+        maybeEmit(force = true)
+        HashMap(results)
     }
 
     private fun findPhysicalNetwork(context: Context): Network? = runCatching {
@@ -126,25 +150,15 @@ object NodeLatencyTester {
         currentCoroutineContext().ensureActive()
         val resolved = resolvePublicAddress(host, physicalNetwork) ?: return null
         val preferTls = shouldMeasureTls(node)
-        val samples = ArrayList<Int>(SAMPLE_COUNT)
 
-        repeat(SAMPLE_COUNT) { idx ->
-            currentCoroutineContext().ensureActive()
-            val rtt = measureSingleSample(
-                originalHost = host,
-                address = resolved,
-                port = port,
-                physicalNetwork = physicalNetwork,
-                timeoutMs = timeoutMs,
-                preferTls = preferTls,
-            )
-            if (rtt != null) {
-                samples.add(rtt)
-            } else if (idx == 0) {
-                return null
-            }
-        }
-        return median(samples)
+        return measureSingleSample(
+            originalHost = host,
+            address = resolved,
+            port = port,
+            physicalNetwork = physicalNetwork,
+            timeoutMs = timeoutMs,
+            preferTls = preferTls,
+        )
     }
 
     private suspend fun measureSingleSample(
@@ -221,7 +235,6 @@ object NodeLatencyTester {
                 if (handshakeOk) {
                     ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
                 } else {
-                    // Server rejected TLS (e.g. non-TLS Shadowsocks/Hysteria2 TCP); keep TCP only if realistic
                     if (tcpMs > SUSPICIOUS_FAST_TCP_MS || isPrivateLan(address)) tcpMs else null
                 }
             }
@@ -264,9 +277,7 @@ object NodeLatencyTester {
                 val b1 = b[1].toInt() and 0xFF
                 val b2 = b[2].toInt() and 0xFF
                 val b3 = b[3].toInt() and 0xFF
-                // FakeIP range: 198.18.0.0/15
                 if (b0 == 198 && (b1 == 18 || b1 == 19)) return true
-                // Serenity local TUN range: 172.19.0.0/30
                 if (b0 == 172 && b1 == 19 && b2 == 0 && b3 <= 3) return true
             }
         }
@@ -286,17 +297,6 @@ object NodeLatencyTester {
         if (host.isBlank() || host.length > 253) return false
         return host.all { ch ->
             ch.isLetterOrDigit() || ch == '.' || ch == '-'
-        }
-    }
-
-    private fun median(values: List<Int>): Int? {
-        if (values.isEmpty()) return null
-        val sorted = values.sorted()
-        val mid = sorted.size / 2
-        return if (sorted.size % 2 == 1) {
-            sorted[mid]
-        } else {
-            (sorted[mid - 1] + sorted[mid]) / 2
         }
     }
 }

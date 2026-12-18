@@ -5,6 +5,18 @@ package com.serenity.vpn.vpn
  * without changing `SereneVpnService` or UI code.
  */
 interface VpnCoreBridge {
+    /**
+     * Returns `true` only when a real packet-forwarding native core is loaded.
+     * Prevents establishing a black-hole `tun0` route when running on [StubVpnCoreBridge].
+     */
+    val isAvailable: Boolean get() = true
+
+    /**
+     * Returns `true` when the native core calls `openTun(TunOptions)` itself (e.g. `libbox`
+     * `CommandServer`) so [SereneVpnService] does not pre-establish a competing `tun0`.
+     */
+    val managesTun: Boolean get() = false
+
     fun checkConfig(configJson: String): Result<Unit>
     fun start(configJson: String, tunFd: Int): Result<Unit>
     fun selectOutbound(groupTag: String, outboundTag: String): Result<Unit>
@@ -14,15 +26,14 @@ interface VpnCoreBridge {
 
 /**
  * No-op bridge used until `libbox.aar` is placed into `app/libs/`.
- * Validates non-empty JSON and cleanly manages lifecycle state.
+ * Reports [isAvailable] = `false` so [SereneVpnService] refuses to hijack device traffic
+ * into an unconnected `tun0` interface.
  */
 class StubVpnCoreBridge : VpnCoreBridge {
+    override val isAvailable: Boolean = false
+
     override fun checkConfig(configJson: String): Result<Unit> {
-        return if (configJson.isNotBlank() && configJson.trimStart().startsWith("{")) {
-            Result.success(Unit)
-        } else {
-            Result.failure(IllegalArgumentException("invalid_config_json"))
-        }
+        return Result.failure(IllegalStateException("vpn_core_missing: libbox.aar not bundled"))
     }
 
     override fun start(configJson: String, tunFd: Int): Result<Unit> = checkConfig(configJson)

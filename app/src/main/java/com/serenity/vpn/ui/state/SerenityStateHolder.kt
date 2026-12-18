@@ -11,6 +11,7 @@ import com.serenity.vpn.core.model.AppLanguage
 import com.serenity.vpn.core.model.AppSettings
 import com.serenity.vpn.core.model.Ipv6Mode
 import com.serenity.vpn.core.model.NetworkKind
+import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeGroupRule
 import com.serenity.vpn.core.model.RouteMode
 import com.serenity.vpn.core.model.SelectionMode
@@ -28,7 +29,9 @@ import com.serenity.vpn.data.SerenityStore
 import com.serenity.vpn.data.SubscriptionFetcher
 import com.serenity.vpn.ui.i18n.localizedFor
 import com.serenity.vpn.ui.i18n.persistAppLanguage
+import com.serenity.vpn.vpn.LibboxBridgeLoader
 import com.serenity.vpn.vpn.SereneVpnService
+import com.serenity.vpn.vpn.VpnCoreBridge
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -44,6 +47,7 @@ class SerenityStateHolder(
     private val context: Context,
     private val scope: CoroutineScope,
     val store: SerenityStore = SerenityStore(context.filesDir),
+    private val coreBridge: VpnCoreBridge = LibboxBridgeLoader.createDefaultBridge(),
 ) {
     val snapshot: StateFlow<SerenitySnapshot> = store.snapshot
 
@@ -64,6 +68,13 @@ class SerenityStateHolder(
 
     private val _isTestingLatency = MutableStateFlow(false)
     val isTestingLatency: StateFlow<Boolean> = _isTestingLatency.asStateFlow()
+
+    private val _liveLatencies = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val liveLatencies: StateFlow<Map<String, Int>> = _liveLatencies.asStateFlow()
+
+    private val _pingProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    val pingProgress: StateFlow<Pair<Int, Int>?> = _pingProgress.asStateFlow()
+
     private var latencyJob: Job? = null
 
     private val _statusBanner = MutableStateFlow<String?>(null)
@@ -111,6 +122,30 @@ class SerenityStateHolder(
 
     fun evaluateRule(rule: NodeGroupRule, snap: SerenitySnapshot = snapshot.value): GroupEvaluationResult =
         NodeGroupEngine.evaluate(CompiledNodeGroupRule(rule), snap.nodes, enableFallback = true)
+
+    fun effectiveLatency(node: Node, live: Map<String, Int> = _liveLatencies.value): Int? =
+        live[node.nodeId] ?: node.latencyMs
+
+    fun activeNode(
+        snap: SerenitySnapshot = snapshot.value,
+        live: Map<String, Int> = _liveLatencies.value,
+    ): Node? {
+        if (snap.nodes.isEmpty()) return null
+        if (snap.globalSelectionMode == SelectionMode.MANUAL && snap.manualNodeId != null) {
+            snap.nodes.firstOrNull { it.nodeId == snap.manualNodeId }?.let { return it }
+        }
+        val rule = activeRule(snap)
+        val pool = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
+        if (pool.isEmpty()) return null
+        val fastest = pool
+            .mapNotNull { n ->
+                val ms = effectiveLatency(n, live)
+                if (ms != null && ms > 0) n to ms else null
+            }
+            .minByOrNull { it.second }
+            ?.first
+        return fastest ?: pool.firstOrNull()
+    }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         scope.launch {
@@ -303,11 +338,23 @@ class SerenityStateHolder(
         val currentNodes = snapshot.value.nodes.distinctBy { it.nodeId }
         if (currentNodes.isEmpty()) return
         latencyJob?.cancel()
+        val total = currentNodes.size
         var currentJob: Job? = null
         currentJob = scope.launch {
             _isTestingLatency.value = true
+            _pingProgress.value = 0 to total
+            _liveLatencies.value = emptyMap()
             try {
-                val results = NodeLatencyTester.measureAll(context, currentNodes)
+                val results = NodeLatencyTester.measureAll(
+                    context = context,
+                    nodes = currentNodes,
+                    onProgress = { partial ->
+                        if (latencyJob === currentJob) {
+                            _liveLatencies.value = partial
+                            _pingProgress.value = partial.size to total
+                        }
+                    },
+                )
                 store.update { snap ->
                     snap.copy(
                         nodes = snap.nodes.map { node ->
@@ -326,6 +373,8 @@ class SerenityStateHolder(
             } finally {
                 if (latencyJob === currentJob) {
                     _isTestingLatency.value = false
+                    _pingProgress.value = null
+                    _liveLatencies.value = emptyMap()
                 }
             }
         }
@@ -363,6 +412,8 @@ class SerenityStateHolder(
                 if (remainingNodes.isEmpty()) {
                     latencyJob?.cancel()
                     _isTestingLatency.value = false
+                    _pingProgress.value = null
+                    _liveLatencies.value = emptyMap()
                 }
                 val keepManual = snap.manualNodeId != null && remainingNodes.any { it.nodeId == snap.manualNodeId }
                 snap.copy(
@@ -376,6 +427,11 @@ class SerenityStateHolder(
     }
 
     fun startVpnService() {
+        if (!coreBridge.isAvailable) {
+            _vpnState.value = VpnState.ERROR
+            _statusBanner.value = loc().getString(R.string.vpn_core_missing)
+            return
+        }
         scope.launch {
             val snap = snapshot.value
             val rule = activeRule(snap)
@@ -426,22 +482,26 @@ class SerenityStateHolder(
         }
     }
 
-    fun activeNodeLabel(snap: SerenitySnapshot = snapshot.value): String {
+    fun activeNodeLabel(
+        snap: SerenitySnapshot = snapshot.value,
+        live: Map<String, Int> = _liveLatencies.value,
+    ): String {
         val ctx = loc()
-        if (snap.globalSelectionMode == SelectionMode.MANUAL && snap.manualNodeId != null) {
-            snap.nodes.firstOrNull { it.nodeId == snap.manualNodeId }?.let { return it.name }
-        }
-        val rule = activeRule(snap)
-        val pool = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
-        val fastest = pool.filter { it.latencyMs != null }.minByOrNull { it.latencyMs!! }
-        if (fastest != null) {
-            return if (rule != null) {
-                "${rule.name} · ${fastest.name}"
+        val chosen = activeNode(snap, live)
+        if (chosen != null) {
+            val ms = effectiveLatency(chosen, live)
+            val prefix = if (snap.globalSelectionMode == SelectionMode.MANUAL) {
+                chosen.name
             } else {
-                fastest.name
+                val rule = activeRule(snap)
+                if (rule != null) "${rule.name} · ${chosen.name}" else chosen.name
+            }
+            return if (ms != null && ms > 0) {
+                "$prefix · $ms ms"
+            } else {
+                prefix
             }
         }
-        if (rule != null) return ctx.getString(R.string.status_rule_auto, rule.name)
         return if (snap.nodes.isNotEmpty()) {
             ctx.getString(R.string.status_auto_count, snap.nodes.size)
         } else {

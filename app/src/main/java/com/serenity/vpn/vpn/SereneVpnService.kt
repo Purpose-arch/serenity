@@ -37,8 +37,11 @@ import java.io.File
 class SereneVpnService : VpnService() {
     private val lifecycleLog = VpnLifecycleLog()
     private val crashBreaker = CrashLoopBreaker()
-    private val coreBridge: VpnCoreBridge = StubVpnCoreBridge()
+    private val coreBridge: VpnCoreBridge by lazy {
+        LibboxBridgeLoader.createServiceBridge(this) { currentBypassPackages }
+    }
 
+    private var currentBypassPackages: List<String> = emptyList()
     private var tunInterface: ParcelFileDescriptor? = null
     private var isRunning: Boolean = false
     private var screenReceiverRegistered: Boolean = false
@@ -52,9 +55,11 @@ class SereneVpnService : VpnService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    (coreBridge as? LibboxVpnCoreBridge)?.onScreenStateChanged(false)
                     lifecycleLog.record("SCREEN_OFF", "pause_urltest")
                 }
                 Intent.ACTION_SCREEN_ON -> {
+                    (coreBridge as? LibboxVpnCoreBridge)?.onScreenStateChanged(true)
                     val stale = System.currentTimeMillis() - lastPingCheckMs >= PING_STALE_MS
                     lifecycleLog.record("SCREEN_ON", if (stale) "resume_urltest" else "skip_fresh_cache")
                     if (stale) {
@@ -68,6 +73,7 @@ class SereneVpnService : VpnService() {
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             lifecycleLog.record("NET_AVAILABLE")
+            if (isRunning) (coreBridge as? LibboxVpnCoreBridge)?.onNetworkChanged()
         }
 
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
@@ -116,6 +122,17 @@ class SereneVpnService : VpnService() {
             isConnected = false,
         )
 
+        if (!coreBridge.isAvailable) {
+            lifecycleLog.record("CORE_MISSING", "libbox.aar not bundled")
+            VpnKeepAlive.setDesiredConnected(this, false)
+            VpnKeepAlive.cancelWatchdog(this)
+            ensureForeground(locCtx.getString(R.string.vpn_core_missing), isConnected = false)
+            broadcastState(STATE_ERROR)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         if (crashBreaker.isTripped()) {
             lifecycleLog.record("CRASH_BREAKER_OPEN")
             ensureForeground(locCtx.getString(R.string.vpn_notif_error), isConnected = false)
@@ -132,6 +149,7 @@ class SereneVpnService : VpnService() {
             ?: extractMtuFromConfig(configJson)
             ?: 1400
         val bypass = intent?.getStringArrayListExtra(EXTRA_BYPASS_PACKAGES).orEmpty()
+        currentBypassPackages = bypass
 
         val preflight = coreBridge.checkConfig(configJson)
         if (preflight.isFailure) {
@@ -148,11 +166,17 @@ class SereneVpnService : VpnService() {
             VpnKeepAlive.setDesiredConnected(this, true)
             VpnKeepAlive.scheduleWatchdog(this)
 
-            val newTun = buildTun(mtu, bypass)
-            tunInterface?.close()
-            tunInterface = newTun
-            val fd = newTun?.fd ?: -1
-            coreBridge.start(configJson, fd).getOrThrow()
+            if (coreBridge.managesTun) {
+                tunInterface?.close()
+                tunInterface = null
+                coreBridge.start(configJson, -1).getOrThrow()
+            } else {
+                val newTun = buildTun(mtu, bypass)
+                tunInterface?.close()
+                tunInterface = newTun
+                val fd = newTun?.fd ?: -1
+                coreBridge.start(configJson, fd).getOrThrow()
+            }
 
             isRunning = true
             connectedSinceMs = System.currentTimeMillis()

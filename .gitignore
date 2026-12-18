@@ -11,3 +11,4 @@ dist/
 *.b64
 keystore.properties
 RESEARCH_*.md
+app/libs/*.aar

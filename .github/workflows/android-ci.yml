@@ -30,6 +30,13 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
+      - name: Download verified libbox.aar (sing-box 1.14.9-lx.56)
+        run: |
+          mkdir -p app/libs
+          curl -L -f -o app/libs/libbox.aar \
+            "https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.9-lx.56/libbox-1.14.9-lx.56.aar"
+          echo "a744b82774a5560f8f3556487f45bcff1ee5b64d898abaea1af3704781136538  app/libs/libbox.aar" | sha256sum -c -
+
       - name: Enforce 800-line Kotlin file limit
         run: |
           BAD=$(find app/src -name '*.kt' -exec wc -l {} + | awk '$1 >= 800 && $2 != "total" {print}')

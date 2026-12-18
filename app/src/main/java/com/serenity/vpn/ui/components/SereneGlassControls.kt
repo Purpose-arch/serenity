@@ -14,7 +14,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,6 +47,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,8 +63,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Draggable Liquid Glass segmented control.
- * Uses [rememberUpdatedState] so tapping/dragging back to the first option (e.g. "auto")
- * always resolves the live [selected] value and never gets stuck on a stale closure.
+ * Uses [onSizeChanged] (zero subcomposition unlike BoxWithConstraints) and [rememberUpdatedState]
+ * so tapping/dragging back to the first option (e.g. "auto") always resolves cleanly at 120fps.
  */
 @Composable
 fun <T> SereneLiquidSegmentedControl(
@@ -85,12 +85,14 @@ fun <T> SereneLiquidSegmentedControl(
     val currentOnSelect by rememberUpdatedState(onSelect)
 
     val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val count = items.size
 
+    var innerWidthPx by remember { mutableIntStateOf(0) }
     var isDragging by remember { mutableStateOf(false) }
     var dragIndex by remember { mutableIntStateOf(selectedIndex) }
     var dragFraction by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
     val animFraction = remember { Animatable(selectedIndex.toFloat()) }
-    val pillSpring = remember { spring<Float>(dampingRatio = 0.78f, stiffness = 460f) }
+    val pillSpring = remember { spring<Float>(dampingRatio = 0.80f, stiffness = 480f) }
 
     LaunchedEffect(selectedIndex, isDragging) {
         if (!isDragging) {
@@ -104,12 +106,13 @@ fun <T> SereneLiquidSegmentedControl(
 
     val activeIdx = if (isDragging) dragIndex else selectedIndex
     val pressScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.05f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+        targetValue = if (isDragging) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 480f),
         label = "SegmentScale",
     )
+    val dragSlopPx = with(density) { 6.dp.toPx() }
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
@@ -121,21 +124,22 @@ fun <T> SereneLiquidSegmentedControl(
             )
             .padding(4.dp),
     ) {
-        val count = items.size
-        val slotWidthPx = with(density) { (maxWidth.toPx() / count).coerceAtLeast(1f) }
-        val dragSlopPx = with(density) { 6.dp.toPx() }
-        val slotWidthDp = maxWidth / count
+        val slotWidthPx = if (innerWidthPx > 0) (innerWidthPx.toFloat() / count) else 1f
+        val slotWidthDp = with(density) { slotWidthPx.toDp() }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(count, slotWidthPx) {
+                .onSizeChanged { innerWidthPx = it.width }
+                .pointerInput(count) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val width = size.width.toFloat().coerceAtLeast(1f)
+                        val slot = width / count
                         val startX = down.position.x
                         var moved = false
                         var releasedNormally = false
-                        val initIdx = (down.position.x / slotWidthPx).toInt().coerceIn(0, count - 1)
+                        val initIdx = (down.position.x / slot).toInt().coerceIn(0, count - 1)
                         dragIndex = initIdx
                         dragFraction = animFraction.value
                         try {
@@ -152,10 +156,10 @@ fun <T> SereneLiquidSegmentedControl(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                                 if (moved) {
-                                    val f = ((change.position.x / slotWidthPx) - 0.5f)
+                                    val f = ((change.position.x / slot) - 0.5f)
                                         .coerceIn(0f, (count - 1).toFloat())
                                     dragFraction = f
-                                    val nextIdx = (change.position.x / slotWidthPx).toInt().coerceIn(0, count - 1)
+                                    val nextIdx = (change.position.x / slot).toInt().coerceIn(0, count - 1)
                                     if (nextIdx != dragIndex) {
                                         dragIndex = nextIdx
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -185,29 +189,31 @@ fun <T> SereneLiquidSegmentedControl(
                     }
                 },
         ) {
-            Box(
-                modifier = Modifier
-                    .offset {
-                        val frac = if (isDragging) dragFraction else animFraction.value
-                        IntOffset((frac * slotWidthPx).roundToInt(), 0)
-                    }
-                    .width(slotWidthDp)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        val frac = if (isDragging) dragFraction else animFraction.value
-                        val velocityStretch = abs(frac - selectedIndex.toFloat()).coerceIn(0f, 0.35f)
-                        scaleX = pressScale + velocityStretch * 0.40f
-                        scaleY = pressScale - velocityStretch * 0.12f
-                    }
-                    .sereneGlass(
-                        shape = SereneShapes.Capsule,
-                        fillColor = if (palette.isDark) Color(0x36FFFFFF) else Color(0xFFFFFFFF),
-                        rimTop = if (palette.isDark) Color(0x38FFFFFF) else Color(0x18000000),
-                        rimBottom = if (palette.isDark) Color(0x10FFFFFF) else Color(0x10000000),
-                        rimWidth = 0.7.dp,
-                        specularTopAlpha = if (palette.isDark) 0.10f else 0.04f,
-                    ),
-            )
+            if (innerWidthPx > 0) {
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            val frac = if (isDragging) dragFraction else animFraction.value
+                            IntOffset((frac * slotWidthPx).roundToInt(), 0)
+                        }
+                        .width(slotWidthDp)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            val frac = if (isDragging) dragFraction else animFraction.value
+                            val velocityStretch = abs(frac - selectedIndex.toFloat()).coerceIn(0f, 0.30f)
+                            scaleX = pressScale + velocityStretch * 0.35f
+                            scaleY = pressScale - velocityStretch * 0.10f
+                        }
+                        .sereneGlass(
+                            shape = SereneShapes.Capsule,
+                            fillColor = if (palette.isDark) Color(0x36FFFFFF) else Color(0xFFFFFFFF),
+                            rimTop = if (palette.isDark) Color(0x38FFFFFF) else Color(0x18000000),
+                            rimBottom = if (palette.isDark) Color(0x10FFFFFF) else Color(0x10000000),
+                            rimWidth = 0.7.dp,
+                            specularTopAlpha = if (palette.isDark) 0.10f else 0.04f,
+                        ),
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -217,12 +223,12 @@ fun <T> SereneLiquidSegmentedControl(
                     val isActive = index == activeIdx
                     val textColor by animateColorAsState(
                         targetValue = if (isActive) palette.textPrimary else palette.textSecondary,
-                        animationSpec = tween(160),
+                        animationSpec = tween(140),
                         label = "SegmentText",
                     )
                     val textScale by animateFloatAsState(
                         targetValue = if (isActive) 1.03f else 0.98f,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 460f),
                         label = "SegmentTextScale",
                     )
                     Box(
@@ -414,30 +420,33 @@ fun SereneGlassPrimaryButton(
             .height(SereneTokens.IconButtonSize)
             .sereneTactileCapsule(
                 shape = SereneShapes.Capsule,
-                pressScale = 1.07f,
-                maxDragDp = 7f,
+                pressScale = 1.12f,
+                maxDragDp = 8f,
                 glowColor = Color.White,
-                glowAlpha = 0.24f,
+                glowAlpha = 0.25f,
             )
             .sereneGlass(
                 shape = SereneShapes.Capsule,
                 fillColor = containerColor,
-                rimTop = Color(0x66FFFFFF),
+                rimTop = Color(0x88D7F0FF),
                 rimBottom = Color(0x18000000),
-                rimWidth = 0.7.dp,
+                rimWidth = 0.65.dp,
                 specularTopAlpha = 0.16f,
+                drawTopHairline = true,
             )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLarge.copy(
+                letterSpacing = androidx.compose.ui.unit.TextUnit(-0.02f, androidx.compose.ui.unit.TextUnitType.Em),
+            ),
             color = contentColor,
             maxLines = 1,
         )

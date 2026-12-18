@@ -13,8 +13,8 @@ android {
         applicationId = "com.serenity.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.1.0-beta.6"
+        versionCode = 8
+        versionName = "0.1.0-beta.7"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -94,6 +94,7 @@ composeCompiler {
 }
 
 dependencies {
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

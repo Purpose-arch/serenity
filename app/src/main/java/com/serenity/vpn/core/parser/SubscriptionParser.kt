@@ -196,6 +196,10 @@ object SubscriptionParser {
         val path = params["path"].orEmpty()
         val rawName = Base64AndUrl.decodeFragment(uri.rawFragment).ifBlank { "$host:$port" }
         val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(), host, port, auth, sni, transport, path)
+        val storedParams = LinkedHashMap<String, String>().apply {
+            putAll(params)
+            if (auth.isNotBlank()) put("auth", auth)
+        }
         return ParseLineResult.Ok(
             Node(
                 nodeId = id,
@@ -207,6 +211,7 @@ object SubscriptionParser {
                 server = host,
                 port = port,
                 countryCode = CountryDictionary.detectCountryCode(rawName),
+                rawParams = storedParams,
             ),
         )
     }
@@ -256,6 +261,18 @@ object SubscriptionParser {
         val path = obj["path"]?.jsonPrimitive?.content.orEmpty()
         val rawName = obj["ps"]?.jsonPrimitive?.content?.ifBlank { "$host:$port" } ?: "$host:$port"
         val id = Base64AndUrl.stableNodeId("vmess", host, port, auth, sni, transport, path)
+        val storedParams = LinkedHashMap<String, String>().apply {
+            if (auth.isNotBlank()) put("auth", auth)
+            if (sni.isNotBlank()) put("sni", sni)
+            if (transport.isNotBlank()) put("type", transport)
+            if (path.isNotBlank()) put("path", path)
+            obj["host"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("host", it) }
+            obj["tls"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("security", it) }
+            obj["scy"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("scy", it) }
+            obj["aid"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("aid", it) }
+            obj["alpn"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("alpn", it) }
+            obj["fp"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("fp", it) }
+        }
         return ParseLineResult.Ok(
             Node(
                 nodeId = id,
@@ -267,6 +284,7 @@ object SubscriptionParser {
                 server = host,
                 port = port,
                 countryCode = CountryDictionary.detectCountryCode(rawName),
+                rawParams = storedParams,
             ),
         )
     }
