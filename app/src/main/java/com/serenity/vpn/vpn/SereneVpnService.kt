@@ -224,6 +224,8 @@ class SereneVpnService : VpnService() {
                 if (!tripped) {
                     VpnKeepAlive.scheduleQuickRestart(this, delayMs = 5_000L)
                 } else {
+                    VpnKeepAlive.setDesiredConnected(this, false)
+                    VpnKeepAlive.cancelWatchdog(this)
                     stopSelf()
                 }
             } finally {

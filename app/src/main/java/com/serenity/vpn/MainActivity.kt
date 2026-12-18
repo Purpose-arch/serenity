@@ -238,8 +238,16 @@ private fun SerenityRoot(
                     val isSelected = selectedTab == tab
                     val alpha by animateFloatAsState(
                         targetValue = if (isSelected) 1f else 0f,
-                        animationSpec = tween(durationMillis = if (isSelected) 160 else 100),
+                        animationSpec = tween(
+                            durationMillis = if (isSelected) 220 else 130,
+                            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                        ),
                         label = "TabAlpha_${tab.name}",
+                    )
+                    val scale by animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0.972f,
+                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
+                        label = "TabScale_${tab.name}",
                     )
                     val offsetSign = when {
                         isSelected -> 0f
@@ -248,7 +256,7 @@ private fun SerenityRoot(
                     }
                     val slideFraction by animateFloatAsState(
                         targetValue = offsetSign,
-                        animationSpec = spring(dampingRatio = 1.0f, stiffness = 460f),
+                        animationSpec = spring(dampingRatio = 0.95f, stiffness = 380f),
                         label = "TabSlide_${tab.name}",
                     )
 
@@ -258,7 +266,9 @@ private fun SerenityRoot(
                             .zIndex(if (isSelected) 1f else 0f)
                             .graphicsLayer {
                                 this.alpha = alpha
-                                translationX = slideFraction * size.width * 0.04f
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = slideFraction * size.width * 0.035f
                             }
                             .then(
                                 if (!isSelected) {

@@ -98,7 +98,7 @@ object SingBoxConfigGenerator {
                             put("tag", "fakeip")
                             put("type", "fakeip")
                             put("inet4_range", "198.18.0.0/15")
-                            put("inet6_range", "fc00::/18")
+                            put("inet6_range", "2001:2::/48")
                         }
                     }
                 }
@@ -143,12 +143,10 @@ object SingBoxConfigGenerator {
                     }
                     putJsonArray("route_exclude_address") {
                         add("10.0.0.0/8")
-                        add("172.16.0.0/12")
                         add("192.168.0.0/16")
                         add("169.254.0.0/16")
                         add("224.0.0.0/4")
                         if (settings.ipv6Mode != Ipv6Mode.OFF) {
-                            add("fc00::/7")
                             add("fe80::/10")
                             add("ff00::/8")
                         }

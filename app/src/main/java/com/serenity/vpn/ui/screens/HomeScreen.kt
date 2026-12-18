@@ -161,13 +161,18 @@ fun HomeScreen(
                     )
                 }
 
+                val glowAlpha by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isConnected) 0.30f else if (isConnecting) 0.24f else 0.08f,
+                    animationSpec = tween(420),
+                    label = "OrbGlowAlpha",
+                )
                 Box(
                     modifier = Modifier
                         .size(SereneTokens.OrbGlowSize)
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(
-                                    accentColor.copy(alpha = if (isConnected) 0.28f else if (isConnecting) 0.22f else 0.08f),
+                                    accentColor.copy(alpha = glowAlpha),
                                     Color.Transparent,
                                 ),
                             ),
@@ -293,6 +298,14 @@ fun HomeScreen(
                 color = palette.textSecondary,
             )
             if (trafficFraction != null) {
+                val animatedFraction by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = trafficFraction.coerceIn(0.02f, 1f),
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = 0.85f,
+                        stiffness = 260f,
+                    ),
+                    label = "TrafficBarFill",
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -302,7 +315,7 @@ fun HomeScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(trafficFraction.coerceIn(0.02f, 1f))
+                            .fillMaxWidth(animatedFraction)
                             .fillMaxHeight()
                             .background(accentColor, SereneShapes.Capsule),
                     )

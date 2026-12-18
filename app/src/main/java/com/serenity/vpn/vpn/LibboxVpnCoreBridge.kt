@@ -133,6 +133,7 @@ class LibboxVpnCoreBridge(
     override fun stop() {
         synchronized(lock) {
             unregisterDefaultInterfaceMonitor()
+            lastInterfaceName = null
             runCatching { commandServer?.closeService() }
             runCatching { commandServer?.close() }
             commandServer = null
@@ -169,71 +170,109 @@ class LibboxVpnCoreBridge(
             .setSession("serenity")
             .setMtu(options.mtu.takeIf { it in 1280..9000 } ?: 1400)
 
+        val addedAddresses = mutableListOf<java.net.InetAddress>()
         val inet4 = options.inet4Address
         while (inet4 != null && inet4.hasNext()) {
             val p = inet4.next()
             builder.addAddress(p.address(), p.prefix())
+            runCatching { java.net.InetAddress.getByName(p.address()) }.getOrNull()?.let {
+                addedAddresses.add(it)
+            }
         }
+        var hasIpv6Address = false
         val inet6 = options.inet6Address
         while (inet6 != null && inet6.hasNext()) {
             val p = inet6.next()
-            runCatching { builder.addAddress(p.address(), p.prefix()) }
+            if (runCatching { builder.addAddress(p.address(), p.prefix()) }.isSuccess) {
+                hasIpv6Address = true
+                runCatching { java.net.InetAddress.getByName(p.address()) }.getOrNull()?.let {
+                    addedAddresses.add(it)
+                }
+            }
         }
 
-        val hasCustomRoute4 = options.inet4RouteAddress?.hasNext() == true
-        val hasCustomRoute6 = options.inet6RouteAddress?.hasNext() == true
-        var addedDns = false
+        val customRoutes4 = mutableListOf<Pair<String, Int>>()
+        val r4 = options.inet4RouteAddress
+        while (r4 != null && r4.hasNext()) {
+            val p = r4.next()
+            customRoutes4.add(p.address() to p.prefix())
+        }
+        val customRoutes6 = mutableListOf<Pair<String, Int>>()
+        val r6 = options.inet6RouteAddress
+        while (r6 != null && r6.hasNext()) {
+            val p = r6.next()
+            customRoutes6.add(p.address() to p.prefix())
+        }
+
+        val dnsAddresses = mutableListOf<java.net.InetAddress>()
         if (options.autoRoute) {
             val dnsIt = runCatching { options.dnsServerAddress }.getOrNull()
             while (dnsIt != null && dnsIt.hasNext()) {
                 val dns = dnsIt.next()
                 if (dns.isNotBlank()) {
-                    val ok = runCatching { builder.addDnsServer(dns) }.isSuccess
-                    if (ok) addedDns = true
+                    if (runCatching { builder.addDnsServer(dns) }.isSuccess) {
+                        runCatching { java.net.InetAddress.getByName(dns) }.getOrNull()?.let {
+                            dnsAddresses.add(it)
+                        }
+                    }
                 }
             }
-            if (!addedDns) {
-                runCatching { builder.addDnsServer("172.19.0.2") }
+            if (dnsAddresses.isEmpty()) {
+                if (runCatching { builder.addDnsServer("172.19.0.2") }.isSuccess) {
+                    runCatching { java.net.InetAddress.getByName("172.19.0.2") }.getOrNull()?.let {
+                        dnsAddresses.add(it)
+                    }
+                }
             }
-            if (hasCustomRoute4) {
-                val r4 = options.inet4RouteAddress
-                while (r4 != null && r4.hasNext()) {
-                    val p = r4.next()
-                    runCatching { builder.addRoute(p.address(), p.prefix()) }
+            if (customRoutes4.isNotEmpty()) {
+                for ((addr, prefix) in customRoutes4) {
+                    runCatching { builder.addRoute(addr, prefix) }
                 }
             } else {
                 builder.addRoute("0.0.0.0", 0)
             }
-            if (hasCustomRoute6) {
-                val r6 = options.inet6RouteAddress
-                while (r6 != null && r6.hasNext()) {
-                    val p = r6.next()
-                    runCatching { builder.addRoute(p.address(), p.prefix()) }
+            if (customRoutes6.isNotEmpty()) {
+                for ((addr, prefix) in customRoutes6) {
+                    runCatching { builder.addRoute(addr, prefix) }
                 }
+            } else if (hasIpv6Address) {
+                runCatching { builder.addRoute("::", 0) }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val protectedIps = addedAddresses + dnsAddresses
                 val ex4 = options.inet4RouteExcludeAddress
                 while (ex4 != null && ex4.hasNext()) {
                     val p = ex4.next()
                     runCatching {
-                        builder.excludeRoute(
-                            android.net.IpPrefix(java.net.InetAddress.getByName(p.address()), p.prefix()),
+                        val ipPrefix = android.net.IpPrefix(
+                            java.net.InetAddress.getByName(p.address()),
+                            p.prefix(),
                         )
+                        if (protectedIps.none { ipPrefix.contains(it) }) {
+                            builder.excludeRoute(ipPrefix)
+                        }
                     }
                 }
                 val ex6 = options.inet6RouteExcludeAddress
                 while (ex6 != null && ex6.hasNext()) {
                     val p = ex6.next()
                     runCatching {
-                        builder.excludeRoute(
-                            android.net.IpPrefix(java.net.InetAddress.getByName(p.address()), p.prefix()),
+                        val ipPrefix = android.net.IpPrefix(
+                            java.net.InetAddress.getByName(p.address()),
+                            p.prefix(),
                         )
+                        if (protectedIps.none { ipPrefix.contains(it) }) {
+                            builder.excludeRoute(ipPrefix)
+                        }
                     }
                 }
             }
         } else {
             runCatching { builder.addDnsServer("172.19.0.2") }
             builder.addRoute("0.0.0.0", 0)
+            if (hasIpv6Address) {
+                runCatching { builder.addRoute("::", 0) }
+            }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -247,15 +286,17 @@ class LibboxVpnCoreBridge(
             val pkg = optExclude.next()
             if (pkg.isNotBlank()) allExcluded.add(pkg)
         }
-        for (pkg in allExcluded) {
-            runCatching { builder.addDisallowedApplication(pkg) }
-        }
-
-        val optInclude = options.includePackage
-        while (optInclude != null && optInclude.hasNext()) {
-            val pkg = optInclude.next()
-            if (pkg.isNotBlank() && pkg != appContext.packageName) {
-                runCatching { builder.addAllowedApplication(pkg) }
+        if (allExcluded.isNotEmpty()) {
+            for (pkg in allExcluded) {
+                runCatching { builder.addDisallowedApplication(pkg) }
+            }
+        } else {
+            val optInclude = options.includePackage
+            while (optInclude != null && optInclude.hasNext()) {
+                val pkg = optInclude.next()
+                if (pkg.isNotBlank() && pkg != appContext.packageName) {
+                    runCatching { builder.addAllowedApplication(pkg) }
+                }
             }
         }
 
@@ -279,6 +320,7 @@ class LibboxVpnCoreBridge(
 
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         currentInterfaceListener = listener
+        lastInterfaceName = null
         val cm = connectivityManager ?: return
         runCatching { pushCurrentDefaultInterface(cm, listener, findUnderlyingNetwork(cm)) }
         unregisterDefaultInterfaceMonitor()
@@ -320,13 +362,20 @@ class LibboxVpnCoreBridge(
         fallback
     }.getOrNull()
 
+    @Volatile
+    private var lastInterfaceName: String? = null
+
     private fun pushCurrentDefaultInterface(
         cm: ConnectivityManager,
         listener: InterfaceUpdateListener,
         network: Network?,
     ) {
         if (network == null) {
-            listener.updateDefaultInterface("", -1, false, false)
+            if (lastInterfaceName != "") {
+                lastInterfaceName = ""
+                runCatching { vpnService.setUnderlyingNetworks(null) }
+                listener.updateDefaultInterface("", -1, false, false)
+            }
             return
         }
         val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
@@ -334,6 +383,9 @@ class LibboxVpnCoreBridge(
         val linkProps = runCatching { cm.getLinkProperties(network) }.getOrNull()
         val ifName = linkProps?.interfaceName.orEmpty()
         if (ifName.startsWith("tun")) return
+        if (ifName == lastInterfaceName) return
+        lastInterfaceName = ifName
+        runCatching { vpnService.setUnderlyingNetworks(arrayOf(network)) }
         val ifIndex = if (ifName.isNotEmpty()) {
             runCatching { JavaNetworkInterface.getByName(ifName)?.index ?: -1 }.getOrDefault(-1)
         } else {
@@ -358,6 +410,7 @@ class LibboxVpnCoreBridge(
         if (currentInterfaceListener === listener) {
             currentInterfaceListener = null
         }
+        lastInterfaceName = null
         unregisterDefaultInterfaceMonitor()
     }
 
