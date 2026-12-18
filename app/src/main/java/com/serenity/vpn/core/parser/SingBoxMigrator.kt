@@ -1,0 +1,114 @@
+package com.serenity.vpn.core.parser
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/**
+ * Migrates legacy sing-box `1.8–1.11` JSON fields to strict `1.14+` format:
+ * - Removes `geoip` / `geosite` rule fields and replaces them with `rule_set` tags.
+ * - Drops deprecated TUN `gso`.
+ * - Adds `domain_resolver` to DoH/DoT DNS servers referencing hostnames.
+ */
+object SingBoxMigrator {
+    private val json = Json { prettyPrint = false; ignoreUnknownKeys = true }
+
+    fun migrateTo114(rawJson: String): String {
+        val root = json.parseToJsonElement(rawJson).jsonObject
+        val out = buildJsonObject {
+            for ((key, value) in root) {
+                when (key) {
+                    "inbounds" -> put(key, migrateInbounds(value.jsonArray))
+                    "route" -> put(key, migrateRoute(value.jsonObject))
+                    "dns" -> put(key, migrateDns(value.jsonObject))
+                    else -> put(key, value)
+                }
+            }
+        }
+        return json.encodeToString(JsonObject.serializer(), out)
+    }
+
+    private fun migrateInbounds(inbounds: JsonArray): JsonArray = buildJsonArray {
+        for (item in inbounds) {
+            val obj = item as? JsonObject ?: run { add(item); continue }
+            add(buildJsonObject {
+                for ((k, v) in obj) {
+                    if (k != "gso") put(k, v)
+                }
+            })
+        }
+    }
+
+    private fun migrateRoute(route: JsonObject): JsonObject = buildJsonObject {
+        for ((k, v) in route) {
+            if (k == "rules" && v is JsonArray) {
+                put("rules", migrateRouteRules(v))
+            } else {
+                put(k, v)
+            }
+        }
+    }
+
+    private fun migrateRouteRules(rules: JsonArray): JsonArray = buildJsonArray {
+        for (item in rules) {
+            val obj = item as? JsonObject ?: run { add(item); continue }
+            val newRuleSets = mutableListOf<String>()
+            add(buildJsonObject {
+                for ((k, v) in obj) {
+                    when (k) {
+                        "geoip" -> extractStrings(v).forEach {
+                            if (it == "ru") newRuleSets.add("russia-blocked-geoip")
+                        }
+                        "geosite" -> extractStrings(v).forEach {
+                            if (it.contains("ru") || it == "category-ru") newRuleSets.add("russia-domains")
+                        }
+                        else -> put(k, v)
+                    }
+                }
+                if (newRuleSets.isNotEmpty()) {
+                    val existing = obj["rule_set"]?.let { extractStrings(it) }.orEmpty()
+                    put("rule_set", buildJsonArray {
+                        (existing + newRuleSets).distinct().forEach { add(JsonPrimitive(it)) }
+                    })
+                }
+            })
+        }
+    }
+
+    private fun migrateDns(dns: JsonObject): JsonObject = buildJsonObject {
+        for ((k, v) in dns) {
+            if (k == "servers" && v is JsonArray) {
+                put("servers", buildJsonArray {
+                    for (srv in v) {
+                        val obj = srv as? JsonObject ?: run { add(srv); continue }
+                        add(buildJsonObject {
+                            for ((sk, sv) in obj) put(sk, sv)
+                            val addr = obj["address"]?.jsonPrimitive?.content.orEmpty()
+                            if ((addr.startsWith("https://") || addr.startsWith("tls://")) &&
+                                !obj.containsKey("domain_resolver")
+                            ) {
+                                put("domain_resolver", "local-dns")
+                            }
+                        })
+                    }
+                })
+            } else {
+                put(k, v)
+            }
+        }
+    }
+
+    private fun extractStrings(el: JsonElement): List<String> = when (el) {
+        is JsonArray -> el.mapNotNull { (it as? JsonPrimitive)?.content }
+        is JsonPrimitive -> listOf(el.content)
+        else -> emptyList()
+    }
+}

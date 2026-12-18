@@ -1,0 +1,245 @@
+package com.serenity.vpn.core.parser
+
+import com.serenity.vpn.core.model.Node
+import com.serenity.vpn.core.model.NodeProtocol
+import com.serenity.vpn.core.subgroup.CountryDictionary
+import java.net.URI
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+enum class SkipReason {
+    UNSUPPORTED_PROTOCOL,
+    MISSING_FIELD,
+    INVALID_PORT,
+    INVALID_URI,
+}
+
+data class SkippedNode(
+    val raw: String,
+    val reason: SkipReason,
+)
+
+data class SubscriptionMetadata(
+    val title: String? = null,
+    val usedBytes: Long? = null,
+    val totalBytes: Long? = null,
+    val expireTimestampSec: Long? = null,
+    val updateIntervalHours: Int? = null,
+    val requestsHwid: Boolean = false,
+    val hasProviderRouting: Boolean = false,
+    val updateAlways: Boolean = false,
+)
+
+data class ParsedSubscription(
+    val nodes: List<Node>,
+    val skipped: List<SkippedNode>,
+    val metadata: SubscriptionMetadata,
+)
+
+/**
+ * Universal subscription parser: handles raw/base64 URI lists, comments, userinfo, and HWID flags.
+ * Broken nodes are quarantined into [ParsedSubscription.skipped] instead of aborting import.
+ */
+object SubscriptionParser {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun parse(
+        rawBody: String,
+        subscriptionId: String,
+        headers: Map<String, String> = emptyMap(),
+    ): ParsedSubscription {
+        val cleaned = rawBody.removePrefix("\uFEFF").trim()
+        val decodedBody = if (looksLikeUriList(cleaned)) {
+            cleaned
+        } else {
+            Base64AndUrl.decodeFlexibleBase64(cleaned) ?: cleaned
+        }
+
+        val headerMap = headers.entries.associate { (k, v) -> k.lowercase() to v.trim() }
+        var meta = extractHeaderMetadata(headerMap)
+
+        val rawNodes = mutableListOf<Node>()
+        val skipped = mutableListOf<SkippedNode>()
+
+        for (rawLine in decodedBody.lines()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            if (line.startsWith('#')) {
+                meta = mergeCommentMetadata(meta, line.removePrefix("#").trim())
+                continue
+            }
+            when (val res = parseUriLine(line, subscriptionId)) {
+                is ParseLineResult.Ok -> rawNodes.add(res.node)
+                is ParseLineResult.Skip -> skipped.add(SkippedNode(line, res.reason))
+            }
+        }
+
+        return ParsedSubscription(
+            nodes = deduplicateTags(rawNodes),
+            skipped = skipped,
+            metadata = meta,
+        )
+    }
+
+    private fun looksLikeUriList(text: String): Boolean {
+        return text.startsWith("#") ||
+            text.contains("://")
+    }
+
+    private fun extractHeaderMetadata(headers: Map<String, String>): SubscriptionMetadata {
+        val (used, total, expire) = parseUserInfo(headers["subscription-userinfo"])
+        val requestsHwid = headers.keys.any { it.contains("hwid") } ||
+            headers["profile-web-page-url"]?.contains("hwid", ignoreCase = true) == true
+        return SubscriptionMetadata(
+            title = headers["profile-title"]?.let { decodeMaybeBase64(it) },
+            usedBytes = used,
+            totalBytes = total,
+            expireTimestampSec = expire,
+            updateIntervalHours = headers["profile-update-interval"]?.toIntOrNull(),
+            requestsHwid = requestsHwid,
+            hasProviderRouting = !headers["routing"].isNullOrBlank(),
+            updateAlways = headers["update-always"].equals("true", ignoreCase = true),
+        )
+    }
+
+    private fun mergeCommentMetadata(base: SubscriptionMetadata, comment: String): SubscriptionMetadata {
+        val idx = comment.indexOf(':')
+        if (idx <= 0) return base
+        val key = comment.substring(0, idx).trim().lowercase()
+        val value = comment.substring(idx + 1).trim()
+        return when (key) {
+            "subscription-userinfo" -> {
+                val (used, total, expire) = parseUserInfo(value)
+                base.copy(
+                    usedBytes = used ?: base.usedBytes,
+                    totalBytes = total ?: base.totalBytes,
+                    expireTimestampSec = expire ?: base.expireTimestampSec,
+                )
+            }
+            "profile-title" -> base.copy(title = base.title ?: decodeMaybeBase64(value))
+            "profile-update-interval" -> base.copy(updateIntervalHours = value.toIntOrNull() ?: base.updateIntervalHours)
+            "routing" -> base.copy(hasProviderRouting = true)
+            "update-always" -> base.copy(updateAlways = value.equals("true", ignoreCase = true))
+            "hwid", "x-hwid" -> base.copy(requestsHwid = true)
+            else -> if (key.contains("hwid")) base.copy(requestsHwid = true) else base
+        }
+    }
+
+    private fun decodeMaybeBase64(value: String): String {
+        if (!value.startsWith("base64:")) return value
+        return Base64AndUrl.decodeFlexibleBase64(value.removePrefix("base64:")) ?: value
+    }
+
+    private fun parseUserInfo(raw: String?): Triple<Long?, Long?, Long?> {
+        if (raw.isNullOrBlank()) return Triple(null, null, null)
+        var upload = 0L
+        var download = 0L
+        var hasTraffic = false
+        var total: Long? = null
+        var expire: Long? = null
+        for (part in raw.split(';')) {
+            val kv = part.trim().split('=', limit = 2)
+            if (kv.size != 2) continue
+            val k = kv[0].trim().lowercase()
+            val v = kv[1].trim().toLongOrNull() ?: continue
+            when (k) {
+                "upload" -> { upload = v; hasTraffic = true }
+                "download" -> { download = v; hasTraffic = true }
+                "total" -> total = v
+                "expire" -> expire = v
+            }
+        }
+        return Triple(if (hasTraffic) upload + download else null, total, expire)
+    }
+
+    private sealed interface ParseLineResult {
+        data class Ok(val node: Node) : ParseLineResult
+        data class Skip(val reason: SkipReason) : ParseLineResult
+    }
+
+    private fun parseUriLine(line: String, subscriptionId: String): ParseLineResult {
+        val scheme = line.substringBefore("://", "").lowercase()
+        return when (scheme) {
+            "vless" -> parseGenericUri(line, subscriptionId, NodeProtocol.VLESS)
+            "trojan" -> parseGenericUri(line, subscriptionId, NodeProtocol.TROJAN)
+            "hysteria2", "hy2" -> parseGenericUri(line, subscriptionId, NodeProtocol.HYSTERIA2)
+            "tuic" -> parseGenericUri(line, subscriptionId, NodeProtocol.TUIC)
+            "ss" -> parseGenericUri(line, subscriptionId, NodeProtocol.SHADOWSOCKS)
+            "wg", "wireguard" -> parseGenericUri(line, subscriptionId, NodeProtocol.WIREGUARD)
+            "vmess" -> parseVmess(line, subscriptionId)
+            else -> ParseLineResult.Skip(SkipReason.UNSUPPORTED_PROTOCOL)
+        }
+    }
+
+    private fun parseGenericUri(
+        line: String,
+        subscriptionId: String,
+        protocol: NodeProtocol,
+    ): ParseLineResult {
+        val uri = runCatching { URI(line) }.getOrNull() ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)
+        val host = uri.host ?: return ParseLineResult.Skip(SkipReason.MISSING_FIELD)
+        val port = uri.port
+        if (port !in 1..65535) return ParseLineResult.Skip(SkipReason.INVALID_PORT)
+        val params = Base64AndUrl.parseQueryParams(uri.rawQuery)
+        val auth = uri.rawUserInfo.orEmpty()
+        val sni = params["sni"].orEmpty()
+        val transport = params["security"]?.takeIf { it == "reality" } ?: params["type"].orEmpty()
+        val path = params["path"].orEmpty()
+        val rawName = Base64AndUrl.decodeFragment(uri.rawFragment).ifBlank { "$host:$port" }
+        val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(), host, port, auth, sni, transport, path)
+        return ParseLineResult.Ok(
+            Node(
+                nodeId = id,
+                subscriptionId = subscriptionId,
+                tag = rawName,
+                name = rawName,
+                protocol = protocol,
+                transport = transport,
+                server = host,
+                port = port,
+                countryCode = CountryDictionary.detectCountryCode(rawName),
+            ),
+        )
+    }
+
+    private fun parseVmess(line: String, subscriptionId: String): ParseLineResult {
+        val payload = Base64AndUrl.decodeFlexibleBase64(line.removePrefix("vmess://"))
+            ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)
+        val obj = runCatching { json.parseToJsonElement(payload).jsonObject }.getOrNull()
+            ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)
+        val host = obj["add"]?.jsonPrimitive?.content ?: return ParseLineResult.Skip(SkipReason.MISSING_FIELD)
+        val port = obj["port"]?.jsonPrimitive?.intOrNull ?: obj["port"]?.jsonPrimitive?.content?.toIntOrNull()
+            ?: return ParseLineResult.Skip(SkipReason.INVALID_PORT)
+        if (port !in 1..65535) return ParseLineResult.Skip(SkipReason.INVALID_PORT)
+        val auth = obj["id"]?.jsonPrimitive?.content.orEmpty()
+        val sni = obj["sni"]?.jsonPrimitive?.content.orEmpty()
+        val transport = obj["net"]?.jsonPrimitive?.content.orEmpty()
+        val path = obj["path"]?.jsonPrimitive?.content.orEmpty()
+        val rawName = obj["ps"]?.jsonPrimitive?.content?.ifBlank { "$host:$port" } ?: "$host:$port"
+        val id = Base64AndUrl.stableNodeId("vmess", host, port, auth, sni, transport, path)
+        return ParseLineResult.Ok(
+            Node(
+                nodeId = id,
+                subscriptionId = subscriptionId,
+                tag = rawName,
+                name = rawName,
+                protocol = NodeProtocol.VMESS,
+                transport = transport,
+                server = host,
+                port = port,
+                countryCode = CountryDictionary.detectCountryCode(rawName),
+            ),
+        )
+    }
+
+    private fun deduplicateTags(nodes: List<Node>): List<Node> {
+        val counts = HashMap<String, Int>()
+        return nodes.map { node ->
+            val seen = (counts[node.tag] ?: 0) + 1
+            counts[node.tag] = seen
+            if (seen == 1) node else node.copy(tag = "${node.tag} #$seen")
+        }
+    }
+}

@@ -1,0 +1,144 @@
+package com.serenity.vpn.core.model
+
+import androidx.compose.runtime.Immutable
+import kotlinx.serialization.Serializable
+
+enum class VpnState {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+    DISCONNECTING,
+    ERROR,
+}
+
+enum class NetworkKind {
+    WIFI,
+    CELLULAR,
+    OTHER,
+    CAPTIVE_PORTAL,
+}
+
+@Serializable
+enum class RouteMode {
+    RULE,
+    GLOBAL,
+    DIRECT,
+}
+
+@Serializable
+enum class Ipv6Mode {
+    OFF,
+    PREFER_IPV4,
+    AUTO,
+    ON,
+}
+
+@Serializable
+enum class ThemeMode {
+    AUTO,
+    DARK,
+    LIGHT,
+}
+
+@Serializable
+enum class AppLanguage {
+    AUTO,
+    RU,
+    EN,
+}
+
+@Serializable
+enum class NetworkScope {
+    ALL,
+    WIFI_ONLY,
+    CELLULAR_ONLY,
+}
+
+@Serializable
+enum class SelectionMode {
+    AUTO_URLTEST,
+    MANUAL,
+}
+
+@Serializable
+enum class NodeProtocol {
+    VLESS,
+    VMESS,
+    TROJAN,
+    SHADOWSOCKS,
+    HYSTERIA2,
+    TUIC,
+    WIREGUARD,
+}
+
+@Immutable
+@Serializable
+data class Node(
+    val nodeId: String,
+    val subscriptionId: String,
+    val tag: String,
+    val name: String,
+    val protocol: NodeProtocol,
+    val transport: String = "",
+    val server: String,
+    val port: Int,
+    val latencyMs: Int? = null,
+    val countryCode: String? = null,
+)
+
+@Immutable
+@Serializable
+data class Subscription(
+    val id: String,
+    val title: String,
+    val url: String,
+    val nodeCount: Int = 0,
+    val usedBytes: Long? = null,
+    val totalBytes: Long? = null,
+    val expireTimestampSec: Long? = null,
+    val updateIntervalHours: Int = 12,
+    val updatedAtMillis: Long = 0L,
+    val requestsHwid: Boolean = false,
+    val sendHwidEnabled: Boolean = false,
+    val hasProviderRouting: Boolean = false,
+    val useProviderRouting: Boolean = false,
+)
+
+@Immutable
+@Serializable
+data class GroupFilter(
+    val countries: List<String> = emptyList(),
+    val keywords: List<String> = emptyList(),
+    val regex: String? = null,
+    val protocols: List<NodeProtocol> = emptyList(),
+)
+
+@Immutable
+@Serializable
+data class NodeGroupRule(
+    val id: String,
+    val name: String,
+    val enabled: Boolean = true,
+    val sortOrder: Int = 0,
+    val networkScope: NetworkScope = NetworkScope.ALL,
+    val selectionMode: SelectionMode = SelectionMode.AUTO_URLTEST,
+    val urlTestIntervalMinutes: Int = 5,
+    val urlTestToleranceMs: Int = 150,
+    val include: GroupFilter = GroupFilter(),
+    val exclude: GroupFilter = GroupFilter(),
+    val manualNodeId: String? = null,
+    val selectedSubscriptionIds: List<String> = emptyList(),
+)
+
+@Immutable
+@Serializable
+data class AppSettings(
+    val routeMode: RouteMode = RouteMode.RULE,
+    val ipv6Mode: Ipv6Mode = Ipv6Mode.PREFER_IPV4,
+    val tunMtu: Int = 1400,
+    val fakeIpEnabled: Boolean = true,
+    val antiQuicEnabled: Boolean = true,
+    val autoConnectOnLaunch: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.AUTO,
+    val language: AppLanguage = AppLanguage.AUTO,
+)

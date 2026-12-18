@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">serenity</string>
+    <string name="tab_home">главная</string>
+    <string name="tab_servers">сервера</string>
+    <string name="tab_subscriptions">подписки</string>
+    <string name="tab_settings">настройки</string>
+    <string name="status_connected">подключено</string>
+    <string name="status_connecting">подключение</string>
+    <string name="status_disconnected">отключено</string>
+    <string name="mode_auto">авто</string>
+    <string name="mode_manual">вручную</string>
+    <string name="vpn_channel_name">vpn подключение</string>
+</resources>
