@@ -1,6 +1,7 @@
 package com.serenity.vpn.core.rules
 
 import java.io.File
+import kotlin.io.path.createTempDirectory
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,7 +23,7 @@ class RuleSetValidatorTest {
         }
         assertTrue(RuleSetValidator.isValidSrsBytes(payload))
 
-        val dir = createTempDir("serenity_srs_test")
+        val dir = createTempDirectory("serenity_srs_test").toFile()
         try {
             val tmp = File(dir, "test.srs.tmp").apply { writeBytes(payload) }
             val dst = File(dir, "test.srs")
