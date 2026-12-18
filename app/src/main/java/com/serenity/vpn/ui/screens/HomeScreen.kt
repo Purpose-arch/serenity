@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -22,23 +20,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
+import com.serenity.vpn.core.model.NetworkKind
 import com.serenity.vpn.core.model.VpnState
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
+import java.util.Locale
 
-/**
- * Minimal, spacious Home screen:
- * - Large tactile connect button
- * - Active node/subgroup card + ping
- * - Traffic/expiry summary row
- * Zero live graphs, zero mini logs.
- */
 @Composable
 fun HomeScreen(
     vpnState: VpnState,
+    networkKind: NetworkKind,
+    activeLabel: String,
+    trafficSummary: String?,
+    statusBanner: String?,
     onToggleConnection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -51,7 +48,18 @@ fun HomeScreen(
             stringResource(R.string.status_disconnected)
     }.lowercase()
 
-    val accentColor = if (isConnected) palette.connected else palette.accent
+    val networkLabel = when (networkKind) {
+        NetworkKind.WIFI -> "wi-fi"
+        NetworkKind.CELLULAR -> "lte"
+        NetworkKind.CAPTIVE_PORTAL -> "портал wi-fi"
+        NetworkKind.OTHER -> "сеть"
+    }
+
+    val accentColor = when {
+        isConnected -> palette.connected
+        vpnState == VpnState.ERROR -> palette.warning
+        else -> palette.accent
+    }
 
     Column(
         modifier = modifier
@@ -81,7 +89,7 @@ fun HomeScreen(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Text(
-                    text = "wi-fi",
+                    text = networkLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = palette.textSecondary,
                 )
@@ -127,8 +135,16 @@ fun HomeScreen(
             Text(
                 text = statusText,
                 style = MaterialTheme.typography.displaySmall,
-                color = if (isConnected) accentColor else palette.textPrimary,
+                color = if (isConnected || vpnState == VpnState.ERROR) accentColor else palette.textPrimary,
             )
+
+            if (!statusBanner.isNullOrBlank()) {
+                Text(
+                    text = statusBanner.lowercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.textSecondary,
+                )
+            }
         }
 
         Column(
@@ -141,30 +157,28 @@ fun HomeScreen(
                     rimBottom = palette.rimBottom,
                 )
                 .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "автовыбор",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.textPrimary,
-                )
-                Text(
-                    text = "— ms",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.textSecondary,
-                )
-            }
             Text(
-                text = "подключите подписку во вкладке подписки",
+                text = activeLabel.lowercase(),
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary,
+            )
+            Text(
+                text = (trafficSummary ?: "готово к подключению").lowercase(),
                 style = MaterialTheme.typography.bodyLarge,
                 color = palette.textSecondary,
             )
-            Spacer(modifier = Modifier.height(2.dp))
         }
+    }
+}
+
+fun formatBytesCompact(bytes: Long): String {
+    val gb = bytes / (1024.0 * 1024.0 * 1024.0)
+    return if (gb >= 1.0) {
+        String.format(Locale.US, "%.1f gb", gb)
+    } else {
+        val mb = bytes / (1024.0 * 1024.0)
+        String.format(Locale.US, "%.0f mb", mb)
     }
 }

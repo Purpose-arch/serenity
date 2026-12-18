@@ -1,0 +1,327 @@
+package com.serenity.vpn.ui.state
+
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.Stable
+import com.serenity.vpn.core.config.SingBoxConfigGenerator
+import com.serenity.vpn.core.model.AppLanguage
+import com.serenity.vpn.core.model.AppSettings
+import com.serenity.vpn.core.model.Ipv6Mode
+import com.serenity.vpn.core.model.NetworkKind
+import com.serenity.vpn.core.model.Node
+import com.serenity.vpn.core.model.NodeGroupRule
+import com.serenity.vpn.core.model.RouteMode
+import com.serenity.vpn.core.model.SelectionMode
+import com.serenity.vpn.core.model.Subscription
+import com.serenity.vpn.core.model.ThemeMode
+import com.serenity.vpn.core.model.VpnState
+import com.serenity.vpn.core.parser.SubscriptionParser
+import com.serenity.vpn.core.subgroup.CompiledNodeGroupRule
+import com.serenity.vpn.core.subgroup.GroupEvaluationResult
+import com.serenity.vpn.core.subgroup.NodeGroupEngine
+import com.serenity.vpn.data.RussianBypassPresets
+import com.serenity.vpn.data.SerenitySnapshot
+import com.serenity.vpn.data.SerenityStore
+import com.serenity.vpn.data.SubscriptionFetcher
+import com.serenity.vpn.vpn.SereneVpnService
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+@Stable
+class SerenityStateHolder(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    val store: SerenityStore = SerenityStore(context.filesDir),
+) {
+    val snapshot: StateFlow<SerenitySnapshot> = store.snapshot
+
+    private val _vpnState = MutableStateFlow(VpnState.DISCONNECTED)
+    val vpnState: StateFlow<VpnState> = _vpnState.asStateFlow()
+
+    private val _networkKind = MutableStateFlow(NetworkKind.WIFI)
+    val networkKind: StateFlow<NetworkKind> = _networkKind.asStateFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    fun clearBanner() {
+        _statusBanner.value = null
+    }
+
+    fun updateNetworkKind(kind: NetworkKind) {
+        _networkKind.value = kind
+    }
+
+    fun updateVpnState(state: VpnState) {
+        _vpnState.value = state
+    }
+
+    fun activeRule(snap: SerenitySnapshot = snapshot.value): NodeGroupRule? =
+        NodeGroupEngine.selectActiveRule(
+            rules = snap.groups,
+            networkKind = _networkKind.value,
+            pinnedRuleId = snap.pinnedGroupId,
+        )
+
+    fun evaluateRule(rule: NodeGroupRule, snap: SerenitySnapshot = snapshot.value): GroupEvaluationResult =
+        NodeGroupEngine.evaluate(CompiledNodeGroupRule(rule), snap.nodes, enableFallback = true)
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        scope.launch {
+            store.update { it.copy(settings = transform(it.settings)) }
+        }
+    }
+
+    fun setRouteMode(mode: RouteMode) = updateSettings { it.copy(routeMode = mode) }
+    fun setThemeMode(mode: ThemeMode) = updateSettings { it.copy(themeMode = mode) }
+    fun setLanguage(lang: AppLanguage) = updateSettings { it.copy(language = lang) }
+    fun setIpv6Mode(mode: Ipv6Mode) = updateSettings { it.copy(ipv6Mode = mode) }
+    fun setTunMtu(mtu: Int) = updateSettings { it.copy(tunMtu = mtu) }
+    fun toggleFakeIp() = updateSettings { it.copy(fakeIpEnabled = !it.fakeIpEnabled) }
+    fun toggleAntiQuic() = updateSettings { it.copy(antiQuicEnabled = !it.antiQuicEnabled) }
+    fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }
+
+    fun setSelectionMode(mode: SelectionMode) {
+        scope.launch { store.update { it.copy(globalSelectionMode = mode) } }
+    }
+
+    fun selectManualNode(nodeId: String) {
+        scope.launch {
+            store.update { it.copy(globalSelectionMode = SelectionMode.MANUAL, manualNodeId = nodeId) }
+        }
+    }
+
+    fun pinGroup(groupId: String?) {
+        scope.launch { store.update { it.copy(pinnedGroupId = groupId) } }
+    }
+
+    fun saveGroup(rule: NodeGroupRule) {
+        scope.launch {
+            store.update { snap ->
+                val exists = snap.groups.any { it.id == rule.id }
+                val updated = if (exists) {
+                    snap.groups.map { if (it.id == rule.id) rule else it }
+                } else {
+                    snap.groups + rule.copy(sortOrder = snap.groups.size)
+                }
+                snap.copy(groups = updated)
+            }
+        }
+    }
+
+    fun deleteGroup(groupId: String) {
+        scope.launch {
+            store.update { snap ->
+                snap.copy(
+                    groups = snap.groups.filterNot { it.id == groupId },
+                    pinnedGroupId = snap.pinnedGroupId?.takeIf { it != groupId },
+                )
+            }
+        }
+    }
+
+    fun toggleBypassPackage(pkg: String) {
+        scope.launch {
+            store.update { snap ->
+                val next = snap.bypassPackages.toMutableSet()
+                if (!next.add(pkg)) next.remove(pkg)
+                snap.copy(bypassPackages = next)
+            }
+        }
+    }
+
+    fun applyRussianBypassPreset() {
+        scope.launch {
+            store.update { snap ->
+                snap.copy(bypassPackages = snap.bypassPackages + RussianBypassPresets.DEFAULT_PACKAGES)
+            }
+            _statusBanner.value = "добавлен рф-пресет исключений"
+        }
+    }
+
+    fun importSubscription(titleInput: String, urlOrPayload: String) {
+        val trimmed = urlOrPayload.trim()
+        if (trimmed.isEmpty()) return
+        scope.launch {
+            _isBusy.value = true
+            try {
+                val subId = "sub_${UUID.randomUUID().toString().take(8)}"
+                val isHttp = trimmed.startsWith("http://") || trimmed.startsWith("https://")
+                val (body, headers) = if (isHttp) {
+                    val res = SubscriptionFetcher.fetch(trimmed)
+                    if (res.isFailure) {
+                        _statusBanner.value = "ошибка загрузки: ${res.exceptionOrNull()?.message ?: "сеть"}"
+                        return@launch
+                    }
+                    val ok = res.getOrThrow()
+                    ok.body to ok.headers
+                } else {
+                    trimmed to emptyMap()
+                }
+                val parsed = SubscriptionParser.parse(body, subId, headers)
+                if (parsed.nodes.isEmpty()) {
+                    _statusBanner.value = "не найдено ни одной рабочей ноды"
+                    return@launch
+                }
+                val sub = Subscription(
+                    id = subId,
+                    title = titleInput.trim().ifBlank { parsed.metadata.title ?: "подписка" },
+                    url = if (isHttp) trimmed else "",
+                    nodeCount = parsed.nodes.size,
+                    usedBytes = parsed.metadata.usedBytes,
+                    totalBytes = parsed.metadata.totalBytes,
+                    expireTimestampSec = parsed.metadata.expireTimestampSec,
+                    updateIntervalHours = parsed.metadata.updateIntervalHours ?: 12,
+                    updatedAtMillis = System.currentTimeMillis(),
+                    requestsHwid = parsed.metadata.requestsHwid,
+                    sendHwidEnabled = false,
+                    hasProviderRouting = parsed.metadata.hasProviderRouting,
+                    useProviderRouting = false,
+                )
+                store.update { snap ->
+                    snap.copy(
+                        subscriptions = snap.subscriptions + sub,
+                        nodes = snap.nodes + parsed.nodes,
+                    )
+                }
+                val skipInfo = if (parsed.skipped.isNotEmpty()) " (пропущено ${parsed.skipped.size})" else ""
+                _statusBanner.value = "добавлено нод: ${parsed.nodes.size}$skipInfo"
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun refreshSubscription(sub: Subscription) {
+        if (sub.url.isBlank()) return
+        scope.launch {
+            _isBusy.value = true
+            try {
+                val hwid = if (sub.sendHwidEnabled) {
+                    Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                } else null
+                val res = SubscriptionFetcher.fetch(sub.url, sub.sendHwidEnabled, hwid)
+                if (res.isFailure) {
+                    _statusBanner.value = "не удалось обновить: ${res.exceptionOrNull()?.message}"
+                    return@launch
+                }
+                val ok = res.getOrThrow()
+                val parsed = SubscriptionParser.parse(ok.body, sub.id, ok.headers)
+                // Atomic swap: only replace when >= 1 valid node parsed
+                if (parsed.nodes.isEmpty()) {
+                    _statusBanner.value = "ответ пуст — старые ноды сохранены"
+                    return@launch
+                }
+                store.update { snap ->
+                    val updatedSub = sub.copy(
+                        nodeCount = parsed.nodes.size,
+                        usedBytes = parsed.metadata.usedBytes ?: sub.usedBytes,
+                        totalBytes = parsed.metadata.totalBytes ?: sub.totalBytes,
+                        expireTimestampSec = parsed.metadata.expireTimestampSec ?: sub.expireTimestampSec,
+                        updatedAtMillis = System.currentTimeMillis(),
+                        requestsHwid = parsed.metadata.requestsHwid || sub.requestsHwid,
+                        hasProviderRouting = parsed.metadata.hasProviderRouting || sub.hasProviderRouting,
+                    )
+                    snap.copy(
+                        subscriptions = snap.subscriptions.map { if (it.id == sub.id) updatedSub else it },
+                        nodes = snap.nodes.filterNot { it.subscriptionId == sub.id } + parsed.nodes,
+                    )
+                }
+                _statusBanner.value = "обновлено: ${parsed.nodes.size} нод"
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun toggleSubHwid(subId: String) {
+        scope.launch {
+            store.update { snap ->
+                snap.copy(subscriptions = snap.subscriptions.map {
+                    if (it.id == subId) it.copy(sendHwidEnabled = !it.sendHwidEnabled) else it
+                })
+            }
+        }
+    }
+
+    fun toggleSubRouting(subId: String) {
+        scope.launch {
+            store.update { snap ->
+                snap.copy(subscriptions = snap.subscriptions.map {
+                    if (it.id == subId) it.copy(useProviderRouting = !it.useProviderRouting) else it
+                })
+            }
+        }
+    }
+
+    fun deleteSubscription(subId: String) {
+        scope.launch {
+            store.update { snap ->
+                snap.copy(
+                    subscriptions = snap.subscriptions.filterNot { it.id == subId },
+                    nodes = snap.nodes.filterNot { it.subscriptionId == subId },
+                )
+            }
+        }
+    }
+
+    fun startVpnService() {
+        scope.launch {
+            val snap = snapshot.value
+            val rule = activeRule(snap)
+            val evalNodes = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
+            val activeTag = rule?.id ?: "auto_all"
+            val rulesDir = File(context.filesDir, "rules").absolutePath
+            val configJson = SingBoxConfigGenerator.generate(
+                settings = snap.settings,
+                activeGroupTag = activeTag,
+                activeGroupNodes = evalNodes,
+                allNodes = snap.nodes,
+                bypassPackages = snap.bypassPackages.toList(),
+                localRulesDir = rulesDir,
+            )
+            store.saveActiveConfig(configJson)
+
+            _vpnState.value = VpnState.CONNECTING
+            val intent = Intent(context, SereneVpnService::class.java).apply {
+                putExtra(SereneVpnService.EXTRA_MTU, snap.settings.tunMtu)
+                putStringArrayListExtra(
+                    SereneVpnService.EXTRA_BYPASS_PACKAGES,
+                    ArrayList(snap.bypassPackages),
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+    }
+
+    fun stopVpnService() {
+        _vpnState.value = VpnState.DISCONNECTING
+        val intent = Intent(context, SereneVpnService::class.java).apply {
+            action = SereneVpnService.ACTION_STOP
+        }
+        context.startService(intent)
+    }
+
+    fun activeNodeLabel(snap: SerenitySnapshot = snapshot.value): String {
+        if (snap.globalSelectionMode == SelectionMode.MANUAL && snap.manualNodeId != null) {
+            snap.nodes.firstOrNull { it.nodeId == snap.manualNodeId }?.let { return it.name }
+        }
+        val rule = activeRule(snap)
+        if (rule != null) return "${rule.name} (авто)"
+        return if (snap.nodes.isNotEmpty()) "автовыбор (${snap.nodes.size})" else "нет подписок"
+    }
+}
