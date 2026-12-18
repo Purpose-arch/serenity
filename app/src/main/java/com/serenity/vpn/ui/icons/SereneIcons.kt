@@ -1,6 +1,7 @@
 package com.serenity.vpn.ui.icons
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -9,8 +10,8 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /**
- * Refined SF-Symbols-inspired geometric icon set for Serenity.
- * Balanced optical padding on a 24x24 grid with consistent rounded strokes and true arcs.
+ * Crisp, solid-silhouette Apple SF Symbols-style icon set for Serenity.
+ * Built on a 24x24 optical grid with balanced mass and clean rounded contours.
  */
 object SereneIcons {
     private val ink = SolidColor(Color.Black)
@@ -24,8 +25,21 @@ object SereneIcons {
             viewportHeight = 24f,
         ).apply(block).build()
 
+    private fun ImageVector.Builder.fillPath(
+        fillType: PathFillType = PathFillType.NonZero,
+        alpha: Float = 1f,
+        block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit,
+    ) {
+        path(
+            fill = ink,
+            fillAlpha = alpha,
+            pathFillType = fillType,
+            pathBuilder = block,
+        )
+    }
+
     private fun ImageVector.Builder.strokePath(
-        width: Float = 1.8f,
+        width: Float = 2.0f,
         block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit,
     ) {
         path(
@@ -37,218 +51,262 @@ object SereneIcons {
         )
     }
 
-    private fun ImageVector.Builder.fillPath(
-        alpha: Float = 1f,
-        block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit,
-    ) {
-        path(
-            fill = ink,
-            fillAlpha = alpha,
-            pathBuilder = block,
-        )
-    }
-
-    /** Soft-filled modern house with rounded roof and recessed door arch. */
+    /** Solid modern SF-style house with arched doorway cutout. */
     val Home: ImageVector by lazy {
         icon("SereneHome") {
-            strokePath(1.9f) {
-                moveTo(3.5f, 10.6f)
-                lineTo(10.8f, 4.35f)
-                quadTo(12f, 3.35f, 13.2f, 4.35f)
-                lineTo(20.5f, 10.6f)
-            }
-            strokePath(1.85f) {
-                moveTo(5.75f, 9.1f)
-                lineTo(5.75f, 17.6f)
-                quadTo(5.75f, 20f, 8.15f, 20f)
-                lineTo(15.85f, 20f)
-                quadTo(18.25f, 20f, 18.25f, 17.6f)
-                lineTo(18.25f, 9.1f)
-            }
-            strokePath(1.8f) {
-                moveTo(10f, 19.8f)
-                lineTo(10f, 15.6f)
-                arcTo(2f, 2f, 0f, false, true, 14f, 15.6f)
-                lineTo(14f, 19.8f)
+            fillPath(PathFillType.EvenOdd) {
+                moveTo(10.75f, 3.55f)
+                quadTo(12f, 2.5f, 13.25f, 3.55f)
+                lineTo(20.1f, 9.25f)
+                quadTo(20.85f, 9.9f, 20.85f, 10.9f)
+                lineTo(20.85f, 11.4f)
+                quadTo(20.85f, 12.1f, 20.15f, 12.1f)
+                lineTo(19.2f, 12.1f)
+                lineTo(19.2f, 18.2f)
+                quadTo(19.2f, 20.5f, 16.9f, 20.5f)
+                lineTo(7.1f, 20.5f)
+                quadTo(4.8f, 20.5f, 4.8f, 18.2f)
+                lineTo(4.8f, 12.1f)
+                lineTo(3.85f, 12.1f)
+                quadTo(3.15f, 12.1f, 3.15f, 11.4f)
+                lineTo(3.15f, 10.9f)
+                quadTo(3.15f, 9.9f, 3.9f, 9.25f)
+                close()
+                // Door cutout
+                moveTo(9.8f, 20.5f)
+                lineTo(9.8f, 15.6f)
+                arcTo(2.2f, 2.2f, 0f, false, true, 14.2f, 15.6f)
+                lineTo(14.2f, 20.5f)
+                close()
             }
         }
     }
 
-    /** Elegant geometric globe with latitude & meridian arcs (clean server-location symbol). */
+    /** Crisp SF-style dual-bar globe / network node icon (filled outer + clean arcs). */
     val Servers: ImageVector by lazy {
         icon("SereneServers") {
-            strokePath(1.85f) {
-                moveTo(20.5f, 12f)
-                arcTo(8.5f, 8.5f, 0f, true, true, 3.5f, 12f)
-                arcTo(8.5f, 8.5f, 0f, true, true, 20.5f, 12f)
+            fillPath(PathFillType.EvenOdd) {
+                // Outer rounded-pill top bar
+                moveTo(6f, 4.5f)
+                lineTo(18f, 4.5f)
+                quadTo(20.5f, 4.5f, 20.5f, 7f)
+                lineTo(20.5f, 8.6f)
+                quadTo(20.5f, 11.1f, 18f, 11.1f)
+                lineTo(6f, 11.1f)
+                quadTo(3.5f, 11.1f, 3.5f, 8.6f)
+                lineTo(3.5f, 7f)
+                quadTo(3.5f, 4.5f, 6f, 4.5f)
                 close()
-            }
-            strokePath(1.6f) {
-                moveTo(3.8f, 12f)
-                lineTo(20.2f, 12f)
-                moveTo(12f, 3.5f)
-                curveTo(14.8f, 6.2f, 15.6f, 9f, 15.6f, 12f)
-                curveTo(15.6f, 15f, 14.8f, 17.8f, 12f, 20.5f)
-                moveTo(12f, 3.5f)
-                curveTo(9.2f, 6.2f, 8.4f, 9f, 8.4f, 12f)
-                curveTo(8.4f, 15f, 9.2f, 17.8f, 12f, 20.5f)
+                // Status dot cutout
+                moveTo(8.3f, 7.8f)
+                arcTo(1.2f, 1.2f, 0f, true, false, 5.9f, 7.8f)
+                arcTo(1.2f, 1.2f, 0f, true, false, 8.3f, 7.8f)
+                close()
+                // Second rounded-pill bottom bar
+                moveTo(6f, 12.9f)
+                lineTo(18f, 12.9f)
+                quadTo(20.5f, 12.9f, 20.5f, 15.4f)
+                lineTo(20.5f, 17f)
+                quadTo(20.5f, 19.5f, 18f, 19.5f)
+                lineTo(6f, 19.5f)
+                quadTo(3.5f, 19.5f, 3.5f, 17f)
+                lineTo(3.5f, 15.4f)
+                quadTo(3.5f, 12.9f, 6f, 12.9f)
+                close()
+                // Status dot cutout
+                moveTo(8.3f, 16.2f)
+                arcTo(1.2f, 1.2f, 0f, true, false, 5.9f, 16.2f)
+                arcTo(1.2f, 1.2f, 0f, true, false, 8.3f, 16.2f)
+                close()
             }
         }
     }
 
-    /** Layered subscription cards with rounded concentric depth. */
+    /** Sleek stacked rounded layers (filled top card + two clean lower shelves). */
     val Subscriptions: ImageVector by lazy {
         icon("SereneSubscriptions") {
-            strokePath(1.85f) {
-                moveTo(12f, 4.2f)
-                lineTo(20.2f, 8.4f)
-                lineTo(12f, 12.6f)
-                lineTo(3.8f, 8.4f)
+            fillPath {
+                moveTo(11.1f, 3.7f)
+                quadTo(12f, 3.25f, 12.9f, 3.7f)
+                lineTo(20.1f, 7.35f)
+                quadTo(21f, 7.8f, 20.1f, 8.25f)
+                lineTo(12.9f, 11.9f)
+                quadTo(12f, 12.35f, 11.1f, 11.9f)
+                lineTo(3.9f, 8.25f)
+                quadTo(3f, 7.8f, 3.9f, 7.35f)
                 close()
             }
-            strokePath(1.85f) {
-                moveTo(4.2f, 12.4f)
-                lineTo(12f, 16.4f)
-                lineTo(19.8f, 12.4f)
+            strokePath(2.1f) {
+                moveTo(4.2f, 12.3f)
+                lineTo(11.3f, 15.9f)
+                quadTo(12f, 16.25f, 12.7f, 15.9f)
+                lineTo(19.8f, 12.3f)
             }
-            strokePath(1.85f) {
-                moveTo(4.2f, 16.2f)
-                lineTo(12f, 20.2f)
-                lineTo(19.8f, 16.2f)
+            strokePath(2.1f) {
+                moveTo(4.2f, 16.5f)
+                lineTo(11.3f, 20.1f)
+                quadTo(12f, 20.45f, 12.7f, 20.1f)
+                lineTo(19.8f, 16.5f)
             }
         }
     }
 
-    /** Refined rounded precision sliders with crisp circular knobs. */
+    /** Crisp filled rounded gear mathematically centered at (12, 12) inside [2.4, 21.6]. */
     val Settings: ImageVector by lazy {
         icon("SereneSettings") {
-            strokePath(1.85f) {
-                moveTo(4f, 7f)
-                lineTo(12.2f, 7f)
-                moveTo(17.8f, 7f)
-                lineTo(20f, 7f)
-                moveTo(4f, 17f)
-                lineTo(6.2f, 17f)
-                moveTo(11.8f, 17f)
-                lineTo(20f, 17f)
-                moveTo(4f, 12f)
-                lineTo(20f, 12f)
-            }
-            strokePath(1.85f) {
-                moveTo(17.6f, 7f)
-                arcTo(2.6f, 2.6f, 0f, true, true, 12.4f, 7f)
-                arcTo(2.6f, 2.6f, 0f, true, true, 17.6f, 7f)
+            fillPath(PathFillType.EvenOdd) {
+                moveTo(10.35f, 2.4f)
+                lineTo(13.65f, 2.4f)
+                lineTo(14.15f, 4.65f)
+                lineTo(15.85f, 5.35f)
+                lineTo(17.75f, 4.15f)
+                lineTo(20.05f, 6.45f)
+                lineTo(18.85f, 8.35f)
+                lineTo(19.55f, 10.05f)
+                lineTo(21.6f, 10.55f)
+                lineTo(21.6f, 13.45f)
+                lineTo(19.55f, 13.95f)
+                lineTo(18.85f, 15.65f)
+                lineTo(20.05f, 17.55f)
+                lineTo(17.75f, 19.85f)
+                lineTo(15.85f, 18.65f)
+                lineTo(14.15f, 19.35f)
+                lineTo(13.65f, 21.6f)
+                lineTo(10.35f, 21.6f)
+                lineTo(9.85f, 19.35f)
+                lineTo(8.15f, 18.65f)
+                lineTo(6.25f, 19.85f)
+                lineTo(3.95f, 17.55f)
+                lineTo(5.15f, 15.65f)
+                lineTo(4.45f, 13.95f)
+                lineTo(2.4f, 13.45f)
+                lineTo(2.4f, 10.55f)
+                lineTo(4.45f, 10.05f)
+                lineTo(5.15f, 8.35f)
+                lineTo(3.95f, 6.45f)
+                lineTo(6.25f, 4.15f)
+                lineTo(8.15f, 5.35f)
+                lineTo(9.85f, 4.65f)
                 close()
-                moveTo(11.6f, 17f)
-                arcTo(2.6f, 2.6f, 0f, true, true, 6.4f, 17f)
-                arcTo(2.6f, 2.6f, 0f, true, true, 11.6f, 17f)
+                moveTo(15.1f, 12f)
+                arcTo(3.1f, 3.1f, 0f, true, false, 8.9f, 12f)
+                arcTo(3.1f, 3.1f, 0f, true, false, 15.1f, 12f)
                 close()
             }
         }
     }
 
-    /** Symmetrical Apple-style power glyph. */
+    /** Bold, perfectly centered Apple-style power glyph. */
     val Power: ImageVector by lazy {
         icon("SerenePower") {
-            strokePath(2.2f) {
-                moveTo(12f, 3.8f)
+            strokePath(2.3f) {
+                moveTo(12f, 3.4f)
                 lineTo(12f, 11.2f)
             }
-            strokePath(2.2f) {
-                moveTo(7.05f, 6.85f)
-                arcTo(7.4f, 7.4f, 0f, true, false, 16.95f, 6.85f)
+            strokePath(2.3f) {
+                moveTo(6.9f, 6.6f)
+                arcTo(7.6f, 7.6f, 0f, true, false, 17.1f, 6.6f)
             }
         }
     }
 
     val Plus: ImageVector by lazy {
         icon("SerenePlus") {
-            strokePath(2.0f) {
-                moveTo(12f, 5.2f)
-                lineTo(12f, 18.8f)
-                moveTo(5.2f, 12f)
-                lineTo(18.8f, 12f)
+            strokePath(2.2f) {
+                moveTo(12f, 5.0f)
+                lineTo(12f, 19.0f)
+                moveTo(5.0f, 12f)
+                lineTo(19.0f, 12f)
             }
         }
     }
 
     val Check: ImageVector by lazy {
         icon("SereneCheck") {
-            strokePath(2.2f) {
-                moveTo(5.2f, 12.6f)
-                lineTo(9.8f, 17.2f)
-                lineTo(18.8f, 7.2f)
+            strokePath(2.4f) {
+                moveTo(5.0f, 12.6f)
+                lineTo(9.8f, 17.4f)
+                lineTo(19.0f, 7.2f)
             }
         }
     }
 
     val Refresh: ImageVector by lazy {
         icon("SereneRefresh") {
-            strokePath(1.85f) {
-                moveTo(19.5f, 12f)
-                arcTo(7.5f, 7.5f, 0f, true, true, 17.3f, 6.7f)
-                lineTo(19.8f, 9.2f)
-                moveTo(19.8f, 4.8f)
-                lineTo(19.8f, 9.2f)
-                lineTo(15.4f, 9.2f)
+            strokePath(2.0f) {
+                moveTo(19.6f, 12f)
+                arcTo(7.6f, 7.6f, 0f, true, true, 17.2f, 6.5f)
+                lineTo(19.9f, 9.2f)
+                moveTo(19.9f, 4.6f)
+                lineTo(19.9f, 9.2f)
+                lineTo(15.3f, 9.2f)
             }
         }
     }
 
     val Trash: ImageVector by lazy {
         icon("SereneTrash") {
-            strokePath(1.8f) {
-                moveTo(5f, 7.2f)
-                lineTo(19f, 7.2f)
-                moveTo(9.5f, 7.2f)
-                lineTo(9.5f, 5.2f)
-                quadTo(9.5f, 4.2f, 10.5f, 4.2f)
-                lineTo(13.5f, 4.2f)
-                quadTo(14.5f, 4.2f, 14.5f, 5.2f)
-                lineTo(14.5f, 7.2f)
-                moveTo(7.2f, 7.2f)
-                lineTo(8f, 18.4f)
-                quadTo(8.15f, 20f, 9.8f, 20f)
-                lineTo(14.2f, 20f)
-                quadTo(15.85f, 20f, 16f, 18.4f)
-                lineTo(16.8f, 7.2f)
+            fillPath(PathFillType.EvenOdd) {
+                moveTo(9.6f, 3.6f)
+                lineTo(14.4f, 3.6f)
+                quadTo(15.6f, 3.6f, 15.6f, 4.8f)
+                lineTo(15.6f, 5.8f)
+                lineTo(19.2f, 5.8f)
+                quadTo(20.1f, 5.8f, 20.1f, 6.7f)
+                quadTo(20.1f, 7.6f, 19.2f, 7.6f)
+                lineTo(4.8f, 7.6f)
+                quadTo(3.9f, 7.6f, 3.9f, 6.7f)
+                quadTo(3.9f, 5.8f, 4.8f, 5.8f)
+                lineTo(8.4f, 5.8f)
+                lineTo(8.4f, 4.8f)
+                quadTo(8.4f, 3.6f, 9.6f, 3.6f)
+                close()
+                moveTo(6.3f, 8.9f)
+                lineTo(17.7f, 8.9f)
+                lineTo(16.9f, 18.8f)
+                quadTo(16.7f, 20.6f, 14.9f, 20.6f)
+                lineTo(9.1f, 20.6f)
+                quadTo(7.3f, 20.6f, 7.1f, 18.8f)
+                close()
             }
         }
     }
 
     val Shield: ImageVector by lazy {
         icon("SereneShield") {
-            strokePath(1.85f) {
-                moveTo(12f, 3.6f)
-                lineTo(19.2f, 6.4f)
-                lineTo(19.2f, 11.8f)
-                curveTo(19.2f, 16.2f, 16f, 19.2f, 12f, 20.6f)
-                curveTo(8f, 19.2f, 4.8f, 16.2f, 4.8f, 11.8f)
-                lineTo(4.8f, 6.4f)
+            fillPath(PathFillType.EvenOdd) {
+                moveTo(12f, 3.0f)
+                lineTo(19.4f, 6.0f)
+                lineTo(19.4f, 11.7f)
+                curveTo(19.4f, 16.4f, 16.1f, 19.6f, 12f, 21.0f)
+                curveTo(7.9f, 19.6f, 4.6f, 16.4f, 4.6f, 11.7f)
+                lineTo(4.6f, 6.0f)
                 close()
-            }
-            strokePath(1.85f) {
-                moveTo(9.1f, 12.2f)
+                moveTo(15.7f, 9.6f)
+                lineTo(14.5f, 8.4f)
+                lineTo(11.1f, 11.8f)
+                lineTo(9.5f, 10.2f)
+                lineTo(8.3f, 11.4f)
                 lineTo(11.1f, 14.2f)
-                lineTo(15.2f, 10f)
+                close()
             }
         }
     }
 
     val Wifi: ImageVector by lazy {
         icon("SereneWifi") {
-            strokePath(1.85f) {
-                moveTo(3.4f, 9.4f)
-                arcTo(12.2f, 12.2f, 0f, false, true, 20.6f, 9.4f)
-                moveTo(6.6f, 12.8f)
-                arcTo(7.8f, 7.8f, 0f, false, true, 17.4f, 12.8f)
-                moveTo(9.6f, 16f)
-                arcTo(3.8f, 3.8f, 0f, false, true, 14.4f, 16f)
+            strokePath(2.0f) {
+                moveTo(3.2f, 9.2f)
+                arcTo(12.4f, 12.4f, 0f, false, true, 20.8f, 9.2f)
+                moveTo(6.5f, 12.7f)
+                arcTo(7.9f, 7.9f, 0f, false, true, 17.5f, 12.7f)
+                moveTo(9.6f, 16.0f)
+                arcTo(3.8f, 3.8f, 0f, false, true, 14.4f, 16.0f)
             }
             fillPath {
-                moveTo(13.2f, 18.6f)
-                arcTo(1.2f, 1.2f, 0f, true, true, 10.8f, 18.6f)
-                arcTo(1.2f, 1.2f, 0f, true, true, 13.2f, 18.6f)
+                moveTo(13.4f, 18.8f)
+                arcTo(1.4f, 1.4f, 0f, true, true, 10.6f, 18.8f)
+                arcTo(1.4f, 1.4f, 0f, true, true, 13.4f, 18.8f)
                 close()
             }
         }
@@ -256,69 +314,41 @@ object SereneIcons {
 
     val Cellular: ImageVector by lazy {
         icon("SereneCellular") {
-            strokePath(2.0f) {
-                moveTo(5.5f, 18.5f)
-                lineTo(5.5f, 16f)
-                moveTo(9.8f, 18.5f)
-                lineTo(9.8f, 13f)
-                moveTo(14.2f, 18.5f)
-                lineTo(14.2f, 9.8f)
-                moveTo(18.5f, 18.5f)
-                lineTo(18.5f, 6f)
+            strokePath(2.3f) {
+                moveTo(5.2f, 18.8f)
+                lineTo(5.2f, 15.8f)
+                moveTo(9.7f, 18.8f)
+                lineTo(9.7f, 12.6f)
+                moveTo(14.3f, 18.8f)
+                lineTo(14.3f, 9.2f)
+                moveTo(18.8f, 18.8f)
+                lineTo(18.8f, 5.4f)
             }
         }
     }
 
     val Apps: ImageVector by lazy {
         icon("SereneApps") {
-            strokePath(1.85f) {
-                moveTo(5.5f, 4.5f)
-                lineTo(8.5f, 4.5f)
-                quadTo(10f, 4.5f, 10f, 6f)
-                lineTo(10f, 9f)
-                quadTo(10f, 10.5f, 8.5f, 10.5f)
-                lineTo(5.5f, 10.5f)
-                quadTo(4f, 10.5f, 4f, 9f)
-                lineTo(4f, 6f)
-                quadTo(4f, 4.5f, 5.5f, 4.5f)
-                close()
-                moveTo(15.5f, 4.5f)
-                lineTo(18.5f, 4.5f)
-                quadTo(20f, 4.5f, 20f, 6f)
-                lineTo(20f, 9f)
-                quadTo(20f, 10.5f, 18.5f, 10.5f)
-                lineTo(15.5f, 10.5f)
-                quadTo(14f, 10.5f, 14f, 9f)
-                lineTo(14f, 6f)
-                quadTo(14f, 4.5f, 15.5f, 4.5f)
-                close()
-                moveTo(5.5f, 14f)
-                lineTo(8.5f, 14f)
-                quadTo(10f, 14f, 10f, 15.5f)
-                lineTo(10f, 18.5f)
-                quadTo(10f, 20f, 8.5f, 20f)
-                lineTo(5.5f, 20f)
-                quadTo(4f, 20f, 4f, 18.5f)
-                lineTo(4f, 15.5f)
-                quadTo(4f, 14f, 5.5f, 14f)
-                close()
-                moveTo(15.5f, 14f)
-                lineTo(18.5f, 14f)
-                quadTo(20f, 14f, 20f, 15.5f)
-                lineTo(20f, 18.5f)
-                quadTo(20f, 20f, 18.5f, 20f)
-                lineTo(15.5f, 20f)
-                quadTo(14f, 20f, 14f, 18.5f)
-                lineTo(14f, 15.5f)
-                quadTo(14f, 14f, 15.5f, 14f)
-                close()
+            fillPath {
+                moveTo(5.8f, 3.8f); lineTo(8.6f, 3.8f); quadTo(10.6f, 3.8f, 10.6f, 5.8f); lineTo(10.6f, 8.6f)
+                quadTo(10.6f, 10.6f, 8.6f, 10.6f); lineTo(5.8f, 10.6f); quadTo(3.8f, 10.6f, 3.8f, 8.6f); lineTo(3.8f, 5.8f)
+                quadTo(3.8f, 3.8f, 5.8f, 3.8f); close()
+                moveTo(15.4f, 3.8f); lineTo(18.2f, 3.8f); quadTo(20.2f, 3.8f, 20.2f, 5.8f); lineTo(20.2f, 8.6f)
+                quadTo(20.2f, 10.6f, 18.2f, 10.6f); lineTo(15.4f, 10.6f); quadTo(13.4f, 10.6f, 13.4f, 8.6f); lineTo(13.4f, 5.8f)
+                quadTo(13.4f, 3.8f, 15.4f, 3.8f); close()
+                moveTo(5.8f, 13.4f); lineTo(8.6f, 13.4f); quadTo(10.6f, 13.4f, 10.6f, 15.4f); lineTo(10.6f, 18.2f)
+                quadTo(10.6f, 20.2f, 8.6f, 20.2f); lineTo(5.8f, 20.2f); quadTo(3.8f, 20.2f, 3.8f, 18.2f); lineTo(3.8f, 15.4f)
+                quadTo(3.8f, 13.4f, 5.8f, 13.4f); close()
+                moveTo(15.4f, 13.4f); lineTo(18.2f, 13.4f); quadTo(20.2f, 13.4f, 20.2f, 15.4f); lineTo(20.2f, 18.2f)
+                quadTo(20.2f, 20.2f, 18.2f, 20.2f); lineTo(15.4f, 20.2f); quadTo(13.4f, 20.2f, 13.4f, 18.2f); lineTo(13.4f, 15.4f)
+                quadTo(13.4f, 13.4f, 15.4f, 13.4f); close()
             }
         }
     }
 
     val Battery: ImageVector by lazy {
         icon("SereneBattery") {
-            strokePath(1.85f) {
+            strokePath(1.9f) {
                 moveTo(5f, 7.5f)
                 lineTo(16.5f, 7.5f)
                 quadTo(18.5f, 7.5f, 18.5f, 9.5f)
@@ -332,21 +362,24 @@ object SereneIcons {
                 moveTo(21f, 10.6f)
                 lineTo(21f, 13.4f)
             }
-            strokePath(1.75f) {
-                moveTo(11.6f, 9.8f)
-                lineTo(9.4f, 12.2f)
-                lineTo(11.4f, 12.2f)
-                lineTo(10.2f, 14.4f)
+            fillPath {
+                moveTo(11.7f, 9.2f)
+                lineTo(8.5f, 12.6f)
+                lineTo(10.8f, 12.6f)
+                lineTo(9.8f, 15.2f)
+                lineTo(13.0f, 11.6f)
+                lineTo(10.7f, 11.6f)
+                close()
             }
         }
     }
 
     val ChevronRight: ImageVector by lazy {
         icon("SereneChevronRight") {
-            strokePath(1.9f) {
-                moveTo(9.4f, 6.2f)
+            strokePath(2.1f) {
+                moveTo(9.2f, 6.2f)
                 lineTo(15.2f, 12f)
-                lineTo(9.4f, 17.8f)
+                lineTo(9.2f, 17.8f)
             }
         }
     }

@@ -1,10 +1,13 @@
 package com.serenity.vpn.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.Subscription
 import com.serenity.vpn.theme.LocalSerenePalette
@@ -46,6 +49,7 @@ import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
+import kotlinx.coroutines.delay
 
 @Composable
 fun SubscriptionsScreen(
@@ -61,6 +65,14 @@ fun SubscriptionsScreen(
 ) {
     val palette = LocalSerenePalette.current
     var showAddDialog by remember { mutableStateOf(false) }
+    var armedDeleteId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(armedDeleteId) {
+        if (armedDeleteId != null) {
+            delay(3000L)
+            armedDeleteId = null
+        }
+    }
 
     val spin = rememberInfiniteTransition(label = "SubSpin")
     val spinDeg by spin.animateFloat(
@@ -94,7 +106,7 @@ fun SubscriptionsScreen(
                     .size(SereneTokens.IconButtonSize)
                     .sereneTactileCapsule(
                         shape = SereneShapes.Capsule,
-                        pressScale = 1.09f,
+                        pressScale = 1.08f,
                         glowColor = palette.glow,
                         glowAlpha = 0.16f,
                     )
@@ -172,12 +184,24 @@ fun SubscriptionsScreen(
                 verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
             ) {
                 items(subscriptions, key = { it.id }) { sub ->
-                    val ratio = if (sub.usedBytes != null && sub.totalBytes != null && sub.totalBytes > 0L) {
+                    val targetRatio = if (sub.usedBytes != null && sub.totalBytes != null && sub.totalBytes > 0L) {
                         (sub.usedBytes.toFloat() / sub.totalBytes.toFloat()).coerceIn(0.02f, 1f)
                     } else null
+                    val animRatio by animateFloatAsState(
+                        targetValue = targetRatio ?: 0f,
+                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 260f),
+                        label = "SubTrafficBar",
+                    )
+                    val isArmed = armedDeleteId == sub.id
+                    val trashTint by animateColorAsState(
+                        targetValue = if (isArmed) palette.danger else palette.textSecondary,
+                        animationSpec = tween(160),
+                        label = "TrashTint",
+                    )
 
                     Column(
                         modifier = Modifier
+                            .animateItem()
                             .fillMaxWidth()
                             .sereneRowSurface(
                                 shape = SereneShapes.Outer,
@@ -210,7 +234,7 @@ fun SubscriptionsScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = palette.textSecondary,
                             )
-                            if (ratio != null) {
+                            if (targetRatio != null) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -220,7 +244,7 @@ fun SubscriptionsScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth(ratio)
+                                            .fillMaxWidth(animRatio.coerceIn(0.02f, 1f))
                                             .fillMaxHeight()
                                             .background(palette.accent, SereneShapes.Capsule),
                                     )
@@ -265,30 +289,41 @@ fun SubscriptionsScreen(
                             } else {
                                 Box(Modifier)
                             }
+                            // Subtle icon-only delete with 2-step tap confirmation (no loud permanent red text)
                             Row(
                                 modifier = Modifier
-                                    .sereneTactileCapsule(
+                                    .sereneRowSurface(
                                         shape = SereneShapes.Capsule,
-                                        pressScale = 1.07f,
-                                        glowColor = palette.danger,
-                                        glowAlpha = 0.2f,
+                                        fillColor = if (isArmed) palette.danger.copy(alpha = 0.14f) else palette.surfaceSubtle.copy(alpha = 0.65f),
                                     )
-                                    .clickable { onDeleteSubscription(sub.id) }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) {
+                                        if (isArmed) {
+                                            armedDeleteId = null
+                                            onDeleteSubscription(sub.id)
+                                        } else {
+                                            armedDeleteId = sub.id
+                                        }
+                                    }
                                     .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.Space8),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space4 + 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space4),
                             ) {
                                 Icon(
                                     imageVector = SereneIcons.Trash,
                                     contentDescription = stringResource(R.string.action_delete),
-                                    tint = palette.danger,
+                                    tint = trashTint,
                                     modifier = Modifier.size(SereneTokens.IconInline),
                                 )
-                                Text(
-                                    text = stringResource(R.string.action_delete).lowercase(),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = palette.danger,
-                                )
+                                if (isArmed) {
+                                    Text(
+                                        text = stringResource(R.string.action_delete).lowercase(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.danger,
+                                    )
+                                }
                             }
                         }
                     }

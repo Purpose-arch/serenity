@@ -203,60 +203,17 @@ private fun SerenityRoot(
         (it.usedBytes!!.toFloat() / it.totalBytes!!.toFloat()).coerceIn(0f, 1f)
     }
 
-    val ambientTarget = when (vpnState) {
-        VpnState.CONNECTED -> palette.ambientConnected
-        VpnState.CONNECTING -> palette.ambientConnecting
-        VpnState.ERROR -> palette.ambientError
-        else -> palette.ambientIdle
-    }
-    val ambientColor by animateColorAsState(
-        targetValue = ambientTarget,
-        animationSpec = tween(700),
-        label = "AmbientMeshColor",
-    )
-    val drift = rememberInfiniteTransition(label = "AmbientDrift")
-    val driftX by drift.animateFloat(
-        initialValue = 0.28f,
-        targetValue = 0.72f,
-        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "DriftX",
-    )
-    val driftY by drift.animateFloat(
-        initialValue = 0.18f,
-        targetValue = 0.34f,
-        animationSpec = infiniteRepeatable(tween(7500, easing = LinearEasing), RepeatMode.Reverse),
-        label = "DriftY",
+    val bgColor by animateColorAsState(
+        targetValue = palette.background,
+        animationSpec = tween(260),
+        label = "RootBgColor",
     )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.background),
+            .background(bgColor),
     ) {
-        // Lightweight breathing ambient aurora for Liquid Glass depth
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val alphaTop = if (palette.isDark) 0.26f else 0.18f
-            val alphaBot = if (palette.isDark) 0.14f else 0.10f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(ambientColor.copy(alpha = alphaTop), Color.Transparent),
-                    center = Offset(size.width * driftX, size.height * driftY),
-                    radius = size.minDimension * 0.85f,
-                ),
-                center = Offset(size.width * driftX, size.height * driftY),
-                radius = size.minDimension * 0.85f,
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(palette.accent.copy(alpha = alphaBot), Color.Transparent),
-                    center = Offset(size.width * (1f - driftX), size.height * 0.82f),
-                    radius = size.minDimension * 0.72f,
-                ),
-                center = Offset(size.width * (1f - driftX), size.height * 0.82f),
-                radius = size.minDimension * 0.72f,
-            )
-        }
-
         Box(
             modifier = Modifier
                 .fillMaxSize()

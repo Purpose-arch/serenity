@@ -225,8 +225,8 @@ private fun ios26GlassPalette(dark: Boolean): SerenePalette = if (dark) {
         surfaceRow = Color(0xFF1C1E24),
         surfaceSubtle = Color(0xFF282B33),
         surfaceElevated = Color(0xEB22242B),
-        rimTop = Color(0x26FFFFFF),
-        rimBottom = Color(0x0AFFFFFF),
+        rimTop = Color(0x18FFFFFF),
+        rimBottom = Color(0x08FFFFFF),
         specularLine = Color(0x3CD7F0FF),
         textPrimary = Color(0xFFFFFFFF),
         textSecondary = Color(0xFFEBEBF5).copy(alpha = 0.60f),
@@ -319,34 +319,39 @@ private fun materialYouPalette(context: Context, dark: Boolean): SerenePalette {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return iosClassicPalette(dark)
     val scheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     val bg = if (dark) {
-        lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.08f)
+        lerp(scheme.surfaceContainerLow, scheme.primaryContainer, 0.16f)
     } else {
-        lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.12f)
+        lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.10f)
     }
     val row = if (dark) {
-        lerp(scheme.surfaceContainerHigh, scheme.secondaryContainer, 0.14f)
+        lerp(scheme.surfaceContainerHigh, scheme.secondaryContainer, 0.22f)
     } else {
         lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.04f)
+    }
+    val subtle = if (dark) {
+        lerp(scheme.surfaceContainerHighest, scheme.primaryContainer, 0.20f)
+    } else {
+        lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.08f)
     }
     return SerenePalette(
         isDark = dark,
         background = bg,
-        surfaceGlass = row.copy(alpha = if (dark) 0.86f else 0.90f),
+        surfaceGlass = row.copy(alpha = if (dark) 0.88f else 0.92f),
         surfaceRow = row,
-        surfaceSubtle = scheme.surfaceContainerHighest,
-        surfaceElevated = scheme.surfaceContainerHigh,
-        rimTop = scheme.outlineVariant.copy(alpha = if (dark) 0.28f else 0.34f),
-        rimBottom = scheme.outlineVariant.copy(alpha = 0.08f),
-        specularLine = scheme.outlineVariant.copy(alpha = 0.50f),
+        surfaceSubtle = subtle,
+        surfaceElevated = if (dark) lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.18f) else scheme.surfaceContainerLowest,
+        rimTop = scheme.outlineVariant.copy(alpha = if (dark) 0.34f else 0.38f),
+        rimBottom = scheme.outlineVariant.copy(alpha = 0.10f),
+        specularLine = scheme.outlineVariant.copy(alpha = 0.55f),
         textPrimary = scheme.onSurface,
         textSecondary = scheme.onSurfaceVariant,
         accent = scheme.primary,
-        accentSoft = scheme.primary.copy(alpha = 0.18f),
+        accentSoft = scheme.primary.copy(alpha = 0.20f),
         connected = if (dark) Color(0xFF34D399) else Color(0xFF16A36A),
         warning = if (dark) Color(0xFFFBBF24) else Color(0xFFD97706),
         danger = scheme.error,
         glow = scheme.primary,
-        ambientIdle = scheme.primaryContainer,
+        ambientIdle = bg,
         ambientConnecting = scheme.primary,
         ambientConnected = scheme.tertiary,
         ambientError = scheme.errorContainer,
@@ -369,14 +374,14 @@ private val SereneTypography = Typography(
         letterSpacing = (-0.45).sp,
     ),
     titleMedium = TextStyle(
-        fontSize = 15.5.sp,
-        lineHeight = 20.sp,
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = (-0.25).sp,
     ),
     bodyLarge = TextStyle(
-        fontSize = 14.5.sp,
-        lineHeight = 19.sp,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = (-0.2).sp,
     ),

@@ -34,12 +34,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -57,13 +56,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
+import com.serenity.vpn.theme.SereneTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
  * Draggable Liquid Glass segmented control.
- * Supports both tapping AND sliding the finger across segments with real-time elastic droplet stretch.
+ * Uses [rememberUpdatedState] so tapping/dragging back to the first option (e.g. "auto")
+ * always resolves the live [selected] value and never gets stuck on a stale closure.
  */
 @Composable
 fun <T> SereneLiquidSegmentedControl(
@@ -71,7 +72,7 @@ fun <T> SereneLiquidSegmentedControl(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 46.dp,
+    height: Dp = SereneTokens.SegmentedHeight,
 ) {
     val palette = LocalSerenePalette.current
     val haptics = LocalHapticFeedback.current
@@ -79,6 +80,10 @@ fun <T> SereneLiquidSegmentedControl(
     val density = LocalDensity.current
 
     if (items.isEmpty()) return
+    val currentItems by rememberUpdatedState(items)
+    val currentSelected by rememberUpdatedState(selected)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+
     val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
 
     var isDragging by remember { mutableStateOf(false) }
@@ -88,6 +93,7 @@ fun <T> SereneLiquidSegmentedControl(
 
     LaunchedEffect(selectedIndex, isDragging) {
         if (!isDragging) {
+            dragIndex = selectedIndex
             animFraction.animateTo(
                 targetValue = selectedIndex.toFloat(),
                 animationSpec = spring(dampingRatio = 0.66f, stiffness = 380f),
@@ -99,7 +105,7 @@ fun <T> SereneLiquidSegmentedControl(
     val activeIdx = if (isDragging) dragIndex else selectedIndex
     val velocityStretch = abs(visualFraction - selectedIndex.toFloat()).coerceIn(0f, 0.35f)
     val pressScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.06f else 1f,
+        targetValue = if (isDragging) 1.05f else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
         label = "SegmentScale",
     )
@@ -108,78 +114,93 @@ fun <T> SereneLiquidSegmentedControl(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .sereneGlass(
+            .sereneRowSurface(
                 shape = SereneShapes.Capsule,
                 fillColor = palette.surfaceSubtle,
-                rimTop = palette.rimTop.copy(alpha = 0.55f),
-                rimBottom = palette.rimBottom,
-                specularTopAlpha = 0.08f,
+                borderColor = palette.rimTop.copy(alpha = 0.45f),
+                borderWidth = 0.6.dp,
             )
             .padding(4.dp),
     ) {
         val count = items.size
-        val slotWidthPx = with(density) { maxWidth.toPx() / count }
+        val slotWidthPx = with(density) { (maxWidth.toPx() / count).coerceAtLeast(1f) }
+        val dragSlopPx = with(density) { 6.dp.toPx() }
         val slotWidthDp = maxWidth / count
 
-        val gestureModifier = Modifier
-            .fillMaxSize()
-            .pointerInput(items) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    isDragging = true
-                    val initial = (down.position.x / slotWidthPx).coerceIn(0f, (count - 1).toFloat())
-                    dragFraction = initial
-                    val idx0 = initial.roundToInt().coerceIn(0, count - 1)
-                    dragIndex = idx0
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            val f = ((change.position.x / slotWidthPx) - 0.5f)
-                                .coerceIn(0f, (count - 1).toFloat())
-                            dragFraction = f
-                            val nextIdx = f.roundToInt().coerceIn(0, count - 1)
-                            if (nextIdx != dragIndex) {
-                                dragIndex = nextIdx
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(count, slotWidthPx) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startX = down.position.x
+                        var moved = false
+                        val initIdx = (down.position.x / slotWidthPx).toInt().coerceIn(0, count - 1)
+                        dragIndex = initIdx
+                        dragFraction = animFraction.value
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                if (!moved && abs(change.position.x - startX) > dragSlopPx) {
+                                    moved = true
+                                    isDragging = true
+                                }
+                                if (moved) {
+                                    val f = ((change.position.x / slotWidthPx) - 0.5f)
+                                        .coerceIn(0f, (count - 1).toFloat())
+                                    dragFraction = f
+                                    val nextIdx = (change.position.x / slotWidthPx).toInt().coerceIn(0, count - 1)
+                                    if (nextIdx != dragIndex) {
+                                        dragIndex = nextIdx
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    change.consume()
+                                }
                             }
-                            change.consume()
-                        }
-                    } finally {
-                        val finalIdx = dragIndex.coerceIn(0, count - 1)
-                        isDragging = false
-                        scope.launch {
-                            animFraction.snapTo(dragFraction)
-                            animFraction.animateTo(
-                                targetValue = finalIdx.toFloat(),
-                                animationSpec = spring(dampingRatio = 0.66f, stiffness = 380f),
-                            )
-                        }
-                        if (items[finalIdx].first != selected) {
-                            onSelect(items[finalIdx].first)
+                        } finally {
+                            val finalIdx = dragIndex.coerceIn(0, count - 1)
+                            val wasDragging = moved
+                            val releaseFrac = if (wasDragging) dragFraction.coerceIn(0f, (count - 1).toFloat()) else animFraction.value
+                            isDragging = false
+                            scope.launch {
+                                if (wasDragging) {
+                                    animFraction.snapTo(releaseFrac)
+                                }
+                                animFraction.animateTo(
+                                    targetValue = finalIdx.toFloat(),
+                                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 390f),
+                                )
+                            }
+                            val liveItems = currentItems
+                            if (finalIdx < liveItems.size) {
+                                val chosen = liveItems[finalIdx].first
+                                if (chosen != currentSelected) {
+                                    currentOnSelect(chosen)
+                                }
+                            }
                         }
                     }
-                }
-            }
-
-        Box(modifier = gestureModifier) {
+                },
+        ) {
             Box(
                 modifier = Modifier
                     .offset { IntOffset((visualFraction * slotWidthPx).roundToInt(), 0) }
                     .width(slotWidthDp)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        scaleX = pressScale + velocityStretch * 0.42f
-                        scaleY = pressScale - velocityStretch * 0.14f
+                        scaleX = pressScale + velocityStretch * 0.40f
+                        scaleY = pressScale - velocityStretch * 0.12f
                     }
                     .sereneGlass(
                         shape = SereneShapes.Capsule,
-                        fillColor = if (palette.isDark) Color(0x3DFFFFFF) else Color(0xFFFFFFFF),
-                        rimTop = palette.specularLine,
-                        rimBottom = palette.rimBottom,
-                        specularTopAlpha = 0.20f,
+                        fillColor = if (palette.isDark) Color(0x36FFFFFF) else Color(0xFFFFFFFF),
+                        rimTop = if (palette.isDark) Color(0x38FFFFFF) else Color(0x18000000),
+                        rimBottom = if (palette.isDark) Color(0x10FFFFFF) else Color(0x10000000),
+                        rimWidth = 0.7.dp,
+                        specularTopAlpha = if (palette.isDark) 0.10f else 0.04f,
                     ),
             )
 
@@ -195,7 +216,7 @@ fun <T> SereneLiquidSegmentedControl(
                         label = "SegmentText",
                     )
                     val textScale by animateFloatAsState(
-                        targetValue = if (isActive) 1.04f else 0.98f,
+                        targetValue = if (isActive) 1.03f else 0.98f,
                         animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
                         label = "SegmentTextScale",
                     )
@@ -234,6 +255,8 @@ fun SereneGlassSwitch(
 ) {
     val palette = LocalSerenePalette.current
     val haptics = LocalHapticFeedback.current
+    val currentChecked by rememberUpdatedState(checked)
+    val currentOnChange by rememberUpdatedState(onCheckedChange)
     var pressed by remember { mutableStateOf(false) }
 
     val trackColor by animateColorAsState(
@@ -258,7 +281,7 @@ fun SereneGlassSwitch(
             .size(width = 52.dp, height = 30.dp)
             .clip(SereneShapes.Capsule)
             .background(trackColor, SereneShapes.Capsule)
-            .pointerInput(checked) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     pressed = true
@@ -271,7 +294,7 @@ fun SereneGlassSwitch(
                     } finally {
                         pressed = false
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onCheckedChange(!checked)
+                        currentOnChange(!currentChecked)
                     }
                 }
             }
@@ -285,9 +308,9 @@ fun SereneGlassSwitch(
                     shape = SereneShapes.Capsule,
                     fillColor = Color.White,
                     rimTop = Color.White,
-                    rimBottom = Color(0x28000000),
+                    rimBottom = Color(0x22000000),
                     rimWidth = 0.5.dp,
-                    specularTopAlpha = 0.25f,
+                    specularTopAlpha = 0.16f,
                 ),
         )
     }
@@ -329,10 +352,10 @@ fun SereneGlassCheckbox(
             .sereneGlass(
                 shape = SereneShapes.Capsule,
                 fillColor = fill,
-                rimTop = if (checked) palette.specularLine else palette.rimTop,
-                rimBottom = if (checked) palette.accent else palette.rimBottom,
-                rimWidth = 1.1.dp,
-                specularTopAlpha = if (checked) 0.16f else 0f,
+                rimTop = if (checked) palette.specularLine else palette.textSecondary.copy(alpha = 0.45f),
+                rimBottom = if (checked) palette.accent else palette.textSecondary.copy(alpha = 0.35f),
+                rimWidth = 1.2.dp,
+                specularTopAlpha = if (checked) 0.12f else 0f,
                 drawTopHairline = false,
             )
             .clickable(
@@ -364,8 +387,7 @@ fun SereneGlassCheckbox(
 }
 
 /**
- * Apple-style pill primary action button with top specular highlight, grow-on-press,
- * moving light glow, and elastic drag stretch.
+ * Apple-style pill primary action button with grow-on-press and elastic drag stretch.
  */
 @Composable
 fun SereneGlassPrimaryButton(
@@ -378,21 +400,21 @@ fun SereneGlassPrimaryButton(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .height(44.dp)
+            .height(SereneTokens.IconButtonSize)
             .sereneTactileCapsule(
                 shape = SereneShapes.Capsule,
-                pressScale = 1.09f,
-                maxDragDp = 8f,
+                pressScale = 1.07f,
+                maxDragDp = 7f,
                 glowColor = Color.White,
-                glowAlpha = 0.30f,
+                glowAlpha = 0.24f,
             )
             .sereneGlass(
                 shape = SereneShapes.Capsule,
                 fillColor = containerColor,
-                rimTop = Color(0x88D7F0FF),
-                rimBottom = Color(0x20000000),
+                rimTop = Color(0x66FFFFFF),
+                rimBottom = Color(0x18000000),
                 rimWidth = 0.7.dp,
-                specularTopAlpha = 0.22f,
+                specularTopAlpha = 0.16f,
             )
             .clickable(
                 interactionSource = interaction,
@@ -411,6 +433,9 @@ fun SereneGlassPrimaryButton(
     }
 }
 
+/**
+ * Crisp matte pill chip with clear contrast inside cards, lists, AND expanded dialog panels.
+ */
 @Composable
 fun SereneGlassPillChip(
     label: String,
@@ -421,36 +446,40 @@ fun SereneGlassPillChip(
 ) {
     val palette = LocalSerenePalette.current
     val bg by animateColorAsState(
-        targetValue = if (selected) accentColor.copy(alpha = 0.22f) else palette.surfaceSubtle,
-        animationSpec = tween(180),
+        targetValue = if (selected) accentColor.copy(alpha = 0.22f) else palette.surfaceRow,
+        animationSpec = tween(160),
         label = "ChipBg",
     )
     val fg by animateColorAsState(
-        targetValue = if (selected) accentColor else palette.textSecondary,
-        animationSpec = tween(180),
+        targetValue = if (selected) accentColor else palette.textPrimary.copy(alpha = 0.85f),
+        animationSpec = tween(160),
         label = "ChipFg",
+    )
+    val border by animateColorAsState(
+        targetValue = if (selected) accentColor.copy(alpha = 0.60f) else palette.rimTop,
+        animationSpec = tween(160),
+        label = "ChipBorder",
     )
     Row(
         modifier = modifier
             .sereneTactileCapsule(
                 shape = SereneShapes.Capsule,
-                pressScale = 1.08f,
+                pressScale = 1.06f,
                 glowColor = accentColor,
-                glowAlpha = 0.24f,
+                glowAlpha = 0.18f,
             )
-            .sereneGlass(
+            .sereneRowSurface(
                 shape = SereneShapes.Capsule,
                 fillColor = bg,
-                rimTop = if (selected) accentColor.copy(alpha = 0.65f) else palette.rimTop.copy(alpha = 0.55f),
-                rimBottom = palette.rimBottom,
-                specularTopAlpha = if (selected) 0.16f else 0.08f,
+                borderColor = border,
+                borderWidth = 0.75.dp,
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = SereneTokens.PillPaddingH, vertical = SereneTokens.PillPaddingV),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

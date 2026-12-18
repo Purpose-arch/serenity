@@ -225,6 +225,7 @@ fun ServersScreen(
                     }
                     Row(
                         modifier = Modifier
+                            .animateItem()
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
                             .graphicsLayer {

@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +55,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Floating icons-only Liquid Glass bottom navigation capsule.
- * Sized strictly by [SereneTokens] and supports continuous drag-to-select droplet physics.
+ * Sized strictly by [SereneTokens]. Uses [rememberUpdatedState] so taps/drags
+ * always resolve the live [selectedTab] (fixes getting stuck off Home).
  */
 @Composable
 fun SereneBottomBar(
@@ -66,6 +68,9 @@ fun SereneBottomBar(
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+
+    val currentTab by rememberUpdatedState(selectedTab)
+    val currentOnSelect by rememberUpdatedState(onSelectTab)
 
     val tabs = SereneTab.entries
     val count = tabs.size
@@ -95,12 +100,12 @@ fun SereneBottomBar(
     val deltaFromTarget = abs(visualFraction - selectedIndex.toFloat()).coerceIn(0f, 1.5f)
     val dragStretch = if (isDragging) 0.12f + (deltaFromTarget * 0.14f) else (deltaFromTarget * 0.18f)
     val pillScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.12f else 1f,
+        targetValue = if (isDragging) 1.10f else 1f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 400f),
         label = "BarPillScale",
     )
     val animatedStretch by animateFloatAsState(
-        targetValue = dragStretch.coerceIn(0f, 0.30f),
+        targetValue = dragStretch.coerceIn(0f, 0.28f),
         animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
         label = "BarPillStretch",
     )
@@ -110,7 +115,7 @@ fun SereneBottomBar(
         label = "BarPull",
     )
     val animBarGlow by animateFloatAsState(
-        targetValue = if (isDragging && fingerPos != Offset.Unspecified) 0.22f else 0f,
+        targetValue = if (isDragging && fingerPos != Offset.Unspecified) 0.20f else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
         label = "BarGlow",
     )
@@ -124,8 +129,8 @@ fun SereneBottomBar(
             )
             .graphicsLayer {
                 translationX = animatedBarPull
-                scaleX = 1f + if (isDragging) 0.02f else 0f
-                scaleY = 1f + if (isDragging) 0.025f else 0f
+                scaleX = 1f + if (isDragging) 0.015f else 0f
+                scaleY = 1f + if (isDragging) 0.02f else 0f
             }
             .height(SereneTokens.BottomBarHeight)
             .sereneGlass(
@@ -134,7 +139,7 @@ fun SereneBottomBar(
                 rimTop = palette.specularLine,
                 rimBottom = palette.rimBottom,
                 rimWidth = 0.85.dp,
-                specularTopAlpha = 0.16f,
+                specularTopAlpha = 0.14f,
             )
             .clip(SereneShapes.Capsule)
             .drawWithContent {
@@ -153,13 +158,13 @@ fun SereneBottomBar(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val slotWidthDp = maxWidth / count
-            val slotWidthPx = with(density) { slotWidthDp.toPx() }
+            val slotWidthPx = with(density) { slotWidthDp.toPx() }.coerceAtLeast(1f)
             val maxPullPx = with(density) { 8.dp.toPx() }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(tabs) {
+                    .pointerInput(tabs, slotWidthPx) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val startX = down.position.x
@@ -168,7 +173,7 @@ fun SereneBottomBar(
                             val rawInit = ((down.position.x / slotWidthPx) - 0.5f)
                                 .coerceIn(0f, (count - 1).toFloat())
                             dragFraction = rawInit
-                            val initIdx = rawInit.roundToInt().coerceIn(0, count - 1)
+                            val initIdx = (down.position.x / slotWidthPx).toInt().coerceIn(0, count - 1)
                             hoveredIndex = initIdx
                             barPullX = 0f
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -184,7 +189,7 @@ fun SereneBottomBar(
                                     val f = ((change.position.x / slotWidthPx) - 0.5f)
                                         .coerceIn(-0.08f, (count - 1) + 0.08f)
                                     dragFraction = f
-                                    val nextIdx = f.roundToInt().coerceIn(0, count - 1)
+                                    val nextIdx = (change.position.x / slotWidthPx).toInt().coerceIn(0, count - 1)
                                     if (nextIdx != hoveredIndex) {
                                         hoveredIndex = nextIdx
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -203,8 +208,9 @@ fun SereneBottomBar(
                                         animationSpec = spring(dampingRatio = 0.64f, stiffness = 360f),
                                     )
                                 }
-                                if (tabs[finalIdx] != selectedTab) {
-                                    onSelectTab(tabs[finalIdx])
+                                val target = tabs[finalIdx]
+                                if (target != currentTab) {
+                                    currentOnSelect(target)
                                 }
                             }
                         }
@@ -216,20 +222,20 @@ fun SereneBottomBar(
                         .width(slotWidthDp)
                         .fillMaxHeight()
                         .graphicsLayer {
-                            scaleX = pillScale + animatedStretch * 0.55f
-                            scaleY = pillScale - animatedStretch * 0.16f
+                            scaleX = pillScale + animatedStretch * 0.52f
+                            scaleY = pillScale - animatedStretch * 0.14f
                         }
                         .sereneGlass(
                             shape = SereneShapes.Capsule,
                             fillColor = if (isDragging) {
-                                palette.accent.copy(alpha = if (palette.isDark) 0.36f else 0.24f)
+                                palette.accent.copy(alpha = if (palette.isDark) 0.34f else 0.22f)
                             } else {
                                 palette.accentSoft
                             },
                             rimTop = palette.specularLine,
-                            rimBottom = palette.accent.copy(alpha = 0.28f),
+                            rimBottom = palette.accent.copy(alpha = 0.24f),
                             rimWidth = 0.85.dp,
-                            specularTopAlpha = if (isDragging) 0.26f else 0.18f,
+                            specularTopAlpha = if (isDragging) 0.22f else 0.14f,
                         ),
                 )
 
@@ -246,8 +252,8 @@ fun SereneBottomBar(
                         )
                         val iconScale by animateFloatAsState(
                             targetValue = when {
-                                isActive && isDragging -> 1.24f
-                                isActive -> 1.14f
+                                isActive && isDragging -> 1.22f
+                                isActive -> 1.12f
                                 else -> 0.96f
                             },
                             animationSpec = spring(dampingRatio = 0.60f, stiffness = 420f),
