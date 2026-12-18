@@ -131,11 +131,10 @@ object SingBoxConfigGenerator {
                 addJsonObject {
                     put("type", "tun")
                     put("tag", "tun-in")
-                    put("interface_name", "tun0")
                     put("mtu", safeMtu)
                     put("stack", "mixed")
                     put("auto_route", true)
-                    put("strict_route", true)
+                    put("strict_route", false)
                     putJsonArray("address") {
                         add("172.19.0.1/30")
                         if (settings.ipv6Mode != Ipv6Mode.OFF) {
@@ -326,12 +325,15 @@ object SingBoxConfigGenerator {
                 writeTransportIfNeeded(p, netType)
             }
             NodeProtocol.SHADOWSOCKS -> {
-                val sep = auth.indexOf(':')
+                val decoded = if (auth.contains(':')) auth else {
+                    Base64AndUrl.decodeFlexibleBase64(auth)?.takeIf { it.contains(':') } ?: auth
+                }
+                val sep = decoded.indexOf(':')
                 if (sep > 0) {
-                    put("method", auth.substring(0, sep))
-                    put("password", auth.substring(sep + 1))
-                } else if (auth.isNotBlank()) {
-                    put("password", auth)
+                    put("method", decoded.substring(0, sep))
+                    put("password", decoded.substring(sep + 1))
+                } else if (decoded.isNotBlank()) {
+                    put("password", decoded)
                 }
             }
             NodeProtocol.HYSTERIA2 -> {

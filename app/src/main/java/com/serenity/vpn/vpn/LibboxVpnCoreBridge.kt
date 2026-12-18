@@ -130,32 +130,6 @@ class LibboxVpnCoreBridge(
         Libbox.newStandaloneCommandClient().selectOutbound(groupTag, outboundTag)
     }
 
-    override fun triggerGroupUrlTest(groupTag: String): Result<Unit> = runCatching {
-        Libbox.newStandaloneCommandClient().urlTest(groupTag)
-    }
-
-    override fun probeUrl(url: String): Boolean {
-        val server = synchronized(lock) { commandServer } ?: return false
-        val client = runCatching { server.newHTTPClient() }.getOrNull() ?: return false
-        return try {
-            val req = client.newRequest()
-            req.setMethod("GET")
-            req.setURL(url)
-            val resp = req.execute()
-            resp != null
-        } catch (_: Throwable) {
-            false
-        } finally {
-            runCatching { client.close() }
-        }
-    }
-
-    override fun rebindAndReset() {
-        val server = synchronized(lock) { commandServer } ?: return
-        runCatching { server.resetNetwork() }
-        runCatching { server.rebindStaleEndpoints() }
-    }
-
     override fun stop() {
         synchronized(lock) {
             unregisterDefaultInterfaceMonitor()
@@ -177,7 +151,7 @@ class LibboxVpnCoreBridge(
     }
 
     fun onNetworkChanged() {
-        rebindAndReset()
+        runCatching { commandServer?.resetNetwork() }
     }
 
     // ---- PlatformInterface ----
@@ -440,7 +414,50 @@ class LibboxVpnCoreBridge(
 
     override fun clearDNSCache() = Unit
 
-    override fun localDNSTransport(): LocalDNSTransport? = null
+    override fun localDNSTransport(): LocalDNSTransport = object : LocalDNSTransport {
+        override fun raw(): Boolean = false
+
+        override fun exchange(ctx: io.nekohasekai.libbox.ExchangeContext, message: ByteArray) {
+            ctx.errnoCode(OsConstants.ENOSYS)
+        }
+
+        override fun lookup(
+            ctx: io.nekohasekai.libbox.ExchangeContext,
+            network: String,
+            domain: String,
+        ) {
+            val cleanDomain = domain.trimEnd('.')
+            if (cleanDomain.isBlank()) {
+                ctx.errorCode(3)
+                return
+            }
+            val cm = connectivityManager
+            val underlying = cm?.let { findUnderlyingNetwork(it) }
+            try {
+                val resolved = if (underlying != null) {
+                    underlying.getAllByName(cleanDomain)
+                } else {
+                    java.net.InetAddress.getAllByName(cleanDomain)
+                }
+                val filtered = when (network) {
+                    "ip4" -> resolved.filterIsInstance<Inet4Address>()
+                    "ip6" -> resolved.filterIsInstance<Inet6Address>()
+                    else -> resolved.toList()
+                }
+                val ips = filtered.mapNotNull { it.hostAddress?.substringBefore('%') }
+                if (ips.isEmpty()) {
+                    ctx.errorCode(3)
+                } else {
+                    ctx.success(ips.joinToString("\n"))
+                }
+            } catch (_: java.net.UnknownHostException) {
+                ctx.errorCode(3)
+            } catch (t: Throwable) {
+                android.util.Log.w("libbox", "localDNS lookup failed for $cleanDomain: ${t.message}")
+                ctx.errnoCode(OsConstants.EIO)
+            }
+        }
+    }
 
     override fun findConnectionOwner(
         ipProtocol: Int,
@@ -507,10 +524,15 @@ class LibboxVpnCoreBridge(
     override fun setSystemProxyEnabled(enabled: Boolean) = Unit
     override fun serviceReload() = Unit
     override fun serviceStop() {
-        stop()
+        Thread({ stop() }, "serenity-libbox-stop").apply {
+            isDaemon = true
+            start()
+        }
     }
     override fun triggerNativeCrash() = Unit
-    override fun writeDebugMessage(message: String) = Unit
+    override fun writeDebugMessage(message: String) {
+        if (message.isNotBlank()) android.util.Log.d("libbox", message)
+    }
 
     private class ListStringIterator(items: List<String>) : StringIterator {
         private val iterator = items.iterator()

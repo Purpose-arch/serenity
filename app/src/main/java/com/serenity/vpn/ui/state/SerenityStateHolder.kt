@@ -98,7 +98,6 @@ class SerenityStateHolder(
         state: VpnState,
         connectedSince: Long? = null,
         errorMessage: String? = null,
-        healthText: String? = null,
     ) {
         _vpnState.value = state
         _connectedSinceMs.value = when (state) {
@@ -107,7 +106,6 @@ class SerenityStateHolder(
         }
         when {
             state == VpnState.ERROR && !errorMessage.isNullOrBlank() -> _statusBanner.value = errorMessage
-            state == VpnState.CONNECTED && !healthText.isNullOrBlank() -> _statusBanner.value = healthText
             state == VpnState.CONNECTED -> _statusBanner.value = null
             state == VpnState.DISCONNECTED -> _statusBanner.value = null
         }
