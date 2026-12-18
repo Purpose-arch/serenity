@@ -336,7 +336,13 @@ object SingBoxConfigGenerator {
         when (node.protocol) {
             NodeProtocol.VLESS -> {
                 if (auth.isNotBlank()) put("uuid", auth)
-                p["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
+                val isXhttp = netType == "xhttp" || netType == "splithttp"
+                if (!isXhttp) {
+                    p["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
+                }
+                p["encryption"]?.takeIf { it.isNotBlank() && !it.equals("none", true) }?.let {
+                    put("encryption", it)
+                }
                 writeTlsIfNeeded(p, sni, security, forceTls = security == "tls" || security == "reality")
                 writeTransportIfNeeded(p, netType)
             }
@@ -438,6 +444,22 @@ object SingBoxConfigGenerator {
         val host = p["host"].orEmpty()
         val serviceName = p["serviceName"].orEmpty()
         when (netType) {
+            "xhttp", "splithttp" -> putJsonObject("transport") {
+                put("type", "xhttp")
+                val mode = p["mode"].orEmpty().trim().lowercase()
+                if (mode in setOf("auto", "packet-up", "stream-up", "stream-one")) {
+                    put("mode", mode)
+                } else {
+                    put("mode", "auto")
+                }
+                if (host.isNotBlank()) put("host", host)
+                put("path", path.ifBlank { "/" })
+                p["x_padding_bytes"]?.takeIf { it.isNotBlank() }?.let {
+                    put("x_padding_bytes", it)
+                }
+                val noGrpc = p["no_grpc_header"] == "true" || p["no_grpc_header"] == "1"
+                if (noGrpc) put("no_grpc_header", true)
+            }
             "ws" -> putJsonObject("transport") {
                 put("type", "ws")
                 if (path.isNotBlank()) put("path", path)
@@ -459,6 +481,17 @@ object SingBoxConfigGenerator {
                 if (path.isNotBlank()) put("path", path)
                 if (host.isNotBlank()) {
                     putJsonArray("host") { add(host) }
+                }
+            }
+            "tcp", "" -> {
+                if (p["headerType"].equals("http", ignoreCase = true)) {
+                    putJsonObject("transport") {
+                        put("type", "http")
+                        if (path.isNotBlank()) put("path", path)
+                        if (host.isNotBlank()) {
+                            putJsonArray("host") { add(host) }
+                        }
+                    }
                 }
             }
         }

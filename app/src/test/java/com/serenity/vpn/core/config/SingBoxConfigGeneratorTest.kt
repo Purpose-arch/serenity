@@ -74,4 +74,44 @@ class SingBoxConfigGeneratorTest {
         assertFalse(json.contains("\"type\":\"fakeip\""))
         assertTrue(json.contains("\"final\":\"local-dns\""))
     }
+
+    @Test
+    fun emitsXhttpTransportAndDropsIncompatibleFlowForVless() {
+        val nodes = listOf(
+            Node(
+                nodeId = "x1",
+                subscriptionId = "s1",
+                tag = "pl_xhttp",
+                name = "PL XHTTP",
+                protocol = NodeProtocol.VLESS,
+                transport = "xhttp",
+                server = "pl.example.com",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "uuid-x",
+                    "type" to "xhttp",
+                    "mode" to "packet-up",
+                    "host" to "cdn.example.com",
+                    "path" to "/api/x",
+                    "security" to "reality",
+                    "pbk" to "pub123",
+                    "sid" to "01ab",
+                    "flow" to "xtls-rprx-vision",
+                ),
+            ),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+
+        assertTrue(json.contains("\"type\":\"xhttp\""))
+        assertTrue(json.contains("\"mode\":\"packet-up\""))
+        assertTrue(json.contains("\"host\":\"cdn.example.com\""))
+        assertTrue(json.contains("\"path\":\"/api/x\""))
+        assertFalse(json.contains("\"flow\""))
+    }
 }
