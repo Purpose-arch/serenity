@@ -38,12 +38,15 @@ object SingBoxMigrator {
 
     private fun migrateInbounds(inbounds: JsonArray): JsonArray = buildJsonArray {
         for (item in inbounds) {
-            val obj = item as? JsonObject ?: run { add(item); continue }
-            add(buildJsonObject {
-                for ((k, v) in obj) {
-                    if (k != "gso") put(k, v)
-                }
-            })
+            if (item !is JsonObject) {
+                add(item)
+            } else {
+                add(buildJsonObject {
+                    for ((k, v) in item) {
+                        if (k != "gso") put(k, v)
+                    }
+                })
+            }
         }
     }
 
@@ -59,27 +62,30 @@ object SingBoxMigrator {
 
     private fun migrateRouteRules(rules: JsonArray): JsonArray = buildJsonArray {
         for (item in rules) {
-            val obj = item as? JsonObject ?: run { add(item); continue }
-            val newRuleSets = mutableListOf<String>()
-            add(buildJsonObject {
-                for ((k, v) in obj) {
-                    when (k) {
-                        "geoip" -> extractStrings(v).forEach {
-                            if (it == "ru") newRuleSets.add("russia-blocked-geoip")
+            if (item !is JsonObject) {
+                add(item)
+            } else {
+                val newRuleSets = mutableListOf<String>()
+                add(buildJsonObject {
+                    for ((k, v) in item) {
+                        when (k) {
+                            "geoip" -> extractStrings(v).forEach {
+                                if (it == "ru") newRuleSets.add("russia-blocked-geoip")
+                            }
+                            "geosite" -> extractStrings(v).forEach {
+                                if (it.contains("ru") || it == "category-ru") newRuleSets.add("russia-domains")
+                            }
+                            else -> put(k, v)
                         }
-                        "geosite" -> extractStrings(v).forEach {
-                            if (it.contains("ru") || it == "category-ru") newRuleSets.add("russia-domains")
-                        }
-                        else -> put(k, v)
                     }
-                }
-                if (newRuleSets.isNotEmpty()) {
-                    val existing = obj["rule_set"]?.let { extractStrings(it) }.orEmpty()
-                    put("rule_set", buildJsonArray {
-                        (existing + newRuleSets).distinct().forEach { add(JsonPrimitive(it)) }
-                    })
-                }
-            })
+                    if (newRuleSets.isNotEmpty()) {
+                        val existing = item["rule_set"]?.let { extractStrings(it) }.orEmpty()
+                        put("rule_set", buildJsonArray {
+                            (existing + newRuleSets).distinct().forEach { add(JsonPrimitive(it)) }
+                        })
+                    }
+                })
+            }
         }
     }
 
@@ -88,16 +94,19 @@ object SingBoxMigrator {
             if (k == "servers" && v is JsonArray) {
                 put("servers", buildJsonArray {
                     for (srv in v) {
-                        val obj = srv as? JsonObject ?: run { add(srv); continue }
-                        add(buildJsonObject {
-                            for ((sk, sv) in obj) put(sk, sv)
-                            val addr = obj["address"]?.jsonPrimitive?.content.orEmpty()
-                            if ((addr.startsWith("https://") || addr.startsWith("tls://")) &&
-                                !obj.containsKey("domain_resolver")
-                            ) {
-                                put("domain_resolver", "local-dns")
-                            }
-                        })
+                        if (srv !is JsonObject) {
+                            add(srv)
+                        } else {
+                            add(buildJsonObject {
+                                for ((sk, sv) in srv) put(sk, sv)
+                                val addr = srv["address"]?.jsonPrimitive?.content.orEmpty()
+                                if ((addr.startsWith("https://") || addr.startsWith("tls://")) &&
+                                    !srv.containsKey("domain_resolver")
+                                ) {
+                                    put("domain_resolver", "local-dns")
+                                }
+                            })
+                        }
                     }
                 })
             } else {

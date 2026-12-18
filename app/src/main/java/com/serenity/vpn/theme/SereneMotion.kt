@@ -12,7 +12,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.PI
@@ -42,14 +41,14 @@ object SereneMotion {
 
     fun tabTransition(forward: Boolean): ContentTransform {
         val dir = if (forward) 1 else -1
-        return (fadeIn(tween(220, easing = ButterEase)) +
-            slideInHorizontally(SmoothOffset) { dir * (it / 10) } +
-            scaleIn(AppleSmooth, initialScale = 0.985f))
-            .togetherWith(
-                fadeOut(tween(150, easing = AppleEase)) +
-                    slideOutHorizontally(SmoothOffset) { -dir * (it / 12) } +
-                    scaleOut(AppleSmooth, targetScale = 0.99f),
-            )
-            .using(SizeTransform(clip = false) { _, _ -> PanelResize })
+        return ContentTransform(
+            targetContentEnter = fadeIn(tween(220, easing = ButterEase)) +
+                slideInHorizontally(SmoothOffset) { dir * (it / 10) } +
+                scaleIn(AppleSmooth, initialScale = 0.985f),
+            initialContentExit = fadeOut(tween(150, easing = AppleEase)) +
+                slideOutHorizontally(SmoothOffset) { -dir * (it / 12) } +
+                scaleOut(AppleSmooth, targetScale = 0.99f),
+            sizeTransform = SizeTransform(clip = false) { _, _ -> PanelResize },
+        )
     }
 }

@@ -31,7 +31,7 @@ object Base64AndUrl {
      */
     fun decodeFragment(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
-        var current = raw
+        var current: String = raw
         repeat(2) {
             val decoded = runCatching { URLDecoder.decode(current, "UTF-8") }.getOrDefault(current)
             if (decoded == current) return current
