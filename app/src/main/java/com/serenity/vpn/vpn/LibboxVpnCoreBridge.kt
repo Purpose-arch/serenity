@@ -12,22 +12,31 @@ import android.system.OsConstants
 import android.util.Log
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
+import io.nekohasekai.libbox.CommandClient
+import io.nekohasekai.libbox.CommandClientHandler
+import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
+import io.nekohasekai.libbox.ConnectionEvents
 import io.nekohasekai.libbox.ConnectionOwner
+import io.nekohasekai.libbox.DnsQuery
 import io.nekohasekai.libbox.ExchangeContext
 import io.nekohasekai.libbox.InterfaceUpdateListener
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.LocalDNSTransport
+import io.nekohasekai.libbox.LogIterator
 import io.nekohasekai.libbox.NeighborUpdateListener
 import io.nekohasekai.libbox.NetworkInterface
 import io.nekohasekai.libbox.NetworkInterfaceIterator
 import io.nekohasekai.libbox.Notification
+import io.nekohasekai.libbox.OutboundGroupIterator
+import io.nekohasekai.libbox.OutboundGroupItemIterator
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.PlatformUser
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.ShellSession
+import io.nekohasekai.libbox.StatusMessage
 import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
@@ -83,6 +92,7 @@ class LibboxVpnCoreBridge(
         appContext.getSystemService(ConnectivityManager::class.java)
 
     private var commandServer: CommandServer? = null
+    private var logClient: CommandClient? = null
     private var tunPfd: ParcelFileDescriptor? = null
     private var interfaceCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -133,10 +143,39 @@ class LibboxVpnCoreBridge(
             }
             try {
                 server.startOrReloadService(configJson, overrides)
+                startLogStreamLocked()
             } catch (t: Throwable) {
+                Log.e(LOG_TAG, "startOrReloadService failed: ${t.message}", t)
                 resetLocked()
                 throw t
             }
+        }
+    }
+
+    private fun startLogStreamLocked() {
+        stopLogStreamLocked()
+        val options = CommandClientOptions().apply {
+            addCommand(Libbox.CommandLog)
+        }
+        val client = Libbox.newCommandClient(logClientHandler, options)
+        logClient = client
+        Thread(
+            {
+                runCatching { client.connect() }
+                    .onFailure { Log.w(LOG_TAG, "log stream connect failed: ${it.message}") }
+            },
+            "serenity-libbox-logs",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun stopLogStreamLocked() {
+        val client = logClient
+        logClient = null
+        if (client != null) {
+            runCatching { client.disconnect() }
         }
     }
 
@@ -154,6 +193,7 @@ class LibboxVpnCoreBridge(
         currentInterfaceListener = null
         unregisterDefaultInterfaceMonitor()
         lastInterfaceName = null
+        stopLogStreamLocked()
         val server = commandServer
         commandServer = null
         val pfd = tunPfd
@@ -293,7 +333,7 @@ class LibboxVpnCoreBridge(
             runCatching { tunPfd?.close() }
             tunPfd = pfd
         }
-        Log.i("libbox", "openTun ok fd=${pfd.fd} mtu=${options.mtu} ipv6=$hasIpv6Address excluded=${allExcluded.size}")
+        Log.i(LOG_TAG, "openTun ok fd=${pfd.fd} mtu=${options.mtu} ipv6=$hasIpv6Address excluded=${allExcluded.size}")
         return pfd.fd
     }
 
@@ -387,7 +427,7 @@ class LibboxVpnCoreBridge(
         }
         val expensive = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
         val constrained = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED) == false
-        Log.i("libbox", "defaultInterface=$ifName index=$ifIndex expensive=$expensive constrained=$constrained")
+        Log.i(LOG_TAG, "defaultInterface=$ifName index=$ifIndex expensive=$expensive constrained=$constrained")
         listener.updateDefaultInterface(ifName, ifIndex, expensive, constrained)
     }
 
@@ -448,7 +488,7 @@ class LibboxVpnCoreBridge(
             } catch (_: UnknownHostException) {
                 ctx.errorCode(3)
             } catch (t: Throwable) {
-                Log.w("libbox", "localDNS lookup failed for $cleanDomain: ${t.message}")
+                Log.w(LOG_TAG, "localDNS lookup failed for $cleanDomain: ${t.message}")
                 ctx.errnoCode(OsConstants.EIO)
             }
         }
@@ -526,7 +566,34 @@ class LibboxVpnCoreBridge(
     }
     override fun triggerNativeCrash() = Unit
     override fun writeDebugMessage(message: String) {
-        if (message.isNotBlank()) Log.d("libbox", message)
+        if (message.isNotBlank()) Log.d(LOG_TAG, message)
+    }
+
+    private val logClientHandler = object : CommandClientHandler {
+        override fun clearLogs() = Unit
+        override fun connected() {
+            Log.i(LOG_TAG, "log stream connected")
+        }
+        override fun disconnected(message: String) {
+            if (message.isNotBlank()) Log.i(LOG_TAG, "log stream disconnected: $message")
+        }
+        override fun initializeClashMode(modeList: StringIterator, currentMode: String) = Unit
+        override fun setDefaultLogLevel(level: Int) = Unit
+        override fun updateClashMode(newMode: String) = Unit
+        override fun writeConnectionEvents(events: ConnectionEvents) = Unit
+        override fun writeDNSQuery(query: DnsQuery) = Unit
+        override fun writeGroups(groups: OutboundGroupIterator) = Unit
+        override fun writeLogs(messageList: LogIterator) {
+            while (messageList.hasNext()) {
+                val entry = messageList.next()
+                val msg = entry.message
+                if (msg.isNotBlank()) {
+                    if (entry.level <= 2) Log.e(LOG_TAG, msg) else Log.i(LOG_TAG, msg)
+                }
+            }
+        }
+        override fun writeOutbounds(outbounds: OutboundGroupItemIterator) = Unit
+        override fun writeStatus(message: StatusMessage) = Unit
     }
 
     private class ListStringIterator(items: List<String>) : StringIterator {
@@ -544,6 +611,7 @@ class LibboxVpnCoreBridge(
     }
 
     companion object {
+        private const val LOG_TAG = "SerenityCore"
         private val INIT_LOCK = Any()
 
         @Volatile
