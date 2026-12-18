@@ -94,11 +94,16 @@ class SerenityStateHolder(
         _privateDnsConflict.value = hasConflict
     }
 
-    fun updateVpnState(state: VpnState, connectedSince: Long? = null) {
+    fun updateVpnState(state: VpnState, connectedSince: Long? = null, errorMessage: String? = null) {
         _vpnState.value = state
         _connectedSinceMs.value = when (state) {
             VpnState.CONNECTED -> connectedSince?.takeIf { it > 0L } ?: _connectedSinceMs.value ?: System.currentTimeMillis()
             else -> null
+        }
+        if (state == VpnState.ERROR && !errorMessage.isNullOrBlank()) {
+            _statusBanner.value = errorMessage
+        } else if (state == VpnState.CONNECTED) {
+            _statusBanner.value = null
         }
     }
 
@@ -438,6 +443,11 @@ class SerenityStateHolder(
             val evalNodes = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
             val activeTag = rule?.id ?: "auto_all"
             val rulesDir = File(context.filesDir, "rules").absolutePath
+            val chosenManualTag = if (snap.globalSelectionMode == SelectionMode.MANUAL) {
+                snap.nodes.firstOrNull { it.nodeId == snap.manualNodeId }?.tag
+            } else {
+                null
+            }
             val configJson = SingBoxConfigGenerator.generate(
                 settings = snap.settings,
                 activeGroupTag = activeTag,
@@ -445,6 +455,7 @@ class SerenityStateHolder(
                 allNodes = snap.nodes,
                 bypassPackages = snap.bypassPackages.toList(),
                 localRulesDir = rulesDir,
+                preferredDefaultTag = chosenManualTag,
             )
             store.saveActiveConfig(configJson)
 

@@ -98,6 +98,9 @@ fun SubgroupEditorDialog(
     var includeKeywords by remember {
         mutableStateOf(initial?.include?.keywords?.joinToString(", ") ?: "")
     }
+    var excludeKeywords by remember {
+        mutableStateOf(initial?.exclude?.keywords?.joinToString(", ") ?: "")
+    }
     var selectedProtocols by remember {
         mutableStateOf(initial?.include?.protocols?.toSet() ?: emptySet())
     }
@@ -137,11 +140,13 @@ fun SubgroupEditorDialog(
         countryMode,
         selectedCountries,
         includeKeywords,
+        excludeKeywords,
         selectedProtocols,
         selectedSubIds,
         defaultName,
     ) {
-        val kw = includeKeywords.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val inKw = includeKeywords.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val exKw = excludeKeywords.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val includeCountries = if (countryMode == CountryRuleMode.INCLUDE) selectedCountries.toList() else emptyList()
         val excludeCountries = if (countryMode == CountryRuleMode.EXCLUDE) selectedCountries.toList() else emptyList()
         NodeGroupRule(
@@ -150,10 +155,16 @@ fun SubgroupEditorDialog(
             networkScope = scope,
             include = GroupFilter(
                 countries = includeCountries,
-                keywords = kw,
+                keywords = inKw,
+                regex = initial?.include?.regex,
                 protocols = selectedProtocols.toList(),
             ),
-            exclude = GroupFilter(countries = excludeCountries),
+            exclude = GroupFilter(
+                countries = excludeCountries,
+                keywords = exKw,
+                regex = initial?.exclude?.regex,
+                protocols = initial?.exclude?.protocols.orEmpty(),
+            ),
             selectedSubscriptionIds = selectedSubIds.toList(),
         )
     }
@@ -451,7 +462,7 @@ fun SubgroupEditorDialog(
                 OutlinedTextField(
                     value = includeKeywords,
                     onValueChange = { includeKeywords = it },
-                    label = { Text(stringResource(R.string.subgroup_keywords_hint).lowercase()) },
+                    label = { Text(stringResource(R.string.subgroup_keywords_include_hint).lowercase()) },
                     singleLine = true,
                     shape = SereneShapes.Inner,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -460,6 +471,22 @@ fun SubgroupEditorDialog(
                         focusedTextColor = palette.textPrimary,
                         unfocusedTextColor = palette.textPrimary,
                         focusedLabelColor = palette.accent,
+                        unfocusedLabelColor = palette.textSecondary,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = excludeKeywords,
+                    onValueChange = { excludeKeywords = it },
+                    label = { Text(stringResource(R.string.subgroup_keywords_exclude_hint).lowercase()) },
+                    singleLine = true,
+                    shape = SereneShapes.Inner,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.danger,
+                        unfocusedBorderColor = palette.rimTop,
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        focusedLabelColor = palette.danger,
                         unfocusedLabelColor = palette.textSecondary,
                     ),
                     modifier = Modifier.fillMaxWidth(),

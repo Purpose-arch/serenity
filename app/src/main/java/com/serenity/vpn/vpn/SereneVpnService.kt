@@ -136,7 +136,7 @@ class SereneVpnService : VpnService() {
         if (crashBreaker.isTripped()) {
             lifecycleLog.record("CRASH_BREAKER_OPEN")
             ensureForeground(locCtx.getString(R.string.vpn_notif_error), isConnected = false)
-            broadcastState(STATE_ERROR)
+            broadcastState(STATE_ERROR, error = "too many failures, wait 60s")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -153,10 +153,11 @@ class SereneVpnService : VpnService() {
 
         val preflight = coreBridge.checkConfig(configJson)
         if (preflight.isFailure) {
-            lifecycleLog.record("CONFIG_INVALID", preflight.exceptionOrNull()?.message.orEmpty())
+            val errMsg = preflight.exceptionOrNull()?.message ?: "invalid config"
+            lifecycleLog.record("CONFIG_INVALID", errMsg)
             crashBreaker.recordFailure()
-            ensureForeground(locCtx.getString(R.string.vpn_notif_error), isConnected = false)
-            broadcastState(STATE_ERROR)
+            ensureForeground(errMsg, isConnected = false)
+            broadcastState(STATE_ERROR, error = errMsg)
             if (!isRunning) stopSelf()
             return START_NOT_STICKY
         }
@@ -192,11 +193,12 @@ class SereneVpnService : VpnService() {
             broadcastState(STATE_CONNECTED)
             START_STICKY
         } catch (t: Throwable) {
-            lifecycleLog.record("TUN_FAIL", t.javaClass.simpleName)
+            val errMsg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+            lifecycleLog.record("TUN_FAIL", errMsg)
             val tripped = crashBreaker.recordFailure()
             stopTunnel(broadcast = false)
-            ensureForeground(locCtx.getString(R.string.vpn_notif_error), isConnected = false)
-            broadcastState(STATE_ERROR)
+            ensureForeground(errMsg, isConnected = false)
+            broadcastState(STATE_ERROR, error = errMsg)
             if (!tripped) {
                 VpnKeepAlive.scheduleQuickRestart(this, delayMs = 5_000L)
                 START_STICKY
@@ -334,7 +336,7 @@ class SereneVpnService : VpnService() {
         if (broadcast) broadcastState(STATE_DISCONNECTED)
     }
 
-    private fun broadcastState(state: String) {
+    private fun broadcastState(state: String, error: String? = null) {
         runCatching {
             File(filesDir, TILE_STATE_FILE).writeText(state, Charsets.UTF_8)
         }
@@ -343,6 +345,7 @@ class SereneVpnService : VpnService() {
                 setPackage(packageName)
                 putExtra(EXTRA_STATE, state)
                 putExtra(EXTRA_CONNECTED_SINCE, connectedSinceMs)
+                if (!error.isNullOrBlank()) putExtra(EXTRA_ERROR, error)
             },
         )
         runCatching {
@@ -455,6 +458,7 @@ class SereneVpnService : VpnService() {
         const val ACTION_RECONNECT = "com.serenity.vpn.action.RECONNECT"
         const val ACTION_STATE_CHANGED = "com.serenity.vpn.action.STATE_CHANGED"
         const val EXTRA_STATE = "state"
+        const val EXTRA_ERROR = "error"
         const val EXTRA_CONNECTED_SINCE = "connected_since"
         const val EXTRA_ACTIVE_LABEL = "active_label"
         const val EXTRA_MTU = "mtu"

@@ -76,12 +76,13 @@ class MainActivity : ComponentActivity() {
             val raw = intent?.getStringExtra(SereneVpnService.EXTRA_STATE) ?: return
             val since = intent.getLongExtra(SereneVpnService.EXTRA_CONNECTED_SINCE, 0L)
                 .takeIf { it > 0L }
+            val err = intent.getStringExtra(SereneVpnService.EXTRA_ERROR)
             val next = when (raw) {
                 SereneVpnService.STATE_CONNECTED -> VpnState.CONNECTED
                 SereneVpnService.STATE_ERROR -> VpnState.ERROR
                 else -> VpnState.DISCONNECTED
             }
-            stateHolder.updateVpnState(next, connectedSince = since)
+            stateHolder.updateVpnState(next, connectedSince = since, errorMessage = err)
         }
     }
 

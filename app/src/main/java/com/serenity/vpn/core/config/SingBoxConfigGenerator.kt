@@ -6,6 +6,7 @@ import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
 import com.serenity.vpn.core.model.RouteMode
 import com.serenity.vpn.core.parser.Base64AndUrl
+import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -43,10 +44,20 @@ object SingBoxConfigGenerator {
         allNodes: List<Node>,
         bypassPackages: List<String> = emptyList(),
         localRulesDir: String,
+        preferredDefaultTag: String? = null,
     ): String {
         val uniqueNodes = allNodes.distinctBy { it.tag }
         val uniqueGroupTags = activeGroupNodes.map { it.tag }.distinct()
         val safeMtu = settings.tunMtu.coerceIn(1280, 1500)
+        val hasBlockedGeoip = localRulesDir.isNotBlank() && File(localRulesDir, "russia-blocked-geoip.srs").isFile
+        val hasAntizapret = localRulesDir.isNotBlank() && File(localRulesDir, "antizapret.srs").isFile
+        val hasRussiaDomains = localRulesDir.isNotBlank() && File(localRulesDir, "russia-domains.srs").isFile
+        val hasAnyRuleSet = hasBlockedGeoip || hasAntizapret || hasRussiaDomains
+        val defaultTag = when {
+            preferredDefaultTag != null && uniqueNodes.any { it.tag == preferredDefaultTag } -> preferredDefaultTag
+            uniqueGroupTags.isNotEmpty() -> activeGroupTag
+            else -> uniqueNodes.firstOrNull()?.tag ?: "direct"
+        }
 
         val strategy = when (settings.ipv6Mode) {
             Ipv6Mode.OFF -> "ipv4_only"
@@ -157,14 +168,7 @@ object SingBoxConfigGenerator {
                         uniqueNodes.forEach { add(it.tag) }
                         if (uniqueNodes.isEmpty()) add("direct")
                     }
-                    put(
-                        "default",
-                        if (uniqueGroupTags.isNotEmpty()) {
-                            activeGroupTag
-                        } else {
-                            uniqueNodes.firstOrNull()?.tag ?: "direct"
-                        },
-                    )
+                    put("default", defaultTag)
                 }
 
                 if (uniqueGroupTags.isNotEmpty()) {
@@ -197,24 +201,32 @@ object SingBoxConfigGenerator {
             putJsonObject("route") {
                 put("auto_detect_interface", true)
                 put("default_domain_resolver", "local-dns")
-                putJsonArray("rule_set") {
-                    addJsonObject {
-                        put("type", "local")
-                        put("tag", "russia-blocked-geoip")
-                        put("format", "binary")
-                        put("path", "$localRulesDir/russia-blocked-geoip.srs")
-                    }
-                    addJsonObject {
-                        put("type", "local")
-                        put("tag", "antizapret")
-                        put("format", "binary")
-                        put("path", "$localRulesDir/antizapret.srs")
-                    }
-                    addJsonObject {
-                        put("type", "local")
-                        put("tag", "russia-domains")
-                        put("format", "binary")
-                        put("path", "$localRulesDir/russia-domains.srs")
+                if (hasAnyRuleSet) {
+                    putJsonArray("rule_set") {
+                        if (hasBlockedGeoip) {
+                            addJsonObject {
+                                put("type", "local")
+                                put("tag", "russia-blocked-geoip")
+                                put("format", "binary")
+                                put("path", "$localRulesDir/russia-blocked-geoip.srs")
+                            }
+                        }
+                        if (hasAntizapret) {
+                            addJsonObject {
+                                put("type", "local")
+                                put("tag", "antizapret")
+                                put("format", "binary")
+                                put("path", "$localRulesDir/antizapret.srs")
+                            }
+                        }
+                        if (hasRussiaDomains) {
+                            addJsonObject {
+                                put("type", "local")
+                                put("tag", "russia-domains")
+                                put("format", "binary")
+                                put("path", "$localRulesDir/russia-domains.srs")
+                            }
+                        }
                     }
                 }
 
@@ -246,18 +258,22 @@ object SingBoxConfigGenerator {
                         }
                     }
                     if (settings.routeMode == RouteMode.RULE) {
-                        addJsonObject {
-                            putJsonArray("rule_set") {
-                                add("russia-blocked-geoip")
-                                add("antizapret")
+                        if (hasBlockedGeoip || hasAntizapret) {
+                            addJsonObject {
+                                putJsonArray("rule_set") {
+                                    if (hasBlockedGeoip) add("russia-blocked-geoip")
+                                    if (hasAntizapret) add("antizapret")
+                                }
+                                put("outbound", "proxy")
                             }
-                            put("outbound", "proxy")
                         }
-                        addJsonObject {
-                            putJsonArray("rule_set") {
-                                add("russia-domains")
+                        if (hasRussiaDomains) {
+                            addJsonObject {
+                                putJsonArray("rule_set") {
+                                    add("russia-domains")
+                                }
+                                put("outbound", "direct")
                             }
-                            put("outbound", "direct")
                         }
                     }
                 }
@@ -286,9 +302,9 @@ object SingBoxConfigGenerator {
         put("tag", node.tag)
         put("server", node.server)
         put("server_port", node.port)
-        put("connect_timeout", "5s")
-        put("tcp_keep_alive", "30s")
-        put("tcp_keep_alive_interval", "15s")
+        if (node.protocol in setOf(NodeProtocol.VLESS, NodeProtocol.VMESS, NodeProtocol.TROJAN, NodeProtocol.SHADOWSOCKS)) {
+            put("connect_timeout", "5s")
+        }
 
         when (node.protocol) {
             NodeProtocol.VLESS -> {

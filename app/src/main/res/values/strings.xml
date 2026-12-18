@@ -65,6 +65,8 @@
     <string name="subgroup_countries_include">include</string>
     <string name="subgroup_countries_exclude">exclude</string>
     <string name="subgroup_keywords_hint">keywords</string>
+    <string name="subgroup_keywords_include_hint">include keywords</string>
+    <string name="subgroup_keywords_exclude_hint">exclude keywords</string>
     <string name="subgroup_protocols_label">protocols</string>
     <string name="subgroup_subs_label">subs</string>
     <string name="subgroup_preview_count">%1$d / %2$d</string>

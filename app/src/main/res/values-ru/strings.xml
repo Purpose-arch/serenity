@@ -65,6 +65,8 @@
     <string name="subgroup_countries_include">включить</string>
     <string name="subgroup_countries_exclude">исключить</string>
     <string name="subgroup_keywords_hint">слова</string>
+    <string name="subgroup_keywords_include_hint">включить слова</string>
+    <string name="subgroup_keywords_exclude_hint">исключить слова</string>
     <string name="subgroup_protocols_label">протоколы</string>
     <string name="subgroup_subs_label">подписки</string>
     <string name="subgroup_preview_count">%1$d / %2$d</string>
