@@ -2,14 +2,19 @@ package com.serenity.vpn.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -39,20 +44,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
-import com.serenity.vpn.core.model.NetworkKind
 import com.serenity.vpn.core.model.VpnState
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
+import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
+import com.serenity.vpn.ui.components.sereneStaggerEnter
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 import java.util.Locale
@@ -61,7 +71,6 @@ import kotlinx.coroutines.delay
 @Composable
 fun HomeScreen(
     vpnState: VpnState,
-    networkKind: NetworkKind,
     activeLabel: String,
     trafficSummary: String?,
     trafficFraction: Float?,
@@ -74,6 +83,7 @@ fun HomeScreen(
     val palette = LocalSerenePalette.current
     val isConnected = vpnState == VpnState.CONNECTED
     val isConnecting = vpnState == VpnState.CONNECTING
+    val isBusyState = isConnecting || vpnState == VpnState.DISCONNECTING
 
     val statusText = when (vpnState) {
         VpnState.CONNECTED -> stringResource(R.string.status_connected)
@@ -83,13 +93,6 @@ fun HomeScreen(
         VpnState.DISCONNECTED -> stringResource(R.string.status_disconnected)
     }.lowercase()
 
-    val (networkIcon, networkLabel) = when (networkKind) {
-        NetworkKind.WIFI -> SereneIcons.Wifi to stringResource(R.string.net_wifi)
-        NetworkKind.CELLULAR -> SereneIcons.Cellular to stringResource(R.string.net_lte)
-        NetworkKind.CAPTIVE_PORTAL -> SereneIcons.Wifi to stringResource(R.string.net_portal)
-        NetworkKind.OTHER -> SereneIcons.Servers to stringResource(R.string.net_other)
-    }
-
     val accentColor by animateColorAsState(
         targetValue = when {
             isConnected -> palette.connected
@@ -97,8 +100,34 @@ fun HomeScreen(
             vpnState == VpnState.ERROR -> palette.warning
             else -> palette.accent
         },
-        animationSpec = tween(360),
+        animationSpec = tween(380, easing = SereneMotion.ButterEase),
         label = "OrbAccent",
+    )
+
+    val orbIdleScale by animateFloatAsState(
+        targetValue = when {
+            isConnected -> 1.035f
+            isBusyState -> 0.985f
+            else -> 1f
+        },
+        animationSpec = SereneMotion.ElasticSpring,
+        label = "OrbIdleScale",
+    )
+
+    val powerIconScale by animateFloatAsState(
+        targetValue = when {
+            isConnected -> 1.08f
+            isBusyState -> 0.92f
+            else -> 1f
+        },
+        animationSpec = SereneMotion.ElasticSpring,
+        label = "PowerIconScale",
+    )
+
+    val powerIconTilt by animateFloatAsState(
+        targetValue = if (isConnected) 0f else if (isConnecting) 12f else 0f,
+        animationSpec = SereneMotion.ElasticSpring,
+        label = "PowerIconTilt",
     )
 
     Column(
@@ -112,8 +141,9 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SereneTokens.HeaderHeight)
-                .padding(horizontal = SereneTokens.HeaderTitleInset),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = SereneTokens.HeaderTitleInset)
+                .sereneStaggerEnter(0, active = isActiveTab, offsetYPx = 14f),
+            horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -121,34 +151,12 @@ fun HomeScreen(
                 style = MaterialTheme.typography.headlineSmall,
                 color = palette.textPrimary,
             )
-            Row(
-                modifier = Modifier
-                    .sereneRowSurface(
-                        shape = SereneShapes.Capsule,
-                        fillColor = palette.surfaceRow,
-                        borderColor = palette.rimTop,
-                    )
-                    .padding(horizontal = SereneTokens.PillPaddingH, vertical = SereneTokens.PillPaddingV),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space4 + 2.dp),
-            ) {
-                Icon(
-                    imageVector = networkIcon,
-                    contentDescription = networkLabel,
-                    tint = if (networkKind == NetworkKind.CAPTIVE_PORTAL) palette.warning else palette.accent,
-                    modifier = Modifier.size(SereneTokens.IconInline),
-                )
-                Text(
-                    text = networkLabel.lowercase(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.textSecondary,
-                )
-            }
         }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(SereneTokens.Space20),
+            modifier = Modifier.sereneStaggerEnter(1, active = isActiveTab, offsetYPx = 24f),
         ) {
             Box(
                 modifier = Modifier.size(SereneTokens.OrbStageSize),
@@ -161,18 +169,34 @@ fun HomeScreen(
                     )
                 }
 
-                val glowAlpha by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (isConnected) 0.30f else if (isConnecting) 0.24f else 0.08f,
-                    animationSpec = tween(420),
+                val glowAlpha by animateFloatAsState(
+                    targetValue = if (isConnected) 0.34f else if (isConnecting) 0.26f else 0.10f,
+                    animationSpec = tween(460, easing = SereneMotion.ButterEase),
                     label = "OrbGlowAlpha",
+                )
+                val breathTransition = rememberInfiniteTransition(label = "OrbBreath")
+                val breathScale by breathTransition.animateFloat(
+                    initialValue = 0.94f,
+                    targetValue = 1.07f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(if (isConnected) 2600 else 3800, easing = SereneMotion.ButterEase),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "OrbBreathScale",
                 )
                 Box(
                     modifier = Modifier
                         .size(SereneTokens.OrbGlowSize)
+                        .graphicsLayer {
+                            val s = if (isActiveTab) breathScale else 1f
+                            scaleX = s
+                            scaleY = s
+                        }
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(
                                     accentColor.copy(alpha = glowAlpha),
+                                    accentColor.copy(alpha = glowAlpha * 0.25f),
                                     Color.Transparent,
                                 ),
                             ),
@@ -184,12 +208,16 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .size(SereneTokens.OrbButtonSize)
+                        .graphicsLayer {
+                            scaleX = orbIdleScale
+                            scaleY = orbIdleScale
+                        }
                         .sereneTactileCapsule(
                             shape = SereneShapes.Capsule,
                             pressScale = 1.095f,
                             maxDragDp = 10f,
                             glowColor = accentColor,
-                            glowAlpha = 0.34f,
+                            glowAlpha = 0.36f,
                         )
                         .sereneGlass(
                             shape = SereneShapes.Capsule,
@@ -198,10 +226,10 @@ fun HomeScreen(
                             } else {
                                 palette.surfaceGlass
                             },
-                            rimTop = if (isConnected || isConnecting) accentColor.copy(alpha = 0.78f) else palette.specularLine,
-                            rimBottom = if (isConnected) accentColor.copy(alpha = 0.22f) else palette.rimBottom,
+                            rimTop = if (isConnected || isConnecting) accentColor.copy(alpha = 0.82f) else palette.specularLine,
+                            rimBottom = if (isConnected) accentColor.copy(alpha = 0.24f) else palette.rimBottom,
                             rimWidth = 1.15.dp,
-                            specularTopAlpha = 0.20f,
+                            specularTopAlpha = 0.22f,
                             drawTopHairline = true,
                         )
                         .clickable(
@@ -215,7 +243,13 @@ fun HomeScreen(
                         imageVector = SereneIcons.Power,
                         contentDescription = statusText,
                         tint = if (isConnected || isConnecting) accentColor else palette.textPrimary,
-                        modifier = Modifier.size(SereneTokens.OrbIconSize),
+                        modifier = Modifier
+                            .size(SereneTokens.OrbIconSize)
+                            .graphicsLayer {
+                                scaleX = powerIconScale
+                                scaleY = powerIconScale
+                                rotationZ = powerIconTilt
+                            },
                     )
                 }
             }
@@ -223,12 +257,17 @@ fun HomeScreen(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(SereneTokens.Space4 + 2.dp),
+                modifier = Modifier.animateContentSize(animationSpec = SereneMotion.ResizeSpring),
             ) {
                 AnimatedContent(
                     targetState = statusText,
                     transitionSpec = {
-                        (fadeIn(tween(200)) + slideInVertically { it / 4 }) togetherWith
-                            (fadeOut(tween(140)) + slideOutVertically { -it / 4 })
+                        (fadeIn(tween(240, easing = SereneMotion.ButterEase)) +
+                            slideInVertically(tween(260, easing = SereneMotion.ButterEase)) { it / 3 } +
+                            scaleIn(spring(dampingRatio = 0.82f, stiffness = 420f), initialScale = 0.94f)) togetherWith
+                            (fadeOut(tween(150, easing = SereneMotion.ButterEase)) +
+                                slideOutVertically(tween(180, easing = SereneMotion.ButterEase)) { -it / 3 } +
+                                scaleOut(tween(150), targetScale = 0.96f))
                     },
                     label = "StatusTextAnim",
                 ) { text ->
@@ -243,19 +282,32 @@ fun HomeScreen(
                     )
                 }
 
-                if (isConnected && connectedSinceMs != null && isActiveTab) {
-                    UptimeText(
-                        connectedSinceMs = connectedSinceMs,
-                        color = palette.textSecondary,
-                    )
-                } else if (!statusBanner.isNullOrBlank()) {
-                    Text(
-                        text = statusBanner.lowercase(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (vpnState == VpnState.ERROR) palette.warning else palette.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                AnimatedContent(
+                    targetState = when {
+                        isConnected && connectedSinceMs != null && isActiveTab -> "uptime"
+                        !statusBanner.isNullOrBlank() -> "banner:$statusBanner"
+                        else -> "empty"
+                    },
+                    transitionSpec = {
+                        fadeIn(tween(220, easing = SereneMotion.ButterEase)) togetherWith
+                            fadeOut(tween(140))
+                    },
+                    label = "SubStatusAnim",
+                ) { stateKey ->
+                    when {
+                        stateKey == "uptime" && connectedSinceMs != null -> UptimeText(
+                            connectedSinceMs = connectedSinceMs,
+                            color = palette.textSecondary,
+                        )
+                        stateKey.startsWith("banner:") && !statusBanner.isNullOrBlank() -> Text(
+                            text = statusBanner.lowercase(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (vpnState == VpnState.ERROR) palette.warning else palette.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        else -> Box(modifier = Modifier.height(18.dp))
+                    }
                 }
             }
         }
@@ -264,11 +316,20 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = SereneTokens.BottomBarClearance)
+                .sereneStaggerEnter(2, active = isActiveTab, offsetYPx = 28f)
+                .sereneTactileCapsule(
+                    shape = SereneShapes.Outer,
+                    pressScale = 1.022f,
+                    maxDragDp = 4f,
+                    glowColor = accentColor,
+                    glowAlpha = 0.14f,
+                )
                 .sereneRowSurface(
                     shape = SereneShapes.Outer,
                     fillColor = palette.surfaceRow,
-                    borderColor = palette.rimTop,
+                    borderColor = if (isConnected) accentColor.copy(alpha = 0.34f) else palette.rimTop,
                 )
+                .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
                 .padding(SereneTokens.CardPadding),
             verticalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
         ) {
@@ -277,20 +338,38 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = activeLabel.lowercase(),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                AnimatedContent(
+                    targetState = activeLabel.lowercase(),
+                    transitionSpec = {
+                        (fadeIn(tween(220, easing = SereneMotion.ButterEase)) +
+                            slideInVertically(tween(220, easing = SereneMotion.ButterEase)) { it / 4 }) togetherWith
+                            (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 4 })
+                    },
                     modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
-                )
-                Icon(
-                    imageVector = SereneIcons.Shield,
-                    contentDescription = null,
-                    tint = if (isConnected) palette.connected else palette.textSecondary,
-                    modifier = Modifier.size(SereneTokens.IconRow),
-                )
+                    label = "ActiveLabelAnim",
+                ) { label ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isConnected && isActiveTab) {
+                        LiveStatusDot(color = palette.connected)
+                    }
+                    Icon(
+                        imageVector = SereneIcons.Shield,
+                        contentDescription = null,
+                        tint = if (isConnected) palette.connected else palette.textSecondary,
+                        modifier = Modifier.size(SereneTokens.IconRow),
+                    )
+                }
             }
             Text(
                 text = (trafficSummary ?: stringResource(R.string.status_ready)).lowercase(),
@@ -298,12 +377,9 @@ fun HomeScreen(
                 color = palette.textSecondary,
             )
             if (trafficFraction != null) {
-                val animatedFraction by androidx.compose.animation.core.animateFloatAsState(
+                val animatedFraction by animateFloatAsState(
                     targetValue = trafficFraction.coerceIn(0.02f, 1f),
-                    animationSpec = androidx.compose.animation.core.spring(
-                        dampingRatio = 0.85f,
-                        stiffness = 260f,
-                    ),
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 260f),
                     label = "TrafficBarFill",
                 )
                 Box(
@@ -323,6 +399,31 @@ fun HomeScreen(
             }
         }
     }
+}
+
+@Composable
+private fun LiveStatusDot(color: Color) {
+    val transition = rememberInfiniteTransition(label = "LiveDot")
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1300, easing = SereneMotion.ButterEase),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "LiveDotAlpha",
+    )
+    Box(
+        modifier = Modifier
+            .size(8.dp)
+            .graphicsLayer {
+                alpha = pulse
+                val s = 0.88f + 0.16f * pulse
+                scaleX = s
+                scaleY = s
+            }
+            .background(color, SereneShapes.Capsule),
+    )
 }
 
 @Composable
@@ -349,18 +450,46 @@ private fun OrbPulseRings(
         ),
         label = "Ring2",
     )
+    val orbitAngle by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (isConnecting) 1250 else 5200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "OrbitAngle",
+    )
     Canvas(modifier = Modifier.fillMaxSize()) {
         val baseR = size.minDimension * 0.36f
         val maxExpand = size.minDimension * 0.15f
         listOf(ring1, ring2 % 1f).forEach { p ->
             val r = baseR + p * maxExpand
-            val alpha = (1f - p) * if (isConnecting) 0.38f else 0.24f
+            val alpha = (1f - p) * if (isConnecting) 0.40f else 0.24f
             drawCircle(
                 color = accentColor.copy(alpha = alpha.coerceIn(0f, 1f)),
                 radius = r,
                 style = Stroke(width = 1.6.dp.toPx()),
             )
         }
+
+        // Smooth orbital arc (fast & vivid while connecting, calm accent shimmer when connected)
+        val arcRadius = baseR * 0.96f
+        val topLeft = Offset(center.x - arcRadius, center.y - arcRadius)
+        val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
+        drawArc(
+            brush = Brush.sweepGradient(
+                0f to Color.Transparent,
+                0.6f to accentColor.copy(alpha = if (isConnecting) 0.85f else 0.32f),
+                1f to Color.Transparent,
+                center = center,
+            ),
+            startAngle = orbitAngle,
+            sweepAngle = if (isConnecting) 140f else 90f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+        )
     }
 }
 

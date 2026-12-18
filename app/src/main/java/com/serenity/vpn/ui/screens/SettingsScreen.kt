@@ -74,6 +74,7 @@ fun SettingsScreen(
     onSelectMtu: (Int) -> Unit,
     onToggleFakeIp: () -> Unit,
     onToggleAntiQuic: () -> Unit,
+    onToggleTlsFragment: () -> Unit,
     onToggleAutoConnect: () -> Unit,
     onToggleBypassPackage: (String) -> Unit,
     onApplyRussianBypassPreset: () -> Unit,
@@ -204,7 +205,13 @@ fun SettingsScreen(
                         color = if (active) palette.accent else palette.textPrimary,
                         modifier = Modifier.weight(1f),
                     )
-                    if (active) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = active,
+                        enter = androidx.compose.animation.scaleIn(
+                            androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 460f),
+                        ) + androidx.compose.animation.fadeIn(tween(150)),
+                        exit = androidx.compose.animation.scaleOut(tween(120)) + androidx.compose.animation.fadeOut(tween(120)),
+                    ) {
                         Icon(
                             imageVector = SereneIcons.Check,
                             contentDescription = null,
@@ -242,7 +249,11 @@ fun SettingsScreen(
                 onSelect = onSelectRouteMode,
                 height = SereneTokens.SegmentedHeight,
             )
-            if (privateDnsConflict) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = privateDnsConflict,
+                enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
+            ) {
                 Text(
                     text = stringResource(R.string.settings_private_dns_conflict).lowercase(),
                     style = MaterialTheme.typography.labelMedium,
@@ -255,6 +266,7 @@ fun SettingsScreen(
         SettingsCard(title = stringResource(R.string.settings_network_dns)) {
             ToggleRow(stringResource(R.string.settings_fakeip), settings.fakeIpEnabled) { onToggleFakeIp() }
             ToggleRow(stringResource(R.string.settings_anti_quic), settings.antiQuicEnabled) { onToggleAntiQuic() }
+            ToggleRow(stringResource(R.string.settings_tls_fragment), settings.tlsFragmentEnabled) { onToggleTlsFragment() }
             ToggleRow(stringResource(R.string.settings_auto_connect), settings.autoConnectOnLaunch) { onToggleAutoConnect() }
             Text(
                 text = stringResource(R.string.settings_ipv6).lowercase(),

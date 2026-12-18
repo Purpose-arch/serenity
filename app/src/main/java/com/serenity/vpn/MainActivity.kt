@@ -99,11 +99,6 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermissionIfNeeded()
 
         lifecycleScope.launch {
-            networkMonitor.networkKind.collectLatest { kind ->
-                stateHolder.updateNetworkKind(kind)
-            }
-        }
-        lifecycleScope.launch {
             networkMonitor.privateDnsConflict.collectLatest { conflict ->
                 stateHolder.updatePrivateDnsConflict(conflict)
             }
@@ -182,7 +177,6 @@ private fun SerenityRoot(
     val snapshot by stateHolder.snapshot.collectAsState()
     val vpnState by stateHolder.vpnState.collectAsState()
     val connectedSinceMs by stateHolder.connectedSinceMs.collectAsState()
-    val networkKind by stateHolder.networkKind.collectAsState()
     val privateDnsConflict by stateHolder.privateDnsConflict.collectAsState()
     val isBusy by stateHolder.isBusy.collectAsState()
     val isTestingLatency by stateHolder.isTestingLatency.collectAsState()
@@ -212,13 +206,13 @@ private fun SerenityRoot(
             (it.usedBytes!!.toFloat() / it.totalBytes!!.toFloat()).coerceIn(0f, 1f)
         }
     }
-    val activeLabel = remember(snapshot, networkKind, liveLatencies) {
+    val activeLabel = remember(snapshot, liveLatencies) {
         stateHolder.activeNodeLabel(snapshot, liveLatencies)
     }
 
     val bgColor by animateColorAsState(
         targetValue = palette.background,
-        animationSpec = tween(240),
+        animationSpec = tween(280, easing = com.serenity.vpn.ui.components.SereneMotion.ButterEase),
         label = "RootBgColor",
     )
 
@@ -239,14 +233,14 @@ private fun SerenityRoot(
                     val alpha by animateFloatAsState(
                         targetValue = if (isSelected) 1f else 0f,
                         animationSpec = tween(
-                            durationMillis = if (isSelected) 220 else 130,
-                            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                            durationMillis = if (isSelected) 240 else 140,
+                            easing = com.serenity.vpn.ui.components.SereneMotion.ButterEase,
                         ),
                         label = "TabAlpha_${tab.name}",
                     )
                     val scale by animateFloatAsState(
-                        targetValue = if (isSelected) 1f else 0.972f,
-                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
+                        targetValue = if (isSelected) 1f else 0.962f,
+                        animationSpec = com.serenity.vpn.ui.components.SereneMotion.PanelSpring,
                         label = "TabScale_${tab.name}",
                     )
                     val offsetSign = when {
@@ -256,7 +250,7 @@ private fun SerenityRoot(
                     }
                     val slideFraction by animateFloatAsState(
                         targetValue = offsetSign,
-                        animationSpec = spring(dampingRatio = 0.95f, stiffness = 380f),
+                        animationSpec = com.serenity.vpn.ui.components.SereneMotion.PanelSpring,
                         label = "TabSlide_${tab.name}",
                     )
 
@@ -268,7 +262,7 @@ private fun SerenityRoot(
                                 this.alpha = alpha
                                 scaleX = scale
                                 scaleY = scale
-                                translationX = slideFraction * size.width * 0.035f
+                                translationX = slideFraction * size.width * 0.048f
                             }
                             .then(
                                 if (!isSelected) {
@@ -288,7 +282,6 @@ private fun SerenityRoot(
                         when (tab) {
                             SereneTab.HOME -> HomeScreen(
                                 vpnState = vpnState,
-                                networkKind = networkKind,
                                 activeLabel = activeLabel,
                                 trafficSummary = trafficSummary,
                                 trafficFraction = trafficFraction,
@@ -336,6 +329,7 @@ private fun SerenityRoot(
                                 onSelectMtu = stateHolder::setTunMtu,
                                 onToggleFakeIp = stateHolder::toggleFakeIp,
                                 onToggleAntiQuic = stateHolder::toggleAntiQuic,
+                                onToggleTlsFragment = stateHolder::toggleTlsFragment,
                                 onToggleAutoConnect = stateHolder::toggleAutoConnect,
                                 onToggleBypassPackage = stateHolder::toggleBypassPackage,
                                 onApplyRussianBypassPreset = stateHolder::applyRussianBypassPreset,

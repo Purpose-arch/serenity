@@ -151,6 +151,7 @@ data class AppSettings(
     val tunMtu: Int = 1400,
     val fakeIpEnabled: Boolean = true,
     val antiQuicEnabled: Boolean = true,
+    val tlsFragmentEnabled: Boolean = false,
     val autoConnectOnLaunch: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val themePreset: ThemePreset = ThemePreset.IOS_26_GLASS,

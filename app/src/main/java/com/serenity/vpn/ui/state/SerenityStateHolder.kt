@@ -57,9 +57,6 @@ class SerenityStateHolder(
     private val _connectedSinceMs = MutableStateFlow<Long?>(null)
     val connectedSinceMs: StateFlow<Long?> = _connectedSinceMs.asStateFlow()
 
-    private val _networkKind = MutableStateFlow(NetworkKind.WIFI)
-    val networkKind: StateFlow<NetworkKind> = _networkKind.asStateFlow()
-
     private val _privateDnsConflict = MutableStateFlow(false)
     val privateDnsConflict: StateFlow<Boolean> = _privateDnsConflict.asStateFlow()
 
@@ -84,10 +81,6 @@ class SerenityStateHolder(
 
     fun clearBanner() {
         _statusBanner.value = null
-    }
-
-    fun updateNetworkKind(kind: NetworkKind) {
-        _networkKind.value = kind
     }
 
     fun updatePrivateDnsConflict(hasConflict: Boolean) {
@@ -125,7 +118,7 @@ class SerenityStateHolder(
     fun activeRule(snap: SerenitySnapshot = snapshot.value): NodeGroupRule? =
         NodeGroupEngine.selectActiveRule(
             rules = snap.groups,
-            networkKind = _networkKind.value,
+            networkKind = NetworkKind.OTHER,
             pinnedRuleId = snap.pinnedGroupId,
         )
 
@@ -173,6 +166,7 @@ class SerenityStateHolder(
     fun setTunMtu(mtu: Int) = updateSettings { it.copy(tunMtu = mtu) }
     fun toggleFakeIp() = updateSettings { it.copy(fakeIpEnabled = !it.fakeIpEnabled) }
     fun toggleAntiQuic() = updateSettings { it.copy(antiQuicEnabled = !it.antiQuicEnabled) }
+    fun toggleTlsFragment() = updateSettings { it.copy(tlsFragmentEnabled = !it.tlsFragmentEnabled) }
     fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }
 
     fun setSelectionMode(mode: SelectionMode) {

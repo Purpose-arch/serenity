@@ -259,17 +259,6 @@ fun SubgroupEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                SereneLiquidSegmentedControl(
-                    items = listOf(
-                        NetworkScope.ALL to stringResource(R.string.net_all).lowercase(),
-                        NetworkScope.WIFI_ONLY to stringResource(R.string.net_wifi).lowercase(),
-                        NetworkScope.CELLULAR_ONLY to stringResource(R.string.net_lte).lowercase(),
-                    ),
-                    selected = scope,
-                    onSelect = { scope = it },
-                    height = SereneTokens.SegmentedCompactHeight,
-                )
-
                 if (availableCountries.isNotEmpty()) {
                     Column(
                         modifier = Modifier

@@ -46,7 +46,7 @@ class SingBoxConfigGeneratorTest {
         assertTrue(json.contains("\"tolerance\":150"))
         assertTrue(json.contains("\"protocol\":\"quic\",\"action\":\"reject\""))
         assertTrue(json.contains("\"inet6_range\":\"2001:2::/48\""))
-        assertTrue(json.contains("\"fingerprint\":\"chrome\""))
+        assertTrue(json.contains("\"fingerprint\":\"firefox\""))
         assertTrue(json.contains("ru.sberbankmobile"))
         assertFalse(json.contains("\"type\":\"wireguard\""))
         assertFalse(json.contains("\"172.16.0.0/12\""))
@@ -113,5 +113,134 @@ class SingBoxConfigGeneratorTest {
         assertTrue(json.contains("\"host\":\"cdn.example.com\""))
         assertTrue(json.contains("\"path\":\"/api/x\""))
         assertFalse(json.contains("\"flow\""))
+    }
+
+    @Test
+    fun normalizesRealityFingerprintForPostQuantumAndAllowsPinnedCerts() {
+        val nodes = listOf(
+            Node(
+                nodeId = "r1",
+                subscriptionId = "s1",
+                tag = "nl_reality",
+                name = "NL Reality",
+                protocol = NodeProtocol.VLESS,
+                transport = "reality",
+                server = "nl.example.com",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "uuid-r",
+                    "type" to "tcp",
+                    "flow" to "xtls-rprx-vision",
+                    "security" to "reality",
+                    "fp" to "edge",
+                    "pbk" to "pub123",
+                    "sid" to "01ab",
+                ),
+            ),
+            Node(
+                nodeId = "g1",
+                subscriptionId = "s1",
+                tag = "de_grpc",
+                name = "DE gRPC",
+                protocol = NodeProtocol.VLESS,
+                transport = "grpc",
+                server = "de.example.com",
+                port = 60443,
+                rawParams = mapOf(
+                    "auth" to "uuid-g",
+                    "type" to "grpc",
+                    "mode" to "gun",
+                    "serviceName" to "svc",
+                    "security" to "tls",
+                    "pcs" to "4D:89:46:00",
+                ),
+            ),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+
+        assertTrue(json.contains("\"fingerprint\":\"firefox\""))
+        assertFalse(json.contains("\"fingerprint\":\"edge\""))
+        assertTrue(json.contains("\"insecure\":true"))
+    }
+
+    @Test
+    fun appliesFirefoxUtlsDefaultAndFragmentOnlyToPlainTlsAndPadsXhttp() {
+        val nodes = listOf(
+            Node(
+                nodeId = "t1",
+                subscriptionId = "s1",
+                tag = "de_tls",
+                name = "DE TLS",
+                protocol = NodeProtocol.VLESS,
+                transport = "ws",
+                server = "de.example.com",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "uuid-t",
+                    "type" to "ws",
+                    "security" to "tls",
+                ),
+            ),
+            Node(
+                nodeId = "x1",
+                subscriptionId = "s1",
+                tag = "nl_xhttp",
+                name = "NL XHTTP",
+                protocol = NodeProtocol.VLESS,
+                transport = "xhttp",
+                server = "nl.example.com",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "uuid-x",
+                    "type" to "xhttp",
+                    "security" to "reality",
+                    "pbk" to "pub123",
+                ),
+            ),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(tlsFragmentEnabled = true),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+
+        assertTrue(json.contains("\"fingerprint\":\"firefox\""))
+        assertTrue(json.contains("\"fragment\":true,\"fragment_fallback_delay\":\"500ms\""))
+        assertTrue(json.contains("\"x_padding_bytes\":\"100-1000\""))
+        // Only the non-REALITY TLS outbound should carry fragment
+        assertTrue(json.split("\"fragment\":true").size == 2)
+    }
+
+    @Test
+    fun routesRussiaDomainsToLocalDnsBeforeFakeIp() {
+        val tempDir = java.nio.file.Files.createTempDirectory("serenity_rules_test").toFile()
+        try {
+            java.io.File(tempDir, "russia-domains.srs").writeText("SRS")
+            val nodes = listOf(
+                Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.example.com", 443),
+            )
+            val json = SingBoxConfigGenerator.generate(
+                settings = AppSettings(routeMode = RouteMode.RULE, fakeIpEnabled = true),
+                activeGroupTag = "grp_auto",
+                activeGroupNodes = nodes,
+                allNodes = nodes,
+                localRulesDir = tempDir.absolutePath,
+            )
+
+            val ruDnsIdx = json.indexOf("{\"rule_set\":[\"russia-domains\"],\"server\":\"local-dns\"}")
+            val fakeIpIdx = json.indexOf("\"server\":\"fakeip\"")
+            assertTrue(ruDnsIdx >= 0)
+            assertTrue(fakeIpIdx > ruDnsIdx)
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

@@ -1,12 +1,23 @@
 package com.serenity.vpn.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,6 +68,7 @@ import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
+import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SubgroupEditorDialog
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
@@ -258,6 +270,7 @@ fun ServersScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
                     .sereneRowSurface(
                         shape = SereneShapes.Inner,
                         fillColor = palette.accentSoft,
@@ -275,14 +288,24 @@ fun ServersScreen(
                     modifier = Modifier.size(SereneTokens.IconInline),
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = selectedNode.name.lowercase(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    AnimatedContent(
+                        targetState = selectedNode.name.lowercase(),
+                        transitionSpec = {
+                            (fadeIn(tween(200, easing = SereneMotion.ButterEase)) +
+                                slideInVertically(tween(200, easing = SereneMotion.ButterEase)) { it / 3 }) togetherWith
+                                (fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 3 })
+                        },
+                        label = "SelectedNodeNameAnim",
+                    ) { name ->
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     val meta = buildString {
                         append(stringResource(R.string.servers_active_label).lowercase())
                         append(" · ")
@@ -337,7 +360,11 @@ fun ServersScreen(
             }
         }
 
-        if (evaluation?.usedFallback == true) {
+        AnimatedVisibility(
+            visible = evaluation?.usedFallback == true,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f),
+            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.96f),
+        ) {
             Text(
                 text = stringResource(R.string.servers_fallback_notice).lowercase(),
                 style = MaterialTheme.typography.labelMedium,
@@ -376,15 +403,30 @@ fun ServersScreen(
                     val itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size)
                     val nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs
                     val badgeColor = latencyColor(nodeLatency, palette)
+                    val rowBg by animateColorAsState(
+                        targetValue = if (isSelected) palette.accentSoft else palette.surfaceRow,
+                        animationSpec = SereneMotion.ColorTween,
+                        label = "ServerRowBg_${node.nodeId}",
+                    )
+                    val rowBorder by animateColorAsState(
+                        targetValue = if (isSelected) palette.accent.copy(alpha = 0.48f) else Color.Transparent,
+                        animationSpec = SereneMotion.ColorTween,
+                        label = "ServerRowBorder_${node.nodeId}",
+                    )
 
                     Row(
                         modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
+                                placementSpec = SereneMotion.PlacementSpring,
+                                fadeOutSpec = tween(150),
+                            )
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
                             .sereneRowSurface(
                                 shape = itemShape,
-                                fillColor = if (isSelected) palette.accentSoft else palette.surfaceRow,
-                                borderColor = if (isSelected) palette.accent.copy(alpha = 0.48f) else Color.Transparent,
+                                fillColor = rowBg,
+                                borderColor = rowBorder,
                                 borderWidth = 0.8.dp,
                             )
                             .clickable(onClick = { onSelectNode(node.nodeId) })
@@ -422,7 +464,11 @@ fun ServersScreen(
                             horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
                         ) {
                             LatencyBadge(latencyMs = nodeLatency, color = badgeColor)
-                            if (isSelected) {
+                            AnimatedVisibility(
+                                visible = isSelected,
+                                enter = scaleIn(spring(dampingRatio = 0.7f, stiffness = 460f)) + fadeIn(tween(160)),
+                                exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+                            ) {
                                 Icon(
                                     imageVector = SereneIcons.Check,
                                     contentDescription = null,
@@ -523,11 +569,18 @@ private fun SubgroupPill(
     val palette = LocalSerenePalette.current
     val bg by animateColorAsState(
         targetValue = if (selected) palette.accentSoft else palette.surfaceRow,
-        animationSpec = tween(160),
+        animationSpec = SereneMotion.ColorTween,
         label = "SubgroupPillBg",
     )
     Box(
         modifier = Modifier
+            .sereneTactileCapsule(
+                shape = SereneShapes.Capsule,
+                pressScale = 1.055f,
+                maxDragDp = 4f,
+                glowColor = palette.accent,
+                glowAlpha = 0.16f,
+            )
             .sereneRowSurface(
                 shape = SereneShapes.Capsule,
                 fillColor = bg,

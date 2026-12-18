@@ -79,6 +79,7 @@
     <string name="settings_network_dns">сеть</string>
     <string name="settings_fakeip">fakeip</string>
     <string name="settings_anti_quic">анти-quic</string>
+    <string name="settings_tls_fragment">фрагментация tls</string>
     <string name="settings_auto_connect">автозапуск</string>
     <string name="settings_ipv6">ipv6</string>
     <string name="settings_ipv6_off">выкл</string>

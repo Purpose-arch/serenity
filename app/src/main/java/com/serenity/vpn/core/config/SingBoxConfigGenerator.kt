@@ -22,7 +22,7 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * Deterministic `sing-box 1.14+` JSON generator:
  * - Full protocol outbounds (`vless`, `vmess`, `trojan`, `shadowsocks`, `hysteria2`, `tuic`)
- *   with TLS, Reality (defaulting uTLS to `chrome`), WS/gRPC/HTTPUpgrade/HTTP transports
+ *   with TLS, Reality (defaulting uTLS to `firefox`), optional TLS fragmentation, WS/gRPC/HTTPUpgrade/HTTP/XHTTP transports
  * - Skips legacy `wireguard` outbounds (removed in sing-box 1.14) so one WG link never breaks
  *   the whole subscription config
  * - Userspace `gvisor` TUN stack for universal Android kernel compatibility
@@ -132,6 +132,14 @@ object SingBoxConfigGenerator {
                         }
                         put("server", "local-dns")
                     }
+                    if (settings.routeMode == RouteMode.RULE && hasRussiaDomains) {
+                        addJsonObject {
+                            putJsonArray("rule_set") {
+                                add("russia-domains")
+                            }
+                            put("server", "local-dns")
+                        }
+                    }
                     if (useFakeIp) {
                         addJsonObject {
                             putJsonArray("query_type") {
@@ -203,7 +211,7 @@ object SingBoxConfigGenerator {
 
                 uniqueNodes.forEach { node ->
                     addJsonObject {
-                        writeNodeOutbound(node)
+                        writeNodeOutbound(node, tlsFragment = settings.tlsFragmentEnabled)
                     }
                 }
 
@@ -310,7 +318,7 @@ object SingBoxConfigGenerator {
         return compactJson.encodeToString(JsonObject.serializer(), root)
     }
 
-    private fun JsonObjectBuilder.writeNodeOutbound(node: Node) {
+    private fun JsonObjectBuilder.writeNodeOutbound(node: Node, tlsFragment: Boolean = false) {
         val p = node.rawParams
         val auth = Base64AndUrl.decodeFragment(p["auth"])
         val sni = p["sni"].orEmpty().ifBlank {
@@ -343,19 +351,19 @@ object SingBoxConfigGenerator {
                 p["encryption"]?.takeIf { it.isNotBlank() && !it.equals("none", true) }?.let {
                     put("encryption", it)
                 }
-                writeTlsIfNeeded(p, sni, security, forceTls = security == "tls" || security == "reality")
+                writeTlsIfNeeded(p, sni, security, forceTls = security == "tls" || security == "reality", tlsFragment = tlsFragment)
                 writeTransportIfNeeded(p, netType)
             }
             NodeProtocol.VMESS -> {
                 if (auth.isNotBlank()) put("uuid", auth)
                 put("security", p["scy"].orEmpty().ifBlank { "auto" })
                 p["aid"]?.toIntOrNull()?.let { put("alter_id", it) }
-                writeTlsIfNeeded(p, sni, security, forceTls = security == "tls")
+                writeTlsIfNeeded(p, sni, security, forceTls = security == "tls", tlsFragment = tlsFragment)
                 writeTransportIfNeeded(p, netType)
             }
             NodeProtocol.TROJAN -> {
                 if (auth.isNotBlank()) put("password", auth)
-                writeTlsIfNeeded(p, sni, security, forceTls = true)
+                writeTlsIfNeeded(p, sni, security, forceTls = true, tlsFragment = tlsFragment)
                 writeTransportIfNeeded(p, netType)
             }
             NodeProtocol.SHADOWSOCKS -> {
@@ -380,7 +388,7 @@ object SingBoxConfigGenerator {
                         if (obfsPass.isNotBlank()) put("password", obfsPass)
                     }
                 }
-                writeTlsIfNeeded(p, sni, security, forceTls = true)
+                writeTlsIfNeeded(p, sni, security, forceTls = true, tlsFragment = tlsFragment)
             }
             NodeProtocol.TUIC -> {
                 val sep = auth.indexOf(':')
@@ -393,7 +401,7 @@ object SingBoxConfigGenerator {
                 p["congestion_control"]?.takeIf { it.isNotBlank() }?.let {
                     put("congestion_control", it)
                 }
-                writeTlsIfNeeded(p, sni, security, forceTls = true)
+                writeTlsIfNeeded(p, sni, security, forceTls = true, tlsFragment = tlsFragment)
             }
             NodeProtocol.WIREGUARD -> Unit
         }
@@ -404,11 +412,23 @@ object SingBoxConfigGenerator {
         sni: String,
         security: String,
         forceTls: Boolean,
+        tlsFragment: Boolean = false,
     ) {
         if (!forceTls && security != "tls" && security != "reality") return
-        val insecure = p["insecure"] == "1" || p["insecure"].equals("true", true) ||
+        val hasCertPin = p["pcs"].orEmpty().isNotBlank()
+        val insecure = hasCertPin ||
+            p["insecure"] == "1" || p["insecure"].equals("true", true) ||
             p["allowInsecure"] == "1" || p["allowInsecure"].equals("true", true)
-        val fp = p["fp"].orEmpty().ifBlank { if (security == "reality") "chrome" else "" }
+        val rawFp = p["fp"].orEmpty().trim().lowercase()
+        // In sing-box-lx, Xray >= 26.9.8 REALITY requires the hybrid X25519MLKEM768 key share,
+        // which is only emitted on chrome, firefox, and safari uTLS fingerprints (not edge/qq).
+        // Fall back to firefox to avoid TSPU fingerprint-based connection freezes on chrome/safari,
+        // and avoid leaving plain TLS empty (sing-box defaults empty uTLS fingerprint to chrome).
+        val fp = if (security == "reality") {
+            if (rawFp in setOf("chrome", "firefox", "safari")) rawFp else "firefox"
+        } else {
+            rawFp.ifBlank { "firefox" }
+        }
         val alpnList = p["alpn"].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val pbk = p["pbk"].orEmpty()
         val sid = p["sid"].orEmpty()
@@ -419,6 +439,10 @@ object SingBoxConfigGenerator {
             if (insecure) put("insecure", true)
             if (alpnList.isNotEmpty()) {
                 putJsonArray("alpn") { alpnList.forEach { add(it) } }
+            }
+            if (tlsFragment && security != "reality") {
+                put("fragment", true)
+                put("fragment_fallback_delay", "500ms")
             }
             if (fp.isNotBlank()) {
                 putJsonObject("utls") {
@@ -454,9 +478,7 @@ object SingBoxConfigGenerator {
                 }
                 if (host.isNotBlank()) put("host", host)
                 put("path", path.ifBlank { "/" })
-                p["x_padding_bytes"]?.takeIf { it.isNotBlank() }?.let {
-                    put("x_padding_bytes", it)
-                }
+                put("x_padding_bytes", p["x_padding_bytes"]?.takeIf { it.isNotBlank() } ?: "100-1000")
                 val noGrpc = p["no_grpc_header"] == "true" || p["no_grpc_header"] == "1"
                 if (noGrpc) put("no_grpc_header", true)
             }

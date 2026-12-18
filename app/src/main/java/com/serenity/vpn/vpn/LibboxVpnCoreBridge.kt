@@ -47,6 +47,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface as JavaNetworkInterface
 import java.net.UnknownHostException
+import org.json.JSONObject
 
 /**
  * Availability-only bridge for the UI process so [com.serenity.vpn.ui.state.SerenityStateHolder]
@@ -142,12 +143,51 @@ class LibboxVpnCoreBridge(
                 }
             }
             try {
+                logSanitizedOutboundSummary(configJson)
                 server.startOrReloadService(configJson, overrides)
                 startLogStreamLocked()
             } catch (t: Throwable) {
                 Log.e(LOG_TAG, "startOrReloadService failed: ${t.message}", t)
                 resetLocked()
                 throw t
+            }
+        }
+    }
+
+    private fun logSanitizedOutboundSummary(configJson: String) {
+        runCatching {
+            val root = JSONObject(configJson)
+            val outbounds = root.optJSONArray("outbounds") ?: return
+            val seen = LinkedHashMap<String, Pair<Int, String>>()
+            for (i in 0 until outbounds.length()) {
+                val ob = outbounds.optJSONObject(i) ?: continue
+                val type = ob.optString("type")
+                if (type in setOf("selector", "urltest", "direct", "block", "dns")) continue
+                val tls = ob.optJSONObject("tls")
+                val tr = ob.optJSONObject("transport")
+                val trType = tr?.optString("type").orEmpty().ifBlank { "none" }
+                val trMode = tr?.optString("mode").orEmpty()
+                val trPath = if (tr?.optString("path").orEmpty().isNotBlank()) "path" else "nopath"
+                val trHost = if (tr?.optString("host").orEmpty().isNotBlank() || tr?.optJSONObject("headers")?.has("Host") == true) "host" else "nohost"
+                val hasSni = if (tls?.optString("server_name").orEmpty().isNotBlank()) "sni" else "nosni"
+                val alpn = tls?.optJSONArray("alpn")?.let { arr ->
+                    (0 until arr.length()).joinToString(",") { arr.optString(it) }
+                }.orEmpty()
+                val fp = tls?.optJSONObject("utls")?.optString("fingerprint").orEmpty()
+                val reality = if (tls?.optJSONObject("reality")?.optBoolean("enabled") == true) "reality" else "tls"
+                val flow = ob.optString("flow")
+                val hasEnc = ob.optString("encryption").isNotBlank()
+                val insecure = tls?.optBoolean("insecure") == true
+                val sig = "type=$type tr=$trType($trMode,$trPath,$trHost) sec=${if (tls != null) "$reality/$hasSni/insec=$insecure/alpn=$alpn/fp=$fp" else "plain"} flow=$flow enc=$hasEnc port=${ob.optInt("server_port")}"
+                val prev = seen[sig]
+                if (prev == null) {
+                    seen[sig] = 1 to ob.optString("tag")
+                } else {
+                    seen[sig] = (prev.first + 1) to prev.second
+                }
+            }
+            for ((sig, info) in seen) {
+                Log.i(LOG_TAG, "CFG_SHAPE x${info.first} $sig sample=${info.second}")
             }
         }
     }

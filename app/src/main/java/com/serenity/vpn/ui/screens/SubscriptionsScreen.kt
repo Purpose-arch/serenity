@@ -1,6 +1,9 @@
 package com.serenity.vpn.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -9,6 +12,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import com.serenity.vpn.ui.components.SereneMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -202,7 +209,13 @@ fun SubscriptionsScreen(
 
                     Column(
                         modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
+                                placementSpec = SereneMotion.PlacementSpring,
+                                fadeOutSpec = tween(150),
+                            )
                             .fillMaxWidth()
+                            .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
                             .sereneRowSurface(
                                 shape = SereneShapes.Outer,
                                 fillColor = palette.surfaceRow,
