@@ -196,14 +196,23 @@ private fun SerenityRoot(
     val statusBanner by stateHolder.statusBanner.collectAsState()
     var selectedTab by remember { mutableStateOf(SereneTab.HOME) }
 
-    val primarySub = snapshot.subscriptions.firstOrNull {
-        it.usedBytes != null && it.totalBytes != null && it.totalBytes > 0L
+    val primarySub = remember(snapshot.subscriptions) {
+        snapshot.subscriptions.firstOrNull {
+            it.usedBytes != null && it.totalBytes != null && it.totalBytes > 0L
+        }
     }
-    val trafficSummary = primarySub?.let {
-        "${formatBytesCompact(it.usedBytes!!)} / ${formatBytesCompact(it.totalBytes!!)}"
+    val trafficSummary = remember(primarySub) {
+        primarySub?.let {
+            "${formatBytesCompact(it.usedBytes!!)} / ${formatBytesCompact(it.totalBytes!!)}"
+        }
     }
-    val trafficFraction = primarySub?.let {
-        (it.usedBytes!!.toFloat() / it.totalBytes!!.toFloat()).coerceIn(0f, 1f)
+    val trafficFraction = remember(primarySub) {
+        primarySub?.let {
+            (it.usedBytes!!.toFloat() / it.totalBytes!!.toFloat()).coerceIn(0f, 1f)
+        }
+    }
+    val activeLabel = remember(snapshot, networkKind) {
+        stateHolder.activeNodeLabel(snapshot)
     }
 
     val bgColor by animateColorAsState(
@@ -234,7 +243,7 @@ private fun SerenityRoot(
                     SereneTab.HOME -> HomeScreen(
                         vpnState = vpnState,
                         networkKind = networkKind,
-                        activeLabel = stateHolder.activeNodeLabel(snapshot),
+                        activeLabel = activeLabel,
                         trafficSummary = trafficSummary,
                         trafficFraction = trafficFraction,
                         statusBanner = statusBanner,

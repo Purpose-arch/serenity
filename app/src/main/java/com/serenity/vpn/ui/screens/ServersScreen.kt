@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,20 +86,38 @@ fun ServersScreen(
     val palette = LocalSerenePalette.current
     var showEditor by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<NodeGroupRule?>(null) }
+    var autoPingedNodeCount by rememberSaveable { mutableStateOf(0) }
+
+    val uniqueNodes = remember(nodes) { nodes.distinctBy { it.nodeId } }
 
     val activeRule = remember(groups, pinnedGroupId) {
         groups.firstOrNull { it.id == pinnedGroupId }
     }
-    val evaluation = remember(activeRule, nodes) {
+    val evaluation = remember(activeRule, uniqueNodes) {
         activeRule?.let {
-            NodeGroupEngine.evaluate(CompiledNodeGroupRule(it), nodes, enableFallback = true)
+            NodeGroupEngine.evaluate(CompiledNodeGroupRule(it), uniqueNodes, enableFallback = true)
         }
     }
-    val visibleNodes = evaluation?.matched ?: nodes
+    val visibleNodes = evaluation?.matched ?: uniqueNodes
 
-    // Automatically measure latency once when opening the screen with unmeasured nodes
-    LaunchedEffect(nodes.size) {
-        if (nodes.isNotEmpty() && nodes.all { it.latencyMs == null } && !isTestingLatency) {
+    val groupCounts = remember(groups, uniqueNodes) {
+        groups.associate { group ->
+            group.id to NodeGroupEngine.evaluate(
+                CompiledNodeGroupRule(group),
+                uniqueNodes,
+                enableFallback = false,
+            ).matched.size
+        }
+    }
+
+    // Automatically measure latency once per node-list size when opening with unmeasured nodes
+    LaunchedEffect(uniqueNodes.size) {
+        if (uniqueNodes.isNotEmpty() &&
+            autoPingedNodeCount != uniqueNodes.size &&
+            uniqueNodes.all { it.latencyMs == null } &&
+            !isTestingLatency
+        ) {
+            autoPingedNodeCount = uniqueNodes.size
             onPingNodes()
         }
     }
@@ -110,14 +129,6 @@ fun ServersScreen(
             null
         }
     }
-
-    val spin = rememberInfiniteTransition(label = "PingSpin")
-    val spinDeg by spin.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-        label = "PingSpinDeg",
-    )
 
     Column(
         modifier = modifier
@@ -145,7 +156,7 @@ fun ServersScreen(
                 horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (nodes.isNotEmpty()) {
+                if (uniqueNodes.isNotEmpty()) {
                     Box(
                         modifier = Modifier
                             .size(SereneTokens.IconButtonSize)
@@ -169,15 +180,10 @@ fun ServersScreen(
                             ) { onPingNodes() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = SereneIcons.Refresh,
+                        SpinningRefreshIcon(
+                            spinning = isTestingLatency,
                             contentDescription = stringResource(R.string.action_refresh),
                             tint = if (isTestingLatency) palette.accent else palette.textPrimary,
-                            modifier = Modifier
-                                .size(SereneTokens.IconInline)
-                                .graphicsLayer {
-                                    rotationZ = if (isTestingLatency) spinDeg else 0f
-                                },
                         )
                     }
                 }
@@ -230,15 +236,13 @@ fun ServersScreen(
             horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
         ) {
             SubgroupPill(
-                label = stringResource(R.string.servers_all_count, nodes.size).lowercase(),
+                label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
                 selected = pinnedGroupId == null,
                 onClick = { onPinGroup(null) },
                 onLongClick = {},
             )
             groups.forEach { group ->
-                val count = remember(group, nodes) {
-                    NodeGroupEngine.evaluate(CompiledNodeGroupRule(group), nodes, enableFallback = false).matched.size
-                }
+                val count = groupCounts[group.id] ?: 0
                 SubgroupPill(
                     label = "${group.name.lowercase()} ($count)",
                     selected = pinnedGroupId == group.id,
@@ -282,7 +286,7 @@ fun ServersScreen(
                 contentPadding = PaddingValues(bottom = SereneTokens.BottomBarClearance),
                 verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
             ) {
-                itemsIndexed(visibleNodes, key = { _, node -> node.nodeId }) { index, node ->
+                itemsIndexed(visibleNodes, key = { index, node -> "${node.nodeId}_$index" }) { index, node ->
                     val isManualSelected = selectionMode == SelectionMode.MANUAL && manualNodeId == node.nodeId
                     val isAutoSelected = selectionMode == SelectionMode.AUTO_URLTEST && autoBestNodeId == node.nodeId
                     val isSelected = isManualSelected || isAutoSelected
@@ -308,7 +312,6 @@ fun ServersScreen(
                     }
                     Row(
                         modifier = Modifier
-                            .animateItem()
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
                             .graphicsLayer {
@@ -389,11 +392,43 @@ fun ServersScreen(
     if (showEditor) {
         SubgroupEditorDialog(
             initial = editingGroup,
-            allNodes = nodes,
+            allNodes = uniqueNodes,
             subscriptions = subscriptions,
             onDismiss = { showEditor = false },
             onSave = onSaveGroup,
             onDelete = onDeleteGroup,
+        )
+    }
+}
+
+@Composable
+private fun SpinningRefreshIcon(
+    spinning: Boolean,
+    contentDescription: String?,
+    tint: Color,
+) {
+    if (spinning) {
+        val spin = rememberInfiniteTransition(label = "PingSpin")
+        val spinDeg by spin.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+            label = "PingSpinDeg",
+        )
+        Icon(
+            imageVector = SereneIcons.Refresh,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier
+                .size(SereneTokens.IconInline)
+                .graphicsLayer { rotationZ = spinDeg },
+        )
+    } else {
+        Icon(
+            imageVector = SereneIcons.Refresh,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(SereneTokens.IconInline),
         )
     }
 }

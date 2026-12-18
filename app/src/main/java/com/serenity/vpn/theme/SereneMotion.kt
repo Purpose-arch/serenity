@@ -1,15 +1,12 @@
 package com.serenity.vpn.theme
 
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.unit.IntOffset
@@ -35,20 +32,18 @@ object SereneMotion {
     val AppleSnappy = appleSpring(durationSec = 0.26f, bounce = 0.06f)
     val AppleSmooth = appleSpring(durationSec = 0.36f, bounce = 0f)
 
-    val SmoothOffset = spring<IntOffset>(dampingRatio = 1.0f, stiffness = 310f)
+    val SmoothOffset = spring<IntOffset>(dampingRatio = 1.0f, stiffness = 420f)
     val PanelResize = spring<IntSize>(dampingRatio = 1.0f, stiffness = 500f)
     val SoftResize = spring<IntSize>(dampingRatio = 1.0f, stiffness = 220f)
 
     fun tabTransition(forward: Boolean): ContentTransform {
         val dir = if (forward) 1 else -1
         return ContentTransform(
-            targetContentEnter = fadeIn(tween(220, easing = ButterEase)) +
-                slideInHorizontally(SmoothOffset) { dir * (it / 10) } +
-                scaleIn(AppleSmooth, initialScale = 0.985f),
-            initialContentExit = fadeOut(tween(150, easing = AppleEase)) +
-                slideOutHorizontally(SmoothOffset) { -dir * (it / 12) } +
-                scaleOut(AppleSmooth, targetScale = 0.99f),
-            sizeTransform = SizeTransform(clip = false) { _, _ -> PanelResize },
+            targetContentEnter = fadeIn(tween(170, easing = ButterEase)) +
+                slideInHorizontally(SmoothOffset) { dir * (it / 16) },
+            initialContentExit = fadeOut(tween(110, easing = AppleEase)) +
+                slideOutHorizontally(SmoothOffset) { -dir * (it / 18) },
+            sizeTransform = null,
         )
     }
 }

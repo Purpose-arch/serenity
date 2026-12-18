@@ -3,6 +3,7 @@ package com.serenity.vpn.ui.components
 import android.content.pm.PackageManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -16,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +34,8 @@ import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class InstalledAppItem(
     val packageName: String,
@@ -48,18 +52,29 @@ fun AppBypassDialog(
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
     var query by remember { mutableStateOf("") }
+    var apps by remember { mutableStateOf<List<InstalledAppItem>?>(null) }
 
-    val apps = remember {
-        val pm = context.packageManager
-        pm.getInstalledApplications(PackageManager.GET_META_DATA)
-            .filter { it.packageName != context.packageName }
-            .map { InstalledAppItem(it.packageName, pm.getApplicationLabel(it).toString()) }
-            .sortedBy { it.label.lowercase() }
+    LaunchedEffect(context) {
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val pm = context.packageManager
+                pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                    .filter { it.packageName != context.packageName }
+                    .map { info ->
+                        val label = runCatching { pm.getApplicationLabel(info).toString() }
+                            .getOrDefault(info.packageName)
+                        InstalledAppItem(info.packageName, label)
+                    }
+                    .sortedBy { it.label.lowercase() }
+            }.getOrDefault(emptyList())
+        }
+        apps = loaded
     }
 
     val filtered = remember(query, apps, selectedPackages) {
+        val current = apps ?: return@remember emptyList()
         val q = query.trim().lowercase()
-        val list = if (q.isEmpty()) apps else apps.filter {
+        val list = if (q.isEmpty()) current else current.filter {
             it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
         }
         list.sortedByDescending { it.packageName in selectedPackages }
@@ -116,49 +131,64 @@ fun AppBypassDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
-            ) {
-                itemsIndexed(filtered, key = { _, app -> app.packageName }) { index, app ->
-                    val checked = app.packageName in selectedPackages
-                    val innerOuter = SereneTokens.concentric(SereneTokens.DialogRadius, SereneTokens.Space12)
-                    val shape = SereneShapes.expressiveGroupShape(
-                        index = index,
-                        count = filtered.size,
-                        outer = innerOuter,
-                        inner = SereneShapes.GroupInnerRadius,
+            if (apps == null) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.status_loading).lowercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textSecondary,
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                            .sereneRowSurface(
-                                shape = shape,
-                                fillColor = if (checked) palette.accentSoft else palette.surfaceRow,
-                                borderColor = if (checked) palette.accent.copy(alpha = 0.4f) else Color.Transparent,
-                            )
-                            .clickable { onTogglePackage(app.packageName) }
-                            .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = app.label.lowercase(),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = palette.textPrimary,
-                            )
-                            Text(
-                                text = app.packageName.lowercase(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.textSecondary,
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
+                ) {
+                    itemsIndexed(filtered, key = { _, app -> app.packageName }) { index, app ->
+                        val checked = app.packageName in selectedPackages
+                        val innerOuter = SereneTokens.concentric(SereneTokens.DialogRadius, SereneTokens.Space12)
+                        val shape = SereneShapes.expressiveGroupShape(
+                            index = index,
+                            count = filtered.size,
+                            outer = innerOuter,
+                            inner = SereneShapes.GroupInnerRadius,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                                .sereneRowSurface(
+                                    shape = shape,
+                                    fillColor = if (checked) palette.accentSoft else palette.surfaceRow,
+                                    borderColor = if (checked) palette.accent.copy(alpha = 0.4f) else Color.Transparent,
+                                )
+                                .clickable { onTogglePackage(app.packageName) }
+                                .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = app.label.lowercase(),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = palette.textPrimary,
+                                )
+                                Text(
+                                    text = app.packageName.lowercase(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textSecondary,
+                                )
+                            }
+                            SereneGlassCheckbox(
+                                checked = checked,
+                                onCheckedChange = { onTogglePackage(app.packageName) },
                             )
                         }
-                        SereneGlassCheckbox(
-                            checked = checked,
-                            onCheckedChange = { onTogglePackage(app.packageName) },
-                        )
                     }
                 }
             }

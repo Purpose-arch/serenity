@@ -90,23 +90,22 @@ fun <T> SereneLiquidSegmentedControl(
     var dragIndex by remember { mutableIntStateOf(selectedIndex) }
     var dragFraction by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
     val animFraction = remember { Animatable(selectedIndex.toFloat()) }
+    val pillSpring = remember { spring<Float>(dampingRatio = 0.78f, stiffness = 460f) }
 
     LaunchedEffect(selectedIndex, isDragging) {
         if (!isDragging) {
             dragIndex = selectedIndex
             animFraction.animateTo(
                 targetValue = selectedIndex.toFloat(),
-                animationSpec = spring(dampingRatio = 0.66f, stiffness = 380f),
+                animationSpec = pillSpring,
             )
         }
     }
 
-    val visualFraction = if (isDragging) dragFraction else animFraction.value
     val activeIdx = if (isDragging) dragIndex else selectedIndex
-    val velocityStretch = abs(visualFraction - selectedIndex.toFloat()).coerceIn(0f, 0.35f)
     val pressScale by animateFloatAsState(
         targetValue = if (isDragging) 1.05f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
         label = "SegmentScale",
     )
 
@@ -139,7 +138,6 @@ fun <T> SereneLiquidSegmentedControl(
                         val initIdx = (down.position.x / slotWidthPx).toInt().coerceIn(0, count - 1)
                         dragIndex = initIdx
                         dragFraction = animFraction.value
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -151,6 +149,7 @@ fun <T> SereneLiquidSegmentedControl(
                                 if (!moved && abs(change.position.x - startX) > dragSlopPx) {
                                     moved = true
                                     isDragging = true
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                                 if (moved) {
                                     val f = ((change.position.x / slotWidthPx) - 0.5f)
@@ -168,21 +167,16 @@ fun <T> SereneLiquidSegmentedControl(
                             val finalIdx = dragIndex.coerceIn(0, count - 1)
                             val wasDragging = moved
                             val releaseFrac = if (wasDragging) dragFraction.coerceIn(0f, (count - 1).toFloat()) else animFraction.value
+                            if (wasDragging) {
+                                scope.launch { animFraction.snapTo(releaseFrac) }
+                            }
                             isDragging = false
                             if (releasedNormally) {
-                                scope.launch {
-                                    if (wasDragging) {
-                                        animFraction.snapTo(releaseFrac)
-                                    }
-                                    animFraction.animateTo(
-                                        targetValue = finalIdx.toFloat(),
-                                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 390f),
-                                    )
-                                }
                                 val liveItems = currentItems
                                 if (finalIdx < liveItems.size) {
                                     val chosen = liveItems[finalIdx].first
                                     if (chosen != currentSelected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         currentOnSelect(chosen)
                                     }
                                 }
@@ -193,10 +187,15 @@ fun <T> SereneLiquidSegmentedControl(
         ) {
             Box(
                 modifier = Modifier
-                    .offset { IntOffset((visualFraction * slotWidthPx).roundToInt(), 0) }
+                    .offset {
+                        val frac = if (isDragging) dragFraction else animFraction.value
+                        IntOffset((frac * slotWidthPx).roundToInt(), 0)
+                    }
                     .width(slotWidthDp)
                     .fillMaxHeight()
                     .graphicsLayer {
+                        val frac = if (isDragging) dragFraction else animFraction.value
+                        val velocityStretch = abs(frac - selectedIndex.toFloat()).coerceIn(0f, 0.35f)
                         scaleX = pressScale + velocityStretch * 0.40f
                         scaleY = pressScale - velocityStretch * 0.12f
                     }

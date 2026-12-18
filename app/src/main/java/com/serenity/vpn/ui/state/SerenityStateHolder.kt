@@ -31,6 +31,7 @@ import com.serenity.vpn.ui.i18n.persistAppLanguage
 import com.serenity.vpn.vpn.SereneVpnService
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -231,9 +232,10 @@ class SerenityStateHolder(
                     useProviderRouting = false,
                 )
                 store.update { snap ->
+                    val mergedNodes = (snap.nodes + parsed.nodes).distinctBy { it.nodeId }
                     snap.copy(
                         subscriptions = snap.subscriptions + sub,
-                        nodes = snap.nodes + parsed.nodes,
+                        nodes = mergedNodes,
                     )
                 }
                 _statusBanner.value = if (parsed.skipped.isNotEmpty()) {
@@ -282,9 +284,11 @@ class SerenityStateHolder(
                         requestsHwid = parsed.metadata.requestsHwid || currentSub.requestsHwid,
                         hasProviderRouting = parsed.metadata.hasProviderRouting || currentSub.hasProviderRouting,
                     )
+                    val mergedNodes = (snap.nodes.filterNot { it.subscriptionId == sub.id } + parsed.nodes)
+                        .distinctBy { it.nodeId }
                     snap.copy(
                         subscriptions = snap.subscriptions.map { if (it.id == sub.id) updatedSub else it },
-                        nodes = snap.nodes.filterNot { it.subscriptionId == sub.id } + parsed.nodes,
+                        nodes = mergedNodes,
                     )
                 }
                 _statusBanner.value = loc().getString(R.string.banner_refresh_done, parsed.nodes.size)
@@ -296,10 +300,11 @@ class SerenityStateHolder(
     }
 
     fun pingNodes() {
-        val currentNodes = snapshot.value.nodes
+        val currentNodes = snapshot.value.nodes.distinctBy { it.nodeId }
         if (currentNodes.isEmpty()) return
         latencyJob?.cancel()
-        latencyJob = scope.launch {
+        var currentJob: Job? = null
+        currentJob = scope.launch {
             _isTestingLatency.value = true
             try {
                 val results = NodeLatencyTester.measureAll(context, currentNodes)
@@ -314,10 +319,17 @@ class SerenityStateHolder(
                         },
                     )
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _statusBanner.value = t.message?.takeIf { it.isNotBlank() }
             } finally {
-                _isTestingLatency.value = false
+                if (latencyJob === currentJob) {
+                    _isTestingLatency.value = false
+                }
             }
         }
+        latencyJob = currentJob
     }
 
     fun toggleSubHwid(subId: String) {
@@ -348,6 +360,10 @@ class SerenityStateHolder(
         scope.launch {
             store.update { snap ->
                 val remainingNodes = snap.nodes.filterNot { it.subscriptionId == subId }
+                if (remainingNodes.isEmpty()) {
+                    latencyJob?.cancel()
+                    _isTestingLatency.value = false
+                }
                 val keepManual = snap.manualNodeId != null && remainingNodes.any { it.nodeId == snap.manualNodeId }
                 snap.copy(
                     subscriptions = snap.subscriptions.filterNot { it.id == subId },
@@ -404,7 +420,10 @@ class SerenityStateHolder(
         val intent = Intent(context, SereneVpnService::class.java).apply {
             action = SereneVpnService.ACTION_STOP
         }
-        context.startService(intent)
+        val stopped = runCatching { context.startService(intent) }
+        if (stopped.isFailure) {
+            _vpnState.value = VpnState.DISCONNECTED
+        }
     }
 
     fun activeNodeLabel(snap: SerenitySnapshot = snapshot.value): String {

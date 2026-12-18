@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.AppLanguage
 import com.serenity.vpn.core.model.AppSettings
@@ -86,9 +90,26 @@ fun SettingsScreen(
         ThemeMode.LIGHT -> false
     }
 
-    val isBatteryUnrestricted = remember(context) {
-        val pm = context.getSystemService(PowerManager::class.java)
-        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isBatteryUnrestricted by remember(context) {
+        mutableStateOf(
+            runCatching {
+                val pm = context.getSystemService(PowerManager::class.java)
+                pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+            }.getOrDefault(false),
+        )
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isBatteryUnrestricted = runCatching {
+                    val pm = context.getSystemService(PowerManager::class.java)
+                    pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                }.getOrDefault(false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     Column(

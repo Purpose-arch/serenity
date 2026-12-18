@@ -75,14 +75,6 @@ fun SubscriptionsScreen(
         }
     }
 
-    val spin = rememberInfiniteTransition(label = "SubSpin")
-    val spinDeg by spin.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-        label = "SpinDeg",
-    )
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -134,6 +126,13 @@ fun SubscriptionsScreen(
         }
 
         if (isBusy) {
+            val spin = rememberInfiniteTransition(label = "SubSpin")
+            val spinDeg by spin.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+                label = "SpinDeg",
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
@@ -203,7 +202,6 @@ fun SubscriptionsScreen(
 
                     Column(
                         modifier = Modifier
-                            .animateItem()
                             .fillMaxWidth()
                             .sereneRowSurface(
                                 shape = SereneShapes.Outer,
@@ -291,7 +289,6 @@ fun SubscriptionsScreen(
                             } else {
                                 Box(Modifier)
                             }
-                            // Subtle icon-only delete with 2-step tap confirmation (no loud permanent red text)
                             Row(
                                 modifier = Modifier
                                     .sereneRowSurface(

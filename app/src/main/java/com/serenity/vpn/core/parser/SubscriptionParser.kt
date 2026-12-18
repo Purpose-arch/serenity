@@ -77,7 +77,7 @@ object SubscriptionParser {
         }
 
         return ParsedSubscription(
-            nodes = deduplicateTags(rawNodes),
+            nodes = deduplicateTags(rawNodes.distinctBy { it.nodeId }),
             skipped = skipped,
             metadata = meta,
         )

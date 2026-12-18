@@ -55,8 +55,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Floating icons-only Liquid Glass bottom navigation capsule.
- * Sized strictly by [SereneTokens]. Uses [rememberUpdatedState] so taps/drags
- * always resolve the live [selectedTab] (fixes getting stuck off Home).
+ * Sized strictly by [SereneTokens]. Defers animation reads into [offset] and [graphicsLayer]
+ * so sliding the pill never recomposes the bar or icons during tab switches.
  */
 @Composable
 fun SereneBottomBar(
@@ -83,40 +83,33 @@ fun SereneBottomBar(
     var barPullX by remember { mutableFloatStateOf(0f) }
 
     val animFraction = remember { Animatable(selectedIndex.toFloat()) }
+    val pillSpring = remember { spring<Float>(dampingRatio = 0.78f, stiffness = 460f) }
 
     LaunchedEffect(selectedIndex, isDragging) {
         if (!isDragging) {
             hoveredIndex = selectedIndex
             animFraction.animateTo(
                 targetValue = selectedIndex.toFloat(),
-                animationSpec = spring(dampingRatio = 0.64f, stiffness = 360f),
+                animationSpec = pillSpring,
             )
         }
     }
 
-    val visualFraction = if (isDragging) dragFraction else animFraction.value
     val activeIdx = if (isDragging) hoveredIndex else selectedIndex
 
-    val deltaFromTarget = abs(visualFraction - selectedIndex.toFloat()).coerceIn(0f, 1.5f)
-    val dragStretch = if (isDragging) 0.12f + (deltaFromTarget * 0.14f) else (deltaFromTarget * 0.18f)
     val pillScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.10f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 400f),
+        targetValue = if (isDragging) 1.09f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
         label = "BarPillScale",
-    )
-    val animatedStretch by animateFloatAsState(
-        targetValue = dragStretch.coerceIn(0f, 0.28f),
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
-        label = "BarPillStretch",
     )
     val animatedBarPull by animateFloatAsState(
         targetValue = if (isDragging) barPullX else 0f,
-        animationSpec = spring(dampingRatio = 0.64f, stiffness = 340f),
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = 420f),
         label = "BarPull",
     )
     val animBarGlow by animateFloatAsState(
-        targetValue = if (isDragging && fingerPos != Offset.Unspecified) 0.20f else 0f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+        targetValue = if (isDragging && fingerPos != Offset.Unspecified) 0.18f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
         label = "BarGlow",
     )
 
@@ -129,8 +122,8 @@ fun SereneBottomBar(
             )
             .graphicsLayer {
                 translationX = animatedBarPull
-                scaleX = 1f + if (isDragging) 0.015f else 0f
-                scaleY = 1f + if (isDragging) 0.02f else 0f
+                scaleX = if (isDragging) 1.012f else 1f
+                scaleY = if (isDragging) 1.016f else 1f
             }
             .height(SereneTokens.BottomBarHeight)
             .sereneGlass(
@@ -160,6 +153,7 @@ fun SereneBottomBar(
             val slotWidthDp = maxWidth / count
             val slotWidthPx = with(density) { slotWidthDp.toPx() }.coerceAtLeast(1f)
             val maxPullPx = with(density) { 8.dp.toPx() }
+            val dragSlopPx = with(density) { 6.dp.toPx() }
 
             Box(
                 modifier = Modifier
@@ -168,16 +162,13 @@ fun SereneBottomBar(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val startX = down.position.x
+                            var moved = false
                             var releasedNormally = false
-                            isDragging = true
-                            fingerPos = down.position
-                            val rawInit = ((down.position.x / slotWidthPx) - 0.5f)
-                                .coerceIn(0f, (count - 1).toFloat())
-                            dragFraction = rawInit
                             val initIdx = (down.position.x / slotWidthPx).toInt().coerceIn(0, count - 1)
                             hoveredIndex = initIdx
+                            dragFraction = animFraction.value
+                            fingerPos = down.position
                             barPullX = 0f
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             try {
                                 while (true) {
                                     val event = awaitPointerEvent()
@@ -186,35 +177,40 @@ fun SereneBottomBar(
                                         releasedNormally = true
                                         break
                                     }
-                                    fingerPos = change.position
-                                    val dx = change.position.x - startX
-                                    barPullX = maxPullPx * tanh((dx / (slotWidthPx * 1.6f)).toDouble()).toFloat()
-
-                                    val f = ((change.position.x / slotWidthPx) - 0.5f)
-                                        .coerceIn(-0.08f, (count - 1) + 0.08f)
-                                    dragFraction = f
-                                    val nextIdx = (change.position.x / slotWidthPx).toInt().coerceIn(0, count - 1)
-                                    if (nextIdx != hoveredIndex) {
-                                        hoveredIndex = nextIdx
+                                    if (!moved && abs(change.position.x - startX) > dragSlopPx) {
+                                        moved = true
+                                        isDragging = true
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
-                                    change.consume()
+                                    if (moved) {
+                                        fingerPos = change.position
+                                        val dx = change.position.x - startX
+                                        barPullX = maxPullPx * tanh((dx / (slotWidthPx * 1.6f)).toDouble()).toFloat()
+
+                                        val f = ((change.position.x / slotWidthPx) - 0.5f)
+                                            .coerceIn(-0.08f, (count - 1) + 0.08f)
+                                        dragFraction = f
+                                        val nextIdx = (change.position.x / slotWidthPx).toInt().coerceIn(0, count - 1)
+                                        if (nextIdx != hoveredIndex) {
+                                            hoveredIndex = nextIdx
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        change.consume()
+                                    }
                                 }
                             } finally {
                                 val finalIdx = hoveredIndex.coerceIn(0, count - 1)
+                                val wasDragging = moved
                                 val releaseFrac = dragFraction.coerceIn(0f, (count - 1).toFloat())
-                                isDragging = false
                                 barPullX = 0f
-                                scope.launch {
-                                    animFraction.snapTo(releaseFrac)
-                                    animFraction.animateTo(
-                                        targetValue = finalIdx.toFloat(),
-                                        animationSpec = spring(dampingRatio = 0.64f, stiffness = 360f),
-                                    )
+                                if (wasDragging) {
+                                    scope.launch { animFraction.snapTo(releaseFrac) }
                                 }
+                                isDragging = false
                                 if (releasedNormally) {
                                     val target = tabs[finalIdx]
                                     if (target != currentTab) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         currentOnSelect(target)
                                     }
                                 }
@@ -224,12 +220,19 @@ fun SereneBottomBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset((visualFraction * slotWidthPx).roundToInt(), 0) }
+                        .offset {
+                            val frac = if (isDragging) dragFraction else animFraction.value
+                            IntOffset((frac * slotWidthPx).roundToInt(), 0)
+                        }
                         .width(slotWidthDp)
                         .fillMaxHeight()
                         .graphicsLayer {
-                            scaleX = pillScale + animatedStretch * 0.52f
-                            scaleY = pillScale - animatedStretch * 0.14f
+                            val frac = if (isDragging) dragFraction else animFraction.value
+                            val delta = abs(frac - selectedIndex.toFloat()).coerceIn(0f, 1.2f)
+                            val stretch = (if (isDragging) 0.09f + delta * 0.12f else delta * 0.14f)
+                                .coerceIn(0f, 0.24f)
+                            scaleX = pillScale + stretch * 0.45f
+                            scaleY = pillScale - stretch * 0.12f
                         }
                         .sereneGlass(
                             shape = SereneShapes.Capsule,
@@ -253,16 +256,16 @@ fun SereneBottomBar(
                         val isActive = index == activeIdx
                         val tint by animateColorAsState(
                             targetValue = if (isActive) palette.accent else palette.textSecondary,
-                            animationSpec = tween(170),
+                            animationSpec = tween(150),
                             label = "NavIconTint",
                         )
                         val iconScale by animateFloatAsState(
                             targetValue = when {
-                                isActive && isDragging -> 1.22f
-                                isActive -> 1.12f
+                                isActive && isDragging -> 1.20f
+                                isActive -> 1.10f
                                 else -> 0.96f
                             },
-                            animationSpec = spring(dampingRatio = 0.60f, stiffness = 420f),
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
                             label = "NavIconScale",
                         )
                         Box(
