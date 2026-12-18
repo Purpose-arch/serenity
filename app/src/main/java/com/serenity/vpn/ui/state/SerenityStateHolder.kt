@@ -94,16 +94,22 @@ class SerenityStateHolder(
         _privateDnsConflict.value = hasConflict
     }
 
-    fun updateVpnState(state: VpnState, connectedSince: Long? = null, errorMessage: String? = null) {
+    fun updateVpnState(
+        state: VpnState,
+        connectedSince: Long? = null,
+        errorMessage: String? = null,
+        healthText: String? = null,
+    ) {
         _vpnState.value = state
         _connectedSinceMs.value = when (state) {
             VpnState.CONNECTED -> connectedSince?.takeIf { it > 0L } ?: _connectedSinceMs.value ?: System.currentTimeMillis()
             else -> null
         }
-        if (state == VpnState.ERROR && !errorMessage.isNullOrBlank()) {
-            _statusBanner.value = errorMessage
-        } else if (state == VpnState.CONNECTED) {
-            _statusBanner.value = null
+        when {
+            state == VpnState.ERROR && !errorMessage.isNullOrBlank() -> _statusBanner.value = errorMessage
+            state == VpnState.CONNECTED && !healthText.isNullOrBlank() -> _statusBanner.value = healthText
+            state == VpnState.CONNECTED -> _statusBanner.value = null
+            state == VpnState.DISCONNECTED -> _statusBanner.value = null
         }
     }
 
@@ -339,8 +345,8 @@ class SerenityStateHolder(
         }
     }
 
-    fun pingNodes() {
-        val currentNodes = snapshot.value.nodes.distinctBy { it.nodeId }
+    fun pingNodes(targetNodes: List<Node>? = null) {
+        val currentNodes = (targetNodes ?: snapshot.value.nodes).distinctBy { it.nodeId }
         if (currentNodes.isEmpty()) return
         latencyJob?.cancel()
         val total = currentNodes.size

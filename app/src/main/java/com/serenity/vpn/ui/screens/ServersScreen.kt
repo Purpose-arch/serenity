@@ -80,7 +80,7 @@ fun ServersScreen(
     onPinGroup: (String?) -> Unit,
     onSaveGroup: (NodeGroupRule) -> Unit,
     onDeleteGroup: (String) -> Unit,
-    onPingNodes: () -> Unit,
+    onPingNodes: (List<Node>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSerenePalette.current
@@ -98,7 +98,14 @@ fun ServersScreen(
             NodeGroupEngine.evaluate(CompiledNodeGroupRule(it), uniqueNodes, enableFallback = true)
         }
     }
-    val visibleNodes = evaluation?.matched ?: uniqueNodes
+    val groupNodes = evaluation?.matched ?: uniqueNodes
+    val visibleNodes = remember(groupNodes, liveLatencies) {
+        groupNodes
+            .map { node -> node to (liveLatencies[node.nodeId] ?: node.latencyMs) }
+            .filter { (_, ms) -> ms == null || ms > 0 }
+            .sortedBy { (_, ms) -> if (ms != null && ms > 0) ms else Int.MAX_VALUE }
+            .map { (node, _) -> node }
+    }
 
     val groupCounts = remember(groups, uniqueNodes) {
         groups.associate { group ->
@@ -110,15 +117,15 @@ fun ServersScreen(
         }
     }
 
-    // Automatically measure latency once per node-list size when opening with unmeasured nodes
-    LaunchedEffect(uniqueNodes.size) {
-        if (uniqueNodes.isNotEmpty() &&
-            autoPingedNodeCount != uniqueNodes.size &&
-            uniqueNodes.all { it.latencyMs == null } &&
+    // Automatically measure latency once for the currently active group when unmeasured
+    LaunchedEffect(pinnedGroupId, groupNodes.size) {
+        if (groupNodes.isNotEmpty() &&
+            autoPingedNodeCount != groupNodes.size &&
+            groupNodes.all { it.latencyMs == null } &&
             !isTestingLatency
         ) {
-            autoPingedNodeCount = uniqueNodes.size
-            onPingNodes()
+            autoPingedNodeCount = groupNodes.size
+            onPingNodes(groupNodes)
         }
     }
 
@@ -193,7 +200,7 @@ fun ServersScreen(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 enabled = !isTestingLatency,
-                            ) { onPingNodes() },
+                            ) { onPingNodes(groupNodes) },
                         contentAlignment = Alignment.Center,
                     ) {
                         SpinningRefreshIcon(
@@ -364,7 +371,7 @@ fun ServersScreen(
                 contentPadding = PaddingValues(bottom = SereneTokens.BottomBarClearance),
                 verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
             ) {
-                itemsIndexed(visibleNodes, key = { index, node -> "${node.nodeId}_$index" }) { index, node ->
+                itemsIndexed(visibleNodes, key = { _, node -> node.nodeId }) { index, node ->
                     val isSelected = selectedNodeId == node.nodeId
                     val itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size)
                     val nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs

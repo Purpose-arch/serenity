@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -129,6 +130,32 @@ class LibboxVpnCoreBridge(
         Libbox.newStandaloneCommandClient().selectOutbound(groupTag, outboundTag)
     }
 
+    override fun triggerGroupUrlTest(groupTag: String): Result<Unit> = runCatching {
+        Libbox.newStandaloneCommandClient().urlTest(groupTag)
+    }
+
+    override fun probeUrl(url: String): Boolean {
+        val server = synchronized(lock) { commandServer } ?: return false
+        val client = runCatching { server.newHTTPClient() }.getOrNull() ?: return false
+        return try {
+            val req = client.newRequest()
+            req.setMethod("GET")
+            req.setURL(url)
+            val resp = req.execute()
+            resp != null
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { client.close() }
+        }
+    }
+
+    override fun rebindAndReset() {
+        val server = synchronized(lock) { commandServer } ?: return
+        runCatching { server.resetNetwork() }
+        runCatching { server.rebindStaleEndpoints() }
+    }
+
     override fun stop() {
         synchronized(lock) {
             unregisterDefaultInterfaceMonitor()
@@ -150,7 +177,7 @@ class LibboxVpnCoreBridge(
     }
 
     fun onNetworkChanged() {
-        runCatching { commandServer?.resetNetwork() }
+        rebindAndReset()
     }
 
     // ---- PlatformInterface ----
@@ -181,11 +208,18 @@ class LibboxVpnCoreBridge(
 
         val hasCustomRoute4 = options.inet4RouteAddress?.hasNext() == true
         val hasCustomRoute6 = options.inet6RouteAddress?.hasNext() == true
+        var addedDns = false
         if (options.autoRoute) {
             val dnsIt = runCatching { options.dnsServerAddress }.getOrNull()
             while (dnsIt != null && dnsIt.hasNext()) {
                 val dns = dnsIt.next()
-                if (dns.isNotBlank()) runCatching { builder.addDnsServer(dns) }
+                if (dns.isNotBlank()) {
+                    val ok = runCatching { builder.addDnsServer(dns) }.isSuccess
+                    if (ok) addedDns = true
+                }
+            }
+            if (!addedDns) {
+                runCatching { builder.addDnsServer("172.19.0.2") }
             }
             if (hasCustomRoute4) {
                 val r4 = options.inet4RouteAddress
@@ -203,7 +237,28 @@ class LibboxVpnCoreBridge(
                     runCatching { builder.addRoute(p.address(), p.prefix()) }
                 }
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val ex4 = options.inet4RouteExcludeAddress
+                while (ex4 != null && ex4.hasNext()) {
+                    val p = ex4.next()
+                    runCatching {
+                        builder.excludeRoute(
+                            android.net.IpPrefix(java.net.InetAddress.getByName(p.address()), p.prefix()),
+                        )
+                    }
+                }
+                val ex6 = options.inet6RouteExcludeAddress
+                while (ex6 != null && ex6.hasNext()) {
+                    val p = ex6.next()
+                    runCatching {
+                        builder.excludeRoute(
+                            android.net.IpPrefix(java.net.InetAddress.getByName(p.address()), p.prefix()),
+                        )
+                    }
+                }
+            }
         } else {
+            runCatching { builder.addDnsServer("172.19.0.2") }
             builder.addRoute("0.0.0.0", 0)
         }
 
@@ -251,39 +306,60 @@ class LibboxVpnCoreBridge(
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         currentInterfaceListener = listener
         val cm = connectivityManager ?: return
-        runCatching { pushCurrentDefaultInterface(cm, listener) }
+        runCatching { pushCurrentDefaultInterface(cm, listener, findUnderlyingNetwork(cm)) }
         unregisterDefaultInterfaceMonitor()
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 pushCurrentDefaultInterface(cm, listener, network)
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
                 pushCurrentDefaultInterface(cm, listener, network)
             }
 
             override fun onLost(network: Network) {
-                listener.updateDefaultInterface("", -1, false, false)
+                val next = findUnderlyingNetwork(cm)
+                pushCurrentDefaultInterface(cm, listener, next)
             }
         }
         runCatching {
-            cm.registerDefaultNetworkCallback(callback)
+            cm.registerNetworkCallback(request, callback)
             interfaceCallback = callback
         }
     }
 
+    private fun findUnderlyingNetwork(cm: ConnectivityManager): Network? = runCatching {
+        val all = cm.allNetworks
+        var fallback: Network? = null
+        for (net in all) {
+            val caps = runCatching { cm.getNetworkCapabilities(net) }.getOrNull() ?: continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return@runCatching net
+            if (fallback == null) fallback = net
+        }
+        fallback
+    }.getOrNull()
+
     private fun pushCurrentDefaultInterface(
         cm: ConnectivityManager,
         listener: InterfaceUpdateListener,
-        network: Network? = cm.activeNetwork,
+        network: Network?,
     ) {
         if (network == null) {
             listener.updateDefaultInterface("", -1, false, false)
             return
         }
-        val linkProps = cm.getLinkProperties(network)
-        val caps = cm.getNetworkCapabilities(network)
+        val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
+        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
+        val linkProps = runCatching { cm.getLinkProperties(network) }.getOrNull()
         val ifName = linkProps?.interfaceName.orEmpty()
+        if (ifName.startsWith("tun")) return
         val ifIndex = if (ifName.isNotEmpty()) {
             runCatching { JavaNetworkInterface.getByName(ifName)?.index ?: -1 }.getOrDefault(-1)
         } else {

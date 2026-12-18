@@ -243,6 +243,15 @@ fun HomeScreen(
                         connectedSinceMs = connectedSinceMs,
                         color = palette.textSecondary,
                     )
+                    if (!statusBanner.isNullOrBlank()) {
+                        Text(
+                            text = statusBanner.lowercase(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (statusBanner.startsWith("no internet")) palette.warning else palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 } else if (!statusBanner.isNullOrBlank()) {
                     Text(
                         text = statusBanner.lowercase(),

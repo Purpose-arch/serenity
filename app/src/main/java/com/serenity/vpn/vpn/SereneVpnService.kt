@@ -22,6 +22,10 @@ import com.serenity.vpn.MainActivity
 import com.serenity.vpn.R
 import com.serenity.vpn.ui.i18n.localizedFor
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 /**
  * Hardened background `:bg` VpnService (`specialUse`):
@@ -42,6 +46,17 @@ class SereneVpnService : VpnService() {
     }
 
     private var currentBypassPackages: List<String> = emptyList()
+    private var currentConfigJson: String = ""
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val healthMonitor by lazy {
+        VpnHealthMonitor(
+            scope = serviceScope,
+            bridge = coreBridge,
+            activeConfigProvider = { currentConfigJson },
+            fallbackGroupTagProvider = { extractFirstUrlTestTag(currentConfigJson) },
+            onEvent = ::handleHealthEvent,
+        )
+    }
     private var tunInterface: ParcelFileDescriptor? = null
     private var isRunning: Boolean = false
     private var screenReceiverRegistered: Boolean = false
@@ -55,10 +70,12 @@ class SereneVpnService : VpnService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    healthMonitor.setScreenOn(false)
                     (coreBridge as? LibboxVpnCoreBridge)?.onScreenStateChanged(false)
                     lifecycleLog.record("SCREEN_OFF", "pause_urltest")
                 }
                 Intent.ACTION_SCREEN_ON -> {
+                    healthMonitor.setScreenOn(true)
                     (coreBridge as? LibboxVpnCoreBridge)?.onScreenStateChanged(true)
                     val stale = System.currentTimeMillis() - lastPingCheckMs >= PING_STALE_MS
                     lifecycleLog.record("SCREEN_ON", if (stale) "resume_urltest" else "skip_fresh_cache")
@@ -180,6 +197,7 @@ class SereneVpnService : VpnService() {
             }
 
             isRunning = true
+            currentConfigJson = configJson
             connectedSinceMs = System.currentTimeMillis()
             lastPingCheckMs = connectedSinceMs
             crashBreaker.reset()
@@ -191,6 +209,7 @@ class SereneVpnService : VpnService() {
                 isConnected = true,
             )
             broadcastState(STATE_CONNECTED)
+            healthMonitor.start()
             START_STICKY
         } catch (t: Throwable) {
             val errMsg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
@@ -242,6 +261,7 @@ class SereneVpnService : VpnService() {
         releaseHandshakeWakeLock()
         val shouldRestart = VpnKeepAlive.isDesiredConnected(this) && !crashBreaker.isTripped()
         stopTunnel(broadcast = true)
+        serviceScope.cancel()
         if (shouldRestart) {
             VpnKeepAlive.scheduleQuickRestart(this, delayMs = 2_000L)
         }
@@ -328,6 +348,7 @@ class SereneVpnService : VpnService() {
     }
 
     private fun stopTunnel(broadcast: Boolean) {
+        healthMonitor.stop()
         isRunning = false
         connectedSinceMs = 0L
         runCatching { coreBridge.stop() }
@@ -336,7 +357,31 @@ class SereneVpnService : VpnService() {
         if (broadcast) broadcastState(STATE_DISCONNECTED)
     }
 
-    private fun broadcastState(state: String, error: String? = null) {
+    private fun handleHealthEvent(event: VpnHealthEvent) {
+        val locCtx = localizedFor()
+        val label = activeLabel.ifBlank { locCtx.getString(R.string.mode_auto) }
+        val healthText = when (event) {
+            is VpnHealthEvent.Healthy -> event.report.summaryLabel()
+            is VpnHealthEvent.Recovering -> "repair: ${event.step}"
+            is VpnHealthEvent.Recovered -> "fixed (${event.strategy}) · ${event.report.summaryLabel()}"
+            is VpnHealthEvent.Failed -> "no internet · ${event.report.summaryLabel()}"
+        }
+        lifecycleLog.record("HEALTH", healthText)
+        if (isRunning) {
+            ensureForeground(
+                text = "$label · $healthText",
+                isConnected = true,
+            )
+            broadcastState(STATE_CONNECTED, health = healthText)
+        }
+    }
+
+    private fun extractFirstUrlTestTag(configJson: String): String? {
+        val match = URLTEST_TAG_REGEX.find(configJson) ?: return null
+        return match.groupValues[1].takeIf { it.isNotBlank() }
+    }
+
+    private fun broadcastState(state: String, error: String? = null, health: String? = null) {
         runCatching {
             File(filesDir, TILE_STATE_FILE).writeText(state, Charsets.UTF_8)
         }
@@ -346,6 +391,7 @@ class SereneVpnService : VpnService() {
                 putExtra(EXTRA_STATE, state)
                 putExtra(EXTRA_CONNECTED_SINCE, connectedSinceMs)
                 if (!error.isNullOrBlank()) putExtra(EXTRA_ERROR, error)
+                if (!health.isNullOrBlank()) putExtra(EXTRA_HEALTH, health)
             },
         )
         runCatching {
@@ -453,12 +499,14 @@ class SereneVpnService : VpnService() {
         private const val NOTIFICATION_ID = 1001
         private const val PING_STALE_MS = 10 * 60 * 1000L
         private val MTU_REGEX = Regex("\"mtu\"\\s*:\\s*(\\d+)")
+        private val URLTEST_TAG_REGEX = Regex("\"type\"\\s*:\\s*\"urltest\"\\s*,\\s*\"tag\"\\s*:\\s*\"([^\"]+)\"")
         const val TILE_STATE_FILE = "tile_state.txt"
         const val ACTION_STOP = "com.serenity.vpn.action.STOP"
         const val ACTION_RECONNECT = "com.serenity.vpn.action.RECONNECT"
         const val ACTION_STATE_CHANGED = "com.serenity.vpn.action.STATE_CHANGED"
         const val EXTRA_STATE = "state"
         const val EXTRA_ERROR = "error"
+        const val EXTRA_HEALTH = "health"
         const val EXTRA_CONNECTED_SINCE = "connected_since"
         const val EXTRA_ACTIVE_LABEL = "active_label"
         const val EXTRA_MTU = "mtu"

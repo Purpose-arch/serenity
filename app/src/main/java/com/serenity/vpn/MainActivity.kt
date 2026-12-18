@@ -77,12 +77,13 @@ class MainActivity : ComponentActivity() {
             val since = intent.getLongExtra(SereneVpnService.EXTRA_CONNECTED_SINCE, 0L)
                 .takeIf { it > 0L }
             val err = intent.getStringExtra(SereneVpnService.EXTRA_ERROR)
+            val health = intent.getStringExtra(SereneVpnService.EXTRA_HEALTH)
             val next = when (raw) {
                 SereneVpnService.STATE_CONNECTED -> VpnState.CONNECTED
                 SereneVpnService.STATE_ERROR -> VpnState.ERROR
                 else -> VpnState.DISCONNECTED
             }
-            stateHolder.updateVpnState(next, connectedSince = since, errorMessage = err)
+            stateHolder.updateVpnState(next, connectedSince = since, errorMessage = err, healthText = health)
         }
     }
 
@@ -302,7 +303,7 @@ private fun SerenityRoot(
                                 onPinGroup = stateHolder::pinGroup,
                                 onSaveGroup = stateHolder::saveGroup,
                                 onDeleteGroup = stateHolder::deleteGroup,
-                                onPingNodes = stateHolder::pingNodes,
+                                onPingNodes = { target -> stateHolder.pingNodes(target) },
                             )
                             SereneTab.SUBSCRIPTIONS -> SubscriptionsScreen(
                                 subscriptions = snapshot.subscriptions,

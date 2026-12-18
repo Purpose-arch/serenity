@@ -85,7 +85,7 @@ object SingBoxConfigGenerator {
                 putJsonArray("servers") {
                     addJsonObject {
                         put("tag", "remote-dns")
-                        put("type", "https")
+                        put("type", "udp")
                         put("server", "1.1.1.1")
                         put("detour", "proxy")
                     }

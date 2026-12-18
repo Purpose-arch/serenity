@@ -20,6 +20,9 @@ interface VpnCoreBridge {
     fun checkConfig(configJson: String): Result<Unit>
     fun start(configJson: String, tunFd: Int): Result<Unit>
     fun selectOutbound(groupTag: String, outboundTag: String): Result<Unit>
+    fun triggerGroupUrlTest(groupTag: String): Result<Unit> = Result.success(Unit)
+    fun probeUrl(url: String): Boolean = false
+    fun rebindAndReset() = Unit
     fun stop()
     fun freeOsMemory()
 }

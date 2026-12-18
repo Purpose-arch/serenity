@@ -5,7 +5,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import com.serenity.vpn.core.model.Node
-import com.serenity.vpn.core.model.NodeProtocol
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -35,26 +34,22 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
- * Fast, streaming proxy node RTT probe inspired by FlClash / Clash Meta / NekoBox:
- * - Binds sockets to the underlying physical (non-VPN) [Network] when available so
- *   probes never terminate inside local `tun0` in 1–4 ms.
- * - Filters out FakeIP (`198.18.0.0/15`), local TUN (`172.19.0.0/30`), loopback, and
- *   unspecified addresses returned by poisoned/intercepted resolvers.
- * - Runs up to [MAX_CONCURRENCY] parallel workers with a tight [DEFAULT_TIMEOUT_MS] timeout.
- * - Uses single-shot TCP (+ TLS SNI when needed); only retries once when a bare TCP handshake
- *   finishes suspiciously fast (`<= 5 ms` from a middlebox SYN-ACK).
- * - Streams live results via [onProgress] batched every [PROGRESS_INTERVAL_MS] so the UI
- *   updates smoothly without waiting for the slowest dead node or hammering disk I/O.
- * - Returns [TIMEOUT_MS] (`-1`) for unreachable/timed-out nodes so they can be distinguished
- *   from untested (`null`) nodes.
- * - Immediately closes active `Socket` / `SSLSocket` on coroutine cancellation.
+ * Fast, low-overhead TCP RTT probe inspired by FlClash / Clash Meta / v2rayNG:
+ * - Binds sockets to the underlying physical (non-VPN) [Network] when available.
+ * - Caches DNS lookups per batch so CDN-backed providers resolve each host ONCE.
+ * - Uses high worker concurrency ([MAX_CONCURRENCY]) and tight [DEFAULT_TIMEOUT_MS] timeout.
+ * - Uses single-round-trip TCP connect (zero TLS handshake overhead unless a middlebox
+ *   returns a suspiciously fast `<= 5 ms` SYN-ACK).
+ * - Batches live results every [PROGRESS_INTERVAL_MS] so Compose never stalls during scans.
+ * - Returns [TIMEOUT_MS] (`-1`) for unreachable/timed-out nodes.
+ * - Immediately closes active sockets on cancellation.
  */
 object NodeLatencyTester {
     const val TIMEOUT_MS = -1
-    private const val MAX_CONCURRENCY = 10
-    private const val DEFAULT_TIMEOUT_MS = 2000
+    private const val MAX_CONCURRENCY = 20
+    private const val DEFAULT_TIMEOUT_MS = 1500
     private const val SUSPICIOUS_FAST_TCP_MS = 5
-    private const val PROGRESS_INTERVAL_MS = 140L
+    private const val PROGRESS_INTERVAL_MS = 300L
 
     private val timingSslFactory: SSLSocketFactory? by lazy {
         runCatching {
@@ -81,6 +76,8 @@ object NodeLatencyTester {
         val uniqueNodes = nodes.distinctBy { it.nodeId }
         val appContext = context.applicationContext ?: context
         val physicalNetwork = findPhysicalNetwork(appContext)
+        val dnsCache = ConcurrentHashMap<String, InetAddress>(64)
+        val dnsMisses = ConcurrentHashMap.newKeySet<String>()
         val semaphore = Semaphore(MAX_CONCURRENCY)
         val results = ConcurrentHashMap<String, Int>(uniqueNodes.size)
         val lastEmitMs = AtomicLong(0L)
@@ -106,7 +103,8 @@ object NodeLatencyTester {
                     semaphore.withPermit {
                         currentCoroutineContext().ensureActive()
                         val rtt = try {
-                            measureNodeRtt(node, physicalNetwork, timeoutMs) ?: TIMEOUT_MS
+                            measureNodeRtt(node, physicalNetwork, timeoutMs, dnsCache, dnsMisses)
+                                ?: TIMEOUT_MS
                         } catch (ce: CancellationException) {
                             throw ce
                         } catch (_: Throwable) {
@@ -142,23 +140,40 @@ object NodeLatencyTester {
         node: Node,
         physicalNetwork: Network?,
         timeoutMs: Int,
+        dnsCache: ConcurrentHashMap<String, InetAddress>,
+        dnsMisses: MutableSet<String>,
     ): Int? {
         val host = node.server.trim()
         val port = node.port
         if (host.isBlank() || port !in 1..65535) return null
 
         currentCoroutineContext().ensureActive()
-        val resolved = resolvePublicAddress(host, physicalNetwork) ?: return null
-        val preferTls = shouldMeasureTls(node)
-
+        val resolved = resolveCached(host, physicalNetwork, dnsCache, dnsMisses) ?: return null
         return measureSingleSample(
             originalHost = host,
             address = resolved,
             port = port,
             physicalNetwork = physicalNetwork,
             timeoutMs = timeoutMs,
-            preferTls = preferTls,
         )
+    }
+
+    private fun resolveCached(
+        host: String,
+        physicalNetwork: Network?,
+        dnsCache: ConcurrentHashMap<String, InetAddress>,
+        dnsMisses: MutableSet<String>,
+    ): InetAddress? {
+        val key = host.lowercase()
+        dnsCache[key]?.let { return it }
+        if (key in dnsMisses) return null
+        val resolved = resolvePublicAddress(host, physicalNetwork)
+        if (resolved != null) {
+            dnsCache[key] = resolved
+        } else {
+            dnsMisses.add(key)
+        }
+        return resolved
     }
 
     private suspend fun measureSingleSample(
@@ -167,7 +182,6 @@ object NodeLatencyTester {
         port: Int,
         physicalNetwork: Network?,
         timeoutMs: Int,
-        preferTls: Boolean,
     ): Int? {
         val job = currentCoroutineContext().job
         val activeSocket = AtomicReference<Socket?>(null)
@@ -196,9 +210,10 @@ object NodeLatencyTester {
                 socket.connect(InetSocketAddress(address, port), timeoutMs)
                 val tcpMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
 
-                val shouldDoTls = preferTls || (tcpMs <= SUSPICIOUS_FAST_TCP_MS && !isPrivateLan(address))
+                // Fast TCPing: only verify with TLS when a middlebox returns suspiciously fast SYN-ACK
+                val shouldVerifyTls = tcpMs <= SUSPICIOUS_FAST_TCP_MS && !isPrivateLan(address)
                 val sslFactory = timingSslFactory
-                if (!shouldDoTls || sslFactory == null) {
+                if (!shouldVerifyTls || sslFactory == null) {
                     return tcpMs
                 }
 
@@ -235,7 +250,7 @@ object NodeLatencyTester {
                 if (handshakeOk) {
                     ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
                 } else {
-                    if (tcpMs > SUSPICIOUS_FAST_TCP_MS || isPrivateLan(address)) tcpMs else null
+                    null
                 }
             }
         } catch (ce: CancellationException) {
@@ -258,14 +273,6 @@ object NodeLatencyTester {
             }
         }.getOrNull().orEmpty()
         return addresses.firstOrNull { !isSyntheticOrLoopback(it) }
-    }
-
-    private fun shouldMeasureTls(node: Node): Boolean {
-        if (node.port == 443 || node.port == 8443) return true
-        return when (node.protocol) {
-            NodeProtocol.TROJAN, NodeProtocol.VLESS, NodeProtocol.VMESS -> true
-            else -> false
-        }
     }
 
     private fun isSyntheticOrLoopback(addr: InetAddress): Boolean {
