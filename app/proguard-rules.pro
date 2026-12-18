@@ -1,13 +1,29 @@
 # Serenity VPN R8 rules
 -keepattributes *Annotation*
 -keepattributes Signature
+-keepattributes InnerClasses
+-keepattributes EnclosingMethod
 
-# Preserve kotlinx.serialization metadata
--keepclassmembers class * {
-    @kotlinx.serialization.Serializable <fields>;
+# Keep kotlinx.serialization (R8 full-mode safe) for ALL packages (core.model + data.SerenitySnapshot)
+-if @kotlinx.serialization.Serializable class **
+-keepclassmembers class <1> {
+    static <1>$Companion Companion;
 }
+-if @kotlinx.serialization.Serializable class ** {
+    static **$* *;
+}
+-keepclassmembers class <2>$<3> {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-if @kotlinx.serialization.Serializable class **
+-keep,includedescriptorclasses class <1>$$serializer { *; }
+
 -keep,includedescriptorclasses class com.serenity.vpn.core.model.**$$serializer { *; }
+-keep,includedescriptorclasses class com.serenity.vpn.data.**$$serializer { *; }
 -keepclassmembers class com.serenity.vpn.core.model.** {
+    *** Companion;
+}
+-keepclassmembers class com.serenity.vpn.data.** {
     *** Companion;
 }
 
