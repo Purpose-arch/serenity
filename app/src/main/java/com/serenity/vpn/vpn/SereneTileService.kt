@@ -7,6 +7,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.serenity.vpn.MainActivity
 import com.serenity.vpn.R
+import java.io.File
 
 /**
  * Quick Settings tile with strict 600ms double-tap debounce.
@@ -16,7 +17,29 @@ class SereneTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
-        updateTile(isActive = false, subtitleText = null, hasSubscriptions = true)
+        val hasSubs = hasValidSubscription()
+        val isActive = readPersistedState() == SereneVpnService.STATE_CONNECTED
+        updateTile(isActive = isActive && hasSubs, subtitleText = null, hasSubscriptions = hasSubs)
+    }
+
+    private fun readPersistedState(): String {
+        val file = File(filesDir, SereneVpnService.TILE_STATE_FILE)
+        return if (file.exists()) {
+            runCatching { file.readText(Charsets.UTF_8).trim() }.getOrDefault(SereneVpnService.STATE_DISCONNECTED)
+        } else {
+            SereneVpnService.STATE_DISCONNECTED
+        }
+    }
+
+    private fun hasValidSubscription(): Boolean {
+        val configFile = File(filesDir, "last_active_config.json")
+        if (configFile.exists() && configFile.length() > 10L) return true
+        val stateFile = File(filesDir, "serenity_state.json")
+        if (!stateFile.exists()) return false
+        return runCatching {
+            val content = stateFile.readText(Charsets.UTF_8)
+            content.contains("\"nodeId\"")
+        }.getOrDefault(false)
     }
 
     override fun onClick() {
@@ -24,6 +47,11 @@ class SereneTileService : TileService() {
         val now = System.currentTimeMillis()
         if (now - lastClickMs < DEBOUNCE_MS) return
         lastClickMs = now
+
+        if (!hasValidSubscription()) {
+            updateTile(isActive = false, subtitleText = null, hasSubscriptions = false)
+            return
+        }
 
         val prepareIntent = VpnService.prepare(this)
         if (prepareIntent != null) {

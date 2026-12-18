@@ -48,6 +48,9 @@ class SerenityStateHolder(
     private val _networkKind = MutableStateFlow(NetworkKind.WIFI)
     val networkKind: StateFlow<NetworkKind> = _networkKind.asStateFlow()
 
+    private val _privateDnsConflict = MutableStateFlow(false)
+    val privateDnsConflict: StateFlow<Boolean> = _privateDnsConflict.asStateFlow()
+
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
@@ -60,6 +63,10 @@ class SerenityStateHolder(
 
     fun updateNetworkKind(kind: NetworkKind) {
         _networkKind.value = kind
+    }
+
+    fun updatePrivateDnsConflict(hasConflict: Boolean) {
+        _privateDnsConflict.value = hasConflict
     }
 
     fun updateVpnState(state: VpnState) {

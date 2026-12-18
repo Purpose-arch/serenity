@@ -82,6 +82,11 @@ class MainActivity : ComponentActivity() {
                 stateHolder.updateNetworkKind(kind)
             }
         }
+        lifecycleScope.launch {
+            networkMonitor.privateDnsConflict.collectLatest { conflict ->
+                stateHolder.updatePrivateDnsConflict(conflict)
+            }
+        }
 
         setContent {
             val snapshot by stateHolder.snapshot.collectAsState()
@@ -136,6 +141,7 @@ private fun SerenityRoot(
     val snapshot by stateHolder.snapshot.collectAsState()
     val vpnState by stateHolder.vpnState.collectAsState()
     val networkKind by stateHolder.networkKind.collectAsState()
+    val privateDnsConflict by stateHolder.privateDnsConflict.collectAsState()
     val isBusy by stateHolder.isBusy.collectAsState()
     val statusBanner by stateHolder.statusBanner.collectAsState()
     var selectedTab by remember { mutableStateOf(SereneTab.HOME) }
@@ -195,8 +201,10 @@ private fun SerenityRoot(
                 SereneTab.SETTINGS -> SettingsScreen(
                     settings = snapshot.settings,
                     bypassPackages = snapshot.bypassPackages,
+                    privateDnsConflict = privateDnsConflict,
                     onSelectRouteMode = stateHolder::setRouteMode,
                     onSelectThemeMode = stateHolder::setThemeMode,
+                    onSelectLanguage = stateHolder::setLanguage,
                     onSelectIpv6Mode = stateHolder::setIpv6Mode,
                     onSelectMtu = stateHolder::setTunMtu,
                     onToggleFakeIp = stateHolder::toggleFakeIp,

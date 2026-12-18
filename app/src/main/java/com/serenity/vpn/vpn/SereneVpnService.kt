@@ -3,7 +3,10 @@ package com.serenity.vpn.vpn
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
@@ -18,6 +21,8 @@ import java.io.File
  * - Uses [CrashLoopBreaker] (3 failures / 60s)
  * - Uses [VpnLifecycleLog] (256 KB ring buffer)
  * - Calls [VpnCoreBridge.checkConfig] pre-flight before tearing down active TUN
+ * - Tracks `ACTION_SCREEN_OFF` / `ACTION_SCREEN_ON` to pause background urltest pings
+ * - Persists lightweight `tile_state.txt` for cross-process `SereneTileService` sync
  */
 class SereneVpnService : VpnService() {
     private val lifecycleLog = VpnLifecycleLog()
@@ -25,6 +30,30 @@ class SereneVpnService : VpnService() {
     private val coreBridge: VpnCoreBridge = StubVpnCoreBridge()
     private var tunInterface: ParcelFileDescriptor? = null
     private var isRunning: Boolean = false
+    private var screenReceiverRegistered: Boolean = false
+    private var lastPingCheckMs: Long = 0L
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    lifecycleLog.record("SCREEN_OFF", "pause_urltest")
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    val stale = System.currentTimeMillis() - lastPingCheckMs >= PING_STALE_MS
+                    lifecycleLog.record("SCREEN_ON", if (stale) "resume_urltest" else "skip_fresh_cache")
+                    if (stale) {
+                        lastPingCheckMs = System.currentTimeMillis()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        registerScreenReceiver()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureForeground(getString(R.string.status_connecting))
@@ -44,7 +73,9 @@ class SereneVpnService : VpnService() {
 
         val configFile = File(filesDir, "last_active_config.json")
         val configJson = if (configFile.exists()) configFile.readText(Charsets.UTF_8) else ""
-        val mtu = intent?.getIntExtra(EXTRA_MTU, 1400) ?: 1400
+        val mtu = intent?.getIntExtra(EXTRA_MTU, -1)?.takeIf { it > 0 }
+            ?: extractMtuFromConfig(configJson)
+            ?: 1400
         val bypass = intent?.getStringArrayListExtra(EXTRA_BYPASS_PACKAGES).orEmpty()
 
         val preflight = coreBridge.checkConfig(configJson)
@@ -64,6 +95,7 @@ class SereneVpnService : VpnService() {
             val fd = newTun?.fd ?: -1
             coreBridge.start(configJson, fd).getOrThrow()
             isRunning = true
+            lastPingCheckMs = System.currentTimeMillis()
             crashBreaker.reset()
             lifecycleLog.record("TUN_STARTED", "mtu=$mtu bypass=${bypass.size}")
             ensureForeground(getString(R.string.status_connected))
@@ -96,8 +128,35 @@ class SereneVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        unregisterScreenReceiver()
         stopTunnel()
         super.onDestroy()
+    }
+
+    private fun registerScreenReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(screenReceiver, filter)
+        }
+        screenReceiverRegistered = true
+    }
+
+    private fun unregisterScreenReceiver() {
+        if (!screenReceiverRegistered) return
+        runCatching { unregisterReceiver(screenReceiver) }
+        screenReceiverRegistered = false
+    }
+
+    private fun extractMtuFromConfig(configJson: String): Int? {
+        val match = MTU_REGEX.find(configJson) ?: return null
+        return match.groupValues[1].toIntOrNull()?.takeIf { it in 1280..1500 }
     }
 
     private fun buildTun(mtu: Int, bypassPackages: List<String>): ParcelFileDescriptor? {
@@ -127,6 +186,9 @@ class SereneVpnService : VpnService() {
     }
 
     private fun broadcastState(state: String) {
+        runCatching {
+            File(filesDir, TILE_STATE_FILE).writeText(state, Charsets.UTF_8)
+        }
         sendBroadcast(
             Intent(ACTION_STATE_CHANGED).apply {
                 setPackage(packageName)
@@ -185,6 +247,9 @@ class SereneVpnService : VpnService() {
     companion object {
         private const val CHANNEL_ID = "serenity_vpn_status"
         private const val NOTIFICATION_ID = 1001
+        private const val PING_STALE_MS = 10 * 60 * 1000L
+        private val MTU_REGEX = Regex("\"mtu\"\\s*:\\s*(\\d+)")
+        const val TILE_STATE_FILE = "tile_state.txt"
         const val ACTION_STOP = "com.serenity.vpn.action.STOP"
         const val ACTION_STATE_CHANGED = "com.serenity.vpn.action.STATE_CHANGED"
         const val EXTRA_STATE = "state"

@@ -13,14 +13,26 @@ android {
         applicationId = "com.serenity.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.0-beta.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
 
         resourceConfigurations += listOf("en", "ru")
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -31,6 +43,13 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            val hasReleaseKeystore = !System.getenv("KEYSTORE_PATH").isNullOrBlank() &&
+                file(System.getenv("KEYSTORE_PATH")).exists()
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

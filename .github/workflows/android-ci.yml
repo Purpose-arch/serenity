@@ -6,6 +6,10 @@ on:
     tags: [ "v*" ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-and-test:
@@ -23,6 +27,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
+
       - name: Enforce 800-line Kotlin file limit
         run: |
           BAD=$(find app/src -name '*.kt' -exec wc -l {} + | awk '$1 >= 800 && $2 != "total" {print}')
@@ -32,16 +39,38 @@ jobs:
             exit 1
           fi
 
+      - name: Decode release keystore (if configured)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/serenity-release.jks"
+            echo "KEYSTORE_PATH=${{ runner.temp }}/serenity-release.jks" >> "$GITHUB_ENV"
+          fi
+
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Build release APK (arm64-v8a)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --no-daemon
 
-      - name: Generate SHA-256 checksum
+      - name: Package APK & SHA-256 checksum
         run: |
-          cd app/build/outputs/apk/release
-          sha256sum *.apk > SHA256SUMS.txt
+          mkdir -p dist
+          APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "No release APK found!"
+            exit 1
+          fi
+          TAG="${GITHUB_REF_NAME:-dev}"
+          OUT_NAME="Serenity-${TAG}-arm64-v8a.apk"
+          cp "$APK" "dist/${OUT_NAME}"
+          cd dist
+          sha256sum "${OUT_NAME}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload APK artifact
@@ -49,13 +78,15 @@ jobs:
         with:
           name: serenity-release-apk
           path: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/apk/release/SHA256SUMS.txt
+            dist/*.apk
+            dist/SHA256SUMS.txt
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'rc') }}
+          generate_release_notes: true
           files: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/apk/release/SHA256SUMS.txt
+            dist/*.apk
+            dist/SHA256SUMS.txt

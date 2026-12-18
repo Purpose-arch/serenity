@@ -30,10 +30,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
+import com.serenity.vpn.core.model.AppLanguage
 import com.serenity.vpn.core.model.AppSettings
 import com.serenity.vpn.core.model.Ipv6Mode
 import com.serenity.vpn.core.model.RouteMode
 import com.serenity.vpn.core.model.ThemeMode
+import com.serenity.vpn.core.rules.RuleSetValidator
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.ui.components.AppBypassDialog
@@ -44,8 +46,10 @@ import com.serenity.vpn.ui.components.sereneTactileCapsule
 fun SettingsScreen(
     settings: AppSettings,
     bypassPackages: Set<String>,
+    privateDnsConflict: Boolean,
     onSelectRouteMode: (RouteMode) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
     onSelectIpv6Mode: (Ipv6Mode) -> Unit,
     onSelectMtu: (Int) -> Unit,
     onToggleFakeIp: () -> Unit,
@@ -78,6 +82,13 @@ fun SettingsScreen(
                 selected = settings.routeMode,
                 onSelect = onSelectRouteMode,
             )
+            if (privateDnsConflict) {
+                Text(
+                    text = "private dns конфликт",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
 
         SettingsCard(title = "сеть и dns") {
@@ -97,9 +108,14 @@ fun SettingsScreen(
             )
             Text("tun mtu", style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
             CapsuleSelectorRow(
-                items = listOf(1280 to "1280", 1360 to "1360", 1400 to "1400", 1420 to "1420"),
+                items = listOf(1280 to "1280", 1360 to "1360", 1400 to "1400", 1420 to "1420", 1500 to "1500"),
                 selected = settings.tunMtu,
                 onSelect = onSelectMtu,
+            )
+            Text(
+                text = "правила .srs: ${RuleSetValidator.BUNDLED_RULE_SETS.size} набора (12ч)",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textSecondary,
             )
         }
 
@@ -142,6 +158,14 @@ fun SettingsScreen(
                 items = listOf(ThemeMode.AUTO to "авто", ThemeMode.DARK to "тёмная", ThemeMode.LIGHT to "светлая"),
                 selected = settings.themeMode,
                 onSelect = onSelectThemeMode,
+            )
+        }
+
+        SettingsCard(title = "язык") {
+            CapsuleSelectorRow(
+                items = listOf(AppLanguage.AUTO to "авто", AppLanguage.RU to "ru", AppLanguage.EN to "en"),
+                selected = settings.language,
+                onSelect = onSelectLanguage,
             )
         }
     }
