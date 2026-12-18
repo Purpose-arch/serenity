@@ -1,8 +1,10 @@
 package com.serenity.vpn.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,9 +15,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,8 +39,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -61,7 +65,6 @@ import java.util.UUID
 
 private enum class CountryRuleMode { INCLUDE, EXCLUDE }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SubgroupEditorDialog(
     initial: NodeGroupRule?,
@@ -166,14 +169,16 @@ fun SubgroupEditorDialog(
     )
 
     val allText = stringResource(R.string.net_all).lowercase()
+    val excludeWord = stringResource(R.string.subgroup_countries_exclude).lowercase()
+    val includeWord = stringResource(R.string.subgroup_countries_include).lowercase()
     val countrySummary = when {
         selectedCountries.isEmpty() -> allText
         else -> {
-            val prefix = if (countryMode == CountryRuleMode.EXCLUDE) "−" else "+"
+            val modeWord = if (countryMode == CountryRuleMode.EXCLUDE) excludeWord else includeWord
             val sorted = selectedCountries.sorted()
-            val head = sorted.take(3).joinToString(" ") { "${countryCodeToFlag(it)} ${it.lowercase()}".trim() }
-            val tail = if (sorted.size > 3) " +${sorted.size - 3}" else ""
-            "$prefix $head$tail"
+            val head = sorted.take(2).joinToString(" ") { "${countryCodeToFlag(it)} ${it.lowercase()}".trim() }
+            val tail = if (sorted.size > 2) " (${sorted.size})" else ""
+            "$modeWord: $head$tail"
         }
     }
     val protocolSummary = if (selectedProtocols.isEmpty()) {
@@ -197,7 +202,6 @@ fun SubgroupEditorDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        // Bounded modal height + pinned header/footer so it ALWAYS fits cleanly on screen
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -212,16 +216,15 @@ fun SubgroupEditorDialog(
                 .padding(SereneTokens.DialogPadding),
             verticalArrangement = Arrangement.spacedBy(SereneTokens.DialogGap),
         ) {
-            // Pinned header
             Text(
                 text = stringResource(
                     if (initial == null) R.string.subgroup_new_title else R.string.subgroup_edit_title,
                 ).lowercase(),
                 style = MaterialTheme.typography.headlineSmall,
                 color = palette.textPrimary,
+                maxLines = 1,
             )
 
-            // Scrollable compact body
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
@@ -256,7 +259,6 @@ fun SubgroupEditorDialog(
                     height = SereneTokens.SegmentedCompactHeight,
                 )
 
-                // Collapsed country picker row (expands smoothly on tap)
                 if (availableCountries.isNotEmpty()) {
                     Column(
                         modifier = Modifier
@@ -280,6 +282,7 @@ fun SubgroupEditorDialog(
                                 text = stringResource(R.string.subgroup_mode_label).lowercase(),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = palette.textPrimary,
+                                maxLines = 1,
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -289,6 +292,8 @@ fun SubgroupEditorDialog(
                                     text = countrySummary,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (selectedCountries.isEmpty()) palette.textSecondary else palette.accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Icon(
                                     imageVector = SereneIcons.ChevronRight,
@@ -313,8 +318,8 @@ fun SubgroupEditorDialog(
                             ) {
                                 SereneLiquidSegmentedControl(
                                     items = listOf(
-                                        CountryRuleMode.EXCLUDE to stringResource(R.string.subgroup_countries_exclude).lowercase(),
-                                        CountryRuleMode.INCLUDE to stringResource(R.string.subgroup_countries_include).lowercase(),
+                                        CountryRuleMode.EXCLUDE to excludeWord,
+                                        CountryRuleMode.INCLUDE to includeWord,
                                     ),
                                     selected = countryMode,
                                     onSelect = { countryMode = it },
@@ -338,29 +343,25 @@ fun SubgroupEditorDialog(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    filteredCountries.forEach { code ->
-                                        val active = code in selectedCountries
-                                        val flag = countryCodeToFlag(code)
-                                        SereneGlassPillChip(
-                                            label = "$flag ${code.lowercase()}".trim(),
-                                            selected = active,
-                                            accentColor = if (countryMode == CountryRuleMode.EXCLUDE) palette.danger else palette.accent,
-                                            onClick = {
-                                                selectedCountries = if (active) selectedCountries - code else selectedCountries + code
-                                            },
-                                        )
-                                    }
-                                }
+                                SereneChipGrid(
+                                    items = filteredCountries,
+                                    columns = 4,
+                                    label = { code -> "${countryCodeToFlag(code)} ${code.lowercase()}".trim() },
+                                    isSelected = { code -> code in selectedCountries },
+                                    accentColor = if (countryMode == CountryRuleMode.EXCLUDE) palette.danger else palette.accent,
+                                    onToggle = { code ->
+                                        selectedCountries = if (code in selectedCountries) {
+                                            selectedCountries - code
+                                        } else {
+                                            selectedCountries + code
+                                        }
+                                    },
+                                )
                             }
                         }
                     }
                 }
 
-                // Collapsed protocol picker row
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -383,6 +384,7 @@ fun SubgroupEditorDialog(
                             text = stringResource(R.string.subgroup_protocols_label).lowercase(),
                             style = MaterialTheme.typography.bodyLarge,
                             color = palette.textPrimary,
+                            maxLines = 1,
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -392,6 +394,8 @@ fun SubgroupEditorDialog(
                                 text = protocolSummary,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (selectedProtocols.isEmpty()) palette.textSecondary else palette.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Icon(
                                 imageVector = SereneIcons.ChevronRight,
@@ -408,41 +412,40 @@ fun SubgroupEditorDialog(
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut(),
                     ) {
-                        FlowRow(
-                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            availableProtocols.forEach { proto ->
-                                val active = proto in selectedProtocols
-                                SereneGlassPillChip(
-                                    label = proto.name.lowercase(),
-                                    selected = active,
-                                    onClick = {
-                                        selectedProtocols = if (active) selectedProtocols - proto else selectedProtocols + proto
-                                    },
-                                )
-                            }
+                        Box(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                            SereneChipGrid(
+                                items = availableProtocols,
+                                columns = 3,
+                                label = { proto -> proto.name.lowercase() },
+                                isSelected = { proto -> proto in selectedProtocols },
+                                accentColor = palette.accent,
+                                onToggle = { proto ->
+                                    selectedProtocols = if (proto in selectedProtocols) {
+                                        selectedProtocols - proto
+                                    } else {
+                                        selectedProtocols + proto
+                                    }
+                                },
+                            )
                         }
                     }
                 }
 
                 if (subscriptions.size > 1) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        subscriptions.forEach { sub ->
-                            val active = sub.id in selectedSubIds
-                            SereneGlassPillChip(
-                                label = sub.title.lowercase(),
-                                selected = active,
-                                onClick = {
-                                    selectedSubIds = if (active) selectedSubIds - sub.id else selectedSubIds + sub.id
-                                },
-                            )
-                        }
-                    }
+                    SereneChipGrid(
+                        items = subscriptions,
+                        columns = 2,
+                        label = { sub -> sub.title.lowercase() },
+                        isSelected = { sub -> sub.id in selectedSubIds },
+                        accentColor = palette.accent,
+                        onToggle = { sub ->
+                            selectedSubIds = if (sub.id in selectedSubIds) {
+                                selectedSubIds - sub.id
+                            } else {
+                                selectedSubIds + sub.id
+                            }
+                        },
+                    )
                 }
 
                 OutlinedTextField(
@@ -462,7 +465,6 @@ fun SubgroupEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Live match count bar
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -477,6 +479,7 @@ fun SubgroupEditorDialog(
                         text = stringResource(R.string.subgroup_preview_count, preview.matched.size, allNodes.size).lowercase(),
                         style = MaterialTheme.typography.labelLarge,
                         color = palette.accent,
+                        maxLines = 1,
                     )
                     Box(
                         modifier = Modifier
@@ -495,7 +498,6 @@ fun SubgroupEditorDialog(
                 }
             }
 
-            // Pinned footer buttons (always visible!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -529,6 +531,84 @@ fun SubgroupEditorDialog(
                     text = stringResource(R.string.action_save).lowercase(),
                     onClick = { onSave(draftRule); onDismiss() },
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Symmetric fixed-column pill grid replacing ragged [FlowRow].
+ * Every cell gets equal width (`Modifier.weight(1f)`), uniform `36.dp` height,
+ * and centered single-line typography.
+ */
+@Composable
+private fun <T> SereneChipGrid(
+    items: List<T>,
+    columns: Int,
+    label: (T) -> String,
+    isSelected: (T) -> Boolean,
+    accentColor: Color,
+    onToggle: (T) -> Unit,
+) {
+    val palette = LocalSerenePalette.current
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items.chunked(columns).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                rowItems.forEach { item ->
+                    val active = isSelected(item)
+                    val bg by animateColorAsState(
+                        targetValue = if (active) accentColor.copy(alpha = 0.22f) else palette.surfaceRow,
+                        animationSpec = tween(150),
+                        label = "GridChipBg",
+                    )
+                    val fg by animateColorAsState(
+                        targetValue = if (active) accentColor else palette.textPrimary.copy(alpha = 0.88f),
+                        animationSpec = tween(150),
+                        label = "GridChipFg",
+                    )
+                    val border by animateColorAsState(
+                        targetValue = if (active) accentColor.copy(alpha = 0.60f) else palette.rimTop,
+                        animationSpec = tween(150),
+                        label = "GridChipBorder",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .sereneRowSurface(
+                                shape = SereneShapes.Capsule,
+                                fillColor = bg,
+                                borderColor = border,
+                                borderWidth = 0.75.dp,
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onToggle(item) },
+                            )
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label(item),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = fg,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                repeat(columns - rowItems.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
     }

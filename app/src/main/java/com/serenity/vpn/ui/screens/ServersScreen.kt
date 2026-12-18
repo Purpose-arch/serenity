@@ -1,7 +1,12 @@
 package com.serenity.vpn.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -13,6 +18,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.Node
@@ -65,11 +73,13 @@ fun ServersScreen(
     pinnedGroupId: String?,
     selectionMode: SelectionMode,
     manualNodeId: String?,
+    isTestingLatency: Boolean,
     onSetSelectionMode: (SelectionMode) -> Unit,
     onSelectNode: (String) -> Unit,
     onPinGroup: (String?) -> Unit,
     onSaveGroup: (NodeGroupRule) -> Unit,
     onDeleteGroup: (String) -> Unit,
+    onPingNodes: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSerenePalette.current
@@ -85,6 +95,29 @@ fun ServersScreen(
         }
     }
     val visibleNodes = evaluation?.matched ?: nodes
+
+    // Automatically measure latency once when opening the screen with unmeasured nodes
+    LaunchedEffect(nodes.size) {
+        if (nodes.isNotEmpty() && nodes.all { it.latencyMs == null } && !isTestingLatency) {
+            onPingNodes()
+        }
+    }
+
+    val autoBestNodeId = remember(visibleNodes, selectionMode) {
+        if (selectionMode == SelectionMode.AUTO_URLTEST) {
+            visibleNodes.filter { it.latencyMs != null }.minByOrNull { it.latencyMs!! }?.nodeId
+        } else {
+            null
+        }
+    }
+
+    val spin = rememberInfiniteTransition(label = "PingSpin")
+    val spinDeg by spin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        label = "PingSpinDeg",
+    )
 
     Column(
         modifier = modifier
@@ -104,35 +137,79 @@ fun ServersScreen(
                 text = stringResource(R.string.tab_servers).lowercase(),
                 style = MaterialTheme.typography.headlineSmall,
                 color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Box(
-                modifier = Modifier
-                    .size(SereneTokens.IconButtonSize)
-                    .sereneTactileCapsule(
-                        shape = SereneShapes.Capsule,
-                        pressScale = 1.09f,
-                        glowColor = palette.glow,
-                        glowAlpha = 0.16f,
-                    )
-                    .sereneGlass(
-                        shape = SereneShapes.Capsule,
-                        fillColor = palette.surfaceGlass,
-                        rimTop = palette.rimTop,
-                        rimBottom = palette.rimBottom,
-                        specularTopAlpha = 0.12f,
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { editingGroup = null; showEditor = true },
-                contentAlignment = Alignment.Center,
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = SereneIcons.Plus,
-                    contentDescription = stringResource(R.string.action_new_subgroup),
-                    tint = palette.textPrimary,
-                    modifier = Modifier.size(SereneTokens.IconRow),
-                )
+                if (nodes.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(SereneTokens.IconButtonSize)
+                            .sereneTactileCapsule(
+                                shape = SereneShapes.Capsule,
+                                pressScale = 1.09f,
+                                glowColor = palette.glow,
+                                glowAlpha = 0.16f,
+                            )
+                            .sereneGlass(
+                                shape = SereneShapes.Capsule,
+                                fillColor = palette.surfaceGlass,
+                                rimTop = palette.rimTop,
+                                rimBottom = palette.rimBottom,
+                                specularTopAlpha = 0.12f,
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                enabled = !isTestingLatency,
+                            ) { onPingNodes() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = SereneIcons.Refresh,
+                            contentDescription = stringResource(R.string.action_refresh),
+                            tint = if (isTestingLatency) palette.accent else palette.textPrimary,
+                            modifier = Modifier
+                                .size(SereneTokens.IconInline)
+                                .graphicsLayer {
+                                    rotationZ = if (isTestingLatency) spinDeg else 0f
+                                },
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(SereneTokens.IconButtonSize)
+                        .sereneTactileCapsule(
+                            shape = SereneShapes.Capsule,
+                            pressScale = 1.09f,
+                            glowColor = palette.glow,
+                            glowAlpha = 0.16f,
+                        )
+                        .sereneGlass(
+                            shape = SereneShapes.Capsule,
+                            fillColor = palette.surfaceGlass,
+                            rimTop = palette.rimTop,
+                            rimBottom = palette.rimBottom,
+                            specularTopAlpha = 0.12f,
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { editingGroup = null; showEditor = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = SereneIcons.Plus,
+                        contentDescription = stringResource(R.string.action_new_subgroup),
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(SereneTokens.IconRow),
+                    )
+                }
             }
         }
 
@@ -176,6 +253,8 @@ fun ServersScreen(
                 text = stringResource(R.string.servers_fallback_notice).lowercase(),
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.warning,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),
             )
         }
@@ -200,10 +279,13 @@ fun ServersScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = SereneTokens.BottomBarClearance),
                 verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
             ) {
                 itemsIndexed(visibleNodes, key = { _, node -> node.nodeId }) { index, node ->
-                    val isSelected = selectionMode == SelectionMode.MANUAL && manualNodeId == node.nodeId
+                    val isManualSelected = selectionMode == SelectionMode.MANUAL && manualNodeId == node.nodeId
+                    val isAutoSelected = selectionMode == SelectionMode.AUTO_URLTEST && autoBestNodeId == node.nodeId
+                    val isSelected = isManualSelected || isAutoSelected
                     val itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size)
                     val interaction = remember { MutableInteractionSource() }
                     val pressed by interaction.collectIsPressedAsState()
@@ -217,10 +299,11 @@ fun ServersScreen(
                         animationSpec = tween(160),
                         label = "ServerRowBg",
                     )
+                    val latencyMs = node.latencyMs
                     val latencyColor = when {
-                        node.latencyMs == null -> palette.textSecondary
-                        node.latencyMs < 130 -> palette.connected
-                        node.latencyMs < 280 -> palette.warning
+                        latencyMs == null -> palette.textSecondary
+                        latencyMs < 130 -> palette.connected
+                        latencyMs < 280 -> palette.warning
                         else -> palette.danger
                     }
                     Row(
@@ -244,7 +327,7 @@ fun ServersScreen(
                                 onClick = { onSelectNode(node.nodeId) },
                             )
                             .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(
@@ -256,6 +339,9 @@ fun ServersScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = if (isSelected) palette.accent else palette.textPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = listOfNotNull(
@@ -264,22 +350,27 @@ fun ServersScreen(
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.textSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
                         ) {
-                            Text(
-                                text = node.latencyMs?.let {
-                                    stringResource(R.string.servers_ms, it).lowercase()
-                                } ?: stringResource(R.string.servers_ms_unknown),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = latencyColor,
-                                modifier = Modifier
-                                    .background(latencyColor.copy(alpha = 0.12f), SereneShapes.Capsule)
-                                    .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
-                            )
+                            if (latencyMs != null) {
+                                Text(
+                                    text = stringResource(R.string.servers_ms, latencyMs).lowercase(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = latencyColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .background(latencyColor.copy(alpha = 0.12f), SereneShapes.Capsule)
+                                        .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
+                                )
+                            }
                             if (isSelected) {
                                 Icon(
                                     imageVector = SereneIcons.Check,
@@ -336,6 +427,9 @@ private fun SubgroupPill(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) palette.accent else palette.textSecondary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

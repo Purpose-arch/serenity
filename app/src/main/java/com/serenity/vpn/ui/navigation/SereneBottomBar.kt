@@ -168,6 +168,7 @@ fun SereneBottomBar(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val startX = down.position.x
+                            var releasedNormally = false
                             isDragging = true
                             fingerPos = down.position
                             val rawInit = ((down.position.x / slotWidthPx) - 0.5f)
@@ -181,7 +182,10 @@ fun SereneBottomBar(
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
+                                    if (!change.pressed) {
+                                        releasedNormally = true
+                                        break
+                                    }
                                     fingerPos = change.position
                                     val dx = change.position.x - startX
                                     barPullX = maxPullPx * tanh((dx / (slotWidthPx * 1.6f)).toDouble()).toFloat()
@@ -208,9 +212,11 @@ fun SereneBottomBar(
                                         animationSpec = spring(dampingRatio = 0.64f, stiffness = 360f),
                                     )
                                 }
-                                val target = tabs[finalIdx]
-                                if (target != currentTab) {
-                                    currentOnSelect(target)
+                                if (releasedNormally) {
+                                    val target = tabs[finalIdx]
+                                    if (target != currentTab) {
+                                        currentOnSelect(target)
+                                    }
                                 }
                             }
                         }

@@ -190,6 +190,7 @@ private fun SerenityRoot(
     val networkKind by stateHolder.networkKind.collectAsState()
     val privateDnsConflict by stateHolder.privateDnsConflict.collectAsState()
     val isBusy by stateHolder.isBusy.collectAsState()
+    val isTestingLatency by stateHolder.isTestingLatency.collectAsState()
     val statusBanner by stateHolder.statusBanner.collectAsState()
     var selectedTab by remember { mutableStateOf(SereneTab.HOME) }
 
@@ -224,9 +225,7 @@ private fun SerenityRoot(
                 transitionSpec = {
                     SereneMotion.tabTransition(forward = targetState.ordinal >= initialState.ordinal)
                 },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = com.serenity.vpn.theme.SereneTokens.BottomBarClearance),
+                modifier = Modifier.fillMaxSize(),
                 label = "SerenityTabTransition",
             ) { tab ->
                 when (tab) {
@@ -247,11 +246,13 @@ private fun SerenityRoot(
                         pinnedGroupId = snapshot.pinnedGroupId,
                         selectionMode = snapshot.globalSelectionMode,
                         manualNodeId = snapshot.manualNodeId,
+                        isTestingLatency = isTestingLatency,
                         onSetSelectionMode = stateHolder::setSelectionMode,
                         onSelectNode = stateHolder::selectManualNode,
                         onPinGroup = stateHolder::pinGroup,
                         onSaveGroup = stateHolder::saveGroup,
                         onDeleteGroup = stateHolder::deleteGroup,
+                        onPingNodes = stateHolder::pingNodes,
                     )
                     SereneTab.SUBSCRIPTIONS -> SubscriptionsScreen(
                         subscriptions = snapshot.subscriptions,

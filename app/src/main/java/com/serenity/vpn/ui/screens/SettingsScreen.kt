@@ -367,6 +367,8 @@ fun SettingsScreen(
                 )
             }
         }
+
+        androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(SereneTokens.BottomBarClearance))
     }
 
     if (showBypassDialog) {

@@ -295,10 +295,11 @@ fun HomeScreen(
             }
         }
 
-        // Calm matte profile card (zero glare)
+        // Calm matte profile card (zero glare), clears floating bottom bar
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(bottom = SereneTokens.BottomBarClearance)
                 .sereneRowSurface(
                     shape = SereneShapes.Outer,
                     fillColor = palette.surfaceRow,
@@ -316,6 +317,9 @@ fun HomeScreen(
                     text = activeLabel.lowercase(),
                     style = MaterialTheme.typography.titleMedium,
                     color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
                 )
                 Icon(
                     imageVector = SereneIcons.Shield,

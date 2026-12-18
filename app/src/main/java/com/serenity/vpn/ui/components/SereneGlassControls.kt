@@ -135,6 +135,7 @@ fun <T> SereneLiquidSegmentedControl(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val startX = down.position.x
                         var moved = false
+                        var releasedNormally = false
                         val initIdx = (down.position.x / slotWidthPx).toInt().coerceIn(0, count - 1)
                         dragIndex = initIdx
                         dragFraction = animFraction.value
@@ -143,7 +144,10 @@ fun <T> SereneLiquidSegmentedControl(
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
+                                if (!change.pressed) {
+                                    releasedNormally = true
+                                    break
+                                }
                                 if (!moved && abs(change.position.x - startX) > dragSlopPx) {
                                     moved = true
                                     isDragging = true
@@ -165,20 +169,22 @@ fun <T> SereneLiquidSegmentedControl(
                             val wasDragging = moved
                             val releaseFrac = if (wasDragging) dragFraction.coerceIn(0f, (count - 1).toFloat()) else animFraction.value
                             isDragging = false
-                            scope.launch {
-                                if (wasDragging) {
-                                    animFraction.snapTo(releaseFrac)
+                            if (releasedNormally) {
+                                scope.launch {
+                                    if (wasDragging) {
+                                        animFraction.snapTo(releaseFrac)
+                                    }
+                                    animFraction.animateTo(
+                                        targetValue = finalIdx.toFloat(),
+                                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 390f),
+                                    )
                                 }
-                                animFraction.animateTo(
-                                    targetValue = finalIdx.toFloat(),
-                                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 390f),
-                                )
-                            }
-                            val liveItems = currentItems
-                            if (finalIdx < liveItems.size) {
-                                val chosen = liveItems[finalIdx].first
-                                if (chosen != currentSelected) {
-                                    currentOnSelect(chosen)
+                                val liveItems = currentItems
+                                if (finalIdx < liveItems.size) {
+                                    val chosen = liveItems[finalIdx].first
+                                    if (chosen != currentSelected) {
+                                        currentOnSelect(chosen)
+                                    }
                                 }
                             }
                         }
@@ -284,17 +290,23 @@ fun SereneGlassSwitch(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    var releasedNormally = false
                     pressed = true
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
+                            if (!change.pressed) {
+                                releasedNormally = true
+                                break
+                            }
                         }
                     } finally {
                         pressed = false
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentOnChange(!currentChecked)
+                        if (releasedNormally) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnChange(!currentChecked)
+                        }
                     }
                 }
             }

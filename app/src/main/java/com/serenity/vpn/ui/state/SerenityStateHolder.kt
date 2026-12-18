@@ -21,6 +21,7 @@ import com.serenity.vpn.core.parser.SubscriptionParser
 import com.serenity.vpn.core.subgroup.CompiledNodeGroupRule
 import com.serenity.vpn.core.subgroup.GroupEvaluationResult
 import com.serenity.vpn.core.subgroup.NodeGroupEngine
+import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.data.RussianBypassPresets
 import com.serenity.vpn.data.SerenitySnapshot
 import com.serenity.vpn.data.SerenityStore
@@ -31,6 +32,7 @@ import com.serenity.vpn.vpn.SereneVpnService
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,6 +60,10 @@ class SerenityStateHolder(
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _isTestingLatency = MutableStateFlow(false)
+    val isTestingLatency: StateFlow<Boolean> = _isTestingLatency.asStateFlow()
+    private var latencyJob: Job? = null
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -235,6 +241,7 @@ class SerenityStateHolder(
                 } else {
                     loc().getString(R.string.banner_nodes_added, parsed.nodes.size)
                 }
+                pingNodes()
             } finally {
                 _isBusy.value = false
             }
@@ -279,8 +286,34 @@ class SerenityStateHolder(
                     )
                 }
                 _statusBanner.value = loc().getString(R.string.banner_refresh_done, parsed.nodes.size)
+                pingNodes()
             } finally {
                 _isBusy.value = false
+            }
+        }
+    }
+
+    fun pingNodes() {
+        val currentNodes = snapshot.value.nodes
+        if (currentNodes.isEmpty()) return
+        latencyJob?.cancel()
+        latencyJob = scope.launch {
+            _isTestingLatency.value = true
+            try {
+                val results = NodeLatencyTester.measureAll(currentNodes)
+                store.update { snap ->
+                    snap.copy(
+                        nodes = snap.nodes.map { node ->
+                            if (results.containsKey(node.nodeId)) {
+                                node.copy(latencyMs = results[node.nodeId])
+                            } else {
+                                node
+                            }
+                        },
+                    )
+                }
+            } finally {
+                _isTestingLatency.value = false
             }
         }
     }
@@ -368,6 +401,15 @@ class SerenityStateHolder(
             snap.nodes.firstOrNull { it.nodeId == snap.manualNodeId }?.let { return it.name }
         }
         val rule = activeRule(snap)
+        val pool = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
+        val fastest = pool.filter { it.latencyMs != null }.minByOrNull { it.latencyMs!! }
+        if (fastest != null) {
+            return if (rule != null) {
+                "${rule.name} · ${fastest.name}"
+            } else {
+                fastest.name
+            }
+        }
         if (rule != null) return ctx.getString(R.string.status_rule_auto, rule.name)
         return if (snap.nodes.isNotEmpty()) {
             ctx.getString(R.string.status_auto_count, snap.nodes.size)

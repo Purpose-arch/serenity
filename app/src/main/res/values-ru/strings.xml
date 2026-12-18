@@ -41,7 +41,7 @@
     <string name="servers_fallback_notice">резервный список</string>
     <string name="servers_empty">нет серверов</string>
     <string name="servers_ms">%1$d мс</string>
-    <string name="servers_ms_unknown">—</string>
+    <string name="servers_ms_unknown"></string>
 
     <string name="subs_empty">нажмите +, чтобы добавить ссылку</string>
     <string name="subs_nodes_count">%1$d</string>
