@@ -9,11 +9,13 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.system.OsConstants
+import android.util.Log
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
 import io.nekohasekai.libbox.ConnectionOwner
+import io.nekohasekai.libbox.ExchangeContext
 import io.nekohasekai.libbox.InterfaceUpdateListener
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.LocalDNSTransport
@@ -32,13 +34,14 @@ import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
 import java.io.File
 import java.net.Inet4Address
-import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface as JavaNetworkInterface
-import java.util.Collections
+import java.net.UnknownHostException
 
 /**
  * Availability-only bridge for the UI process so [com.serenity.vpn.ui.state.SerenityStateHolder]
- * knows `libbox.aar` is bundled without spinning up a [CommandServer] outside `:bg`.
+ * knows `libbox.aar` is bundled without starting a [CommandServer] outside `:bg`.
  */
 class LibboxAvailabilityBridge : VpnCoreBridge {
     override val isAvailable: Boolean = true
@@ -63,7 +66,7 @@ class LibboxAvailabilityBridge : VpnCoreBridge {
 }
 
 /**
- * Production `libbox` (`sing-box-lx 1.14.9-lx.56`) bridge wired directly against the
+ * Clean `libbox` (`sing-box-lx 1.14.9-lx.56`) bridge wired directly against the
  * verified `io.nekohasekai.libbox.*` API inside `app/libs/libbox.aar`.
  */
 class LibboxVpnCoreBridge(
@@ -82,7 +85,12 @@ class LibboxVpnCoreBridge(
     private var commandServer: CommandServer? = null
     private var tunPfd: ParcelFileDescriptor? = null
     private var interfaceCallback: ConnectivityManager.NetworkCallback? = null
+
+    @Volatile
     private var currentInterfaceListener: InterfaceUpdateListener? = null
+
+    @Volatile
+    private var lastInterfaceName: String? = null
 
     private fun ensureLibboxSetup() {
         if (libboxInitialized) return
@@ -104,6 +112,7 @@ class LibboxVpnCoreBridge(
     }
 
     override fun checkConfig(configJson: String): Result<Unit> = runCatching {
+        require(configJson.isNotBlank()) { "empty config" }
         ensureLibboxSetup()
         Libbox.checkConfig(configJson)
     }
@@ -111,18 +120,23 @@ class LibboxVpnCoreBridge(
     override fun start(configJson: String, tunFd: Int): Result<Unit> = runCatching {
         ensureLibboxSetup()
         synchronized(lock) {
-            val server = commandServer ?: CommandServer(this, this).also {
+            val server = commandServer ?: Libbox.newCommandServer(this, this).also {
                 it.start()
                 commandServer = it
             }
+            val excluded = buildExcludedPackageList()
             val overrides = OverrideOptions().apply {
                 autoRedirect = false
-                val excluded = buildExcludedPackageList()
                 if (excluded.isNotEmpty()) {
                     excludePackage = ListStringIterator(excluded)
                 }
             }
-            server.startOrReloadService(configJson, overrides)
+            try {
+                server.startOrReloadService(configJson, overrides)
+            } catch (t: Throwable) {
+                resetLocked()
+                throw t
+            }
         }
     }
 
@@ -132,13 +146,24 @@ class LibboxVpnCoreBridge(
 
     override fun stop() {
         synchronized(lock) {
-            unregisterDefaultInterfaceMonitor()
-            lastInterfaceName = null
-            runCatching { commandServer?.closeService() }
-            runCatching { commandServer?.close() }
-            commandServer = null
-            runCatching { tunPfd?.close() }
-            tunPfd = null
+            resetLocked()
+        }
+    }
+
+    private fun resetLocked() {
+        currentInterfaceListener = null
+        unregisterDefaultInterfaceMonitor()
+        lastInterfaceName = null
+        val server = commandServer
+        commandServer = null
+        val pfd = tunPfd
+        tunPfd = null
+        try {
+            runCatching { server?.closeService() }
+            runCatching { server?.close() }
+        } finally {
+            // Close TUN fd immediately so Android removes the VPN interface without lingering.
+            runCatching { pfd?.close() }
         }
     }
 
@@ -170,14 +195,12 @@ class LibboxVpnCoreBridge(
             .setSession("serenity")
             .setMtu(options.mtu.takeIf { it in 1280..9000 } ?: 1400)
 
-        val addedAddresses = mutableListOf<java.net.InetAddress>()
+        val addedAddresses = mutableListOf<InetAddress>()
         val inet4 = options.inet4Address
         while (inet4 != null && inet4.hasNext()) {
             val p = inet4.next()
             builder.addAddress(p.address(), p.prefix())
-            runCatching { java.net.InetAddress.getByName(p.address()) }.getOrNull()?.let {
-                addedAddresses.add(it)
-            }
+            runCatching { InetAddress.getByName(p.address()) }.getOrNull()?.let(addedAddresses::add)
         }
         var hasIpv6Address = false
         val inet6 = options.inet6Address
@@ -185,9 +208,7 @@ class LibboxVpnCoreBridge(
             val p = inet6.next()
             if (runCatching { builder.addAddress(p.address(), p.prefix()) }.isSuccess) {
                 hasIpv6Address = true
-                runCatching { java.net.InetAddress.getByName(p.address()) }.getOrNull()?.let {
-                    addedAddresses.add(it)
-                }
+                runCatching { InetAddress.getByName(p.address()) }.getOrNull()?.let(addedAddresses::add)
             }
         }
 
@@ -204,92 +225,51 @@ class LibboxVpnCoreBridge(
             customRoutes6.add(p.address() to p.prefix())
         }
 
-        val dnsAddresses = mutableListOf<java.net.InetAddress>()
+        val dnsAddresses = mutableListOf<InetAddress>()
         if (options.autoRoute) {
             val dnsIt = runCatching { options.dnsServerAddress }.getOrNull()
             while (dnsIt != null && dnsIt.hasNext()) {
                 val dns = dnsIt.next()
-                if (dns.isNotBlank()) {
-                    if (runCatching { builder.addDnsServer(dns) }.isSuccess) {
-                        runCatching { java.net.InetAddress.getByName(dns) }.getOrNull()?.let {
-                            dnsAddresses.add(it)
-                        }
-                    }
+                if (dns.isNotBlank() && runCatching { builder.addDnsServer(dns) }.isSuccess) {
+                    runCatching { InetAddress.getByName(dns) }.getOrNull()?.let(dnsAddresses::add)
                 }
             }
-            if (dnsAddresses.isEmpty()) {
-                if (runCatching { builder.addDnsServer("172.19.0.2") }.isSuccess) {
-                    runCatching { java.net.InetAddress.getByName("172.19.0.2") }.getOrNull()?.let {
-                        dnsAddresses.add(it)
-                    }
-                }
+            if (dnsAddresses.isEmpty() && runCatching { builder.addDnsServer("172.19.0.2") }.isSuccess) {
+                runCatching { InetAddress.getByName("172.19.0.2") }.getOrNull()?.let(dnsAddresses::add)
             }
             if (customRoutes4.isNotEmpty()) {
-                for ((addr, prefix) in customRoutes4) {
-                    runCatching { builder.addRoute(addr, prefix) }
-                }
+                for ((addr, prefix) in customRoutes4) runCatching { builder.addRoute(addr, prefix) }
             } else {
                 builder.addRoute("0.0.0.0", 0)
             }
             if (customRoutes6.isNotEmpty()) {
-                for ((addr, prefix) in customRoutes6) {
-                    runCatching { builder.addRoute(addr, prefix) }
-                }
+                for ((addr, prefix) in customRoutes6) runCatching { builder.addRoute(addr, prefix) }
             } else if (hasIpv6Address) {
                 runCatching { builder.addRoute("::", 0) }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val protectedIps = addedAddresses + dnsAddresses
-                val ex4 = options.inet4RouteExcludeAddress
-                while (ex4 != null && ex4.hasNext()) {
-                    val p = ex4.next()
-                    runCatching {
-                        val ipPrefix = android.net.IpPrefix(
-                            java.net.InetAddress.getByName(p.address()),
-                            p.prefix(),
-                        )
-                        if (protectedIps.none { ipPrefix.contains(it) }) {
-                            builder.excludeRoute(ipPrefix)
-                        }
-                    }
-                }
-                val ex6 = options.inet6RouteExcludeAddress
-                while (ex6 != null && ex6.hasNext()) {
-                    val p = ex6.next()
-                    runCatching {
-                        val ipPrefix = android.net.IpPrefix(
-                            java.net.InetAddress.getByName(p.address()),
-                            p.prefix(),
-                        )
-                        if (protectedIps.none { ipPrefix.contains(it) }) {
-                            builder.excludeRoute(ipPrefix)
-                        }
-                    }
-                }
+                applyExcludePrefixes(builder, options.inet4RouteExcludeAddress, protectedIps)
+                applyExcludePrefixes(builder, options.inet6RouteExcludeAddress, protectedIps)
             }
         } else {
             runCatching { builder.addDnsServer("172.19.0.2") }
             builder.addRoute("0.0.0.0", 0)
-            if (hasIpv6Address) {
-                runCatching { builder.addRoute("::", 0) }
-            }
+            if (hasIpv6Address) runCatching { builder.addRoute("::", 0) }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             builder.setMetered(false)
         }
 
-        val excluded = buildExcludedPackageList()
+        val allExcluded = LinkedHashSet(buildExcludedPackageList())
         val optExclude = options.excludePackage
-        val allExcluded = LinkedHashSet<String>(excluded)
         while (optExclude != null && optExclude.hasNext()) {
             val pkg = optExclude.next()
             if (pkg.isNotBlank()) allExcluded.add(pkg)
         }
         if (allExcluded.isNotEmpty()) {
-            for (pkg in allExcluded) {
-                runCatching { builder.addDisallowedApplication(pkg) }
-            }
+            for (pkg in allExcluded) runCatching { builder.addDisallowedApplication(pkg) }
         } else {
             val optInclude = options.includePackage
             while (optInclude != null && optInclude.hasNext()) {
@@ -302,11 +282,36 @@ class LibboxVpnCoreBridge(
 
         val pfd = builder.establish()
             ?: throw IllegalStateException("VpnService.Builder.establish() returned null")
+
+        connectivityManager?.let { cm ->
+            AndroidNetworkHelper.findUnderlyingNetwork(cm)?.let { net ->
+                runCatching { vpnService.setUnderlyingNetworks(arrayOf(net)) }
+            }
+        }
+
         synchronized(lock) {
             runCatching { tunPfd?.close() }
             tunPfd = pfd
         }
+        Log.i("libbox", "openTun ok fd=${pfd.fd} mtu=${options.mtu} ipv6=$hasIpv6Address excluded=${allExcluded.size}")
         return pfd.fd
+    }
+
+    private fun applyExcludePrefixes(
+        builder: VpnService.Builder,
+        iterator: io.nekohasekai.libbox.RoutePrefixIterator?,
+        protectedIps: List<InetAddress>,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        while (iterator != null && iterator.hasNext()) {
+            val p = iterator.next()
+            runCatching {
+                val prefix = android.net.IpPrefix(InetAddress.getByName(p.address()), p.prefix())
+                if (protectedIps.none { prefix.contains(it) }) {
+                    builder.excludeRoute(prefix)
+                }
+            }
+        }
     }
 
     private fun buildExcludedPackageList(): List<String> {
@@ -322,24 +327,29 @@ class LibboxVpnCoreBridge(
         currentInterfaceListener = listener
         lastInterfaceName = null
         val cm = connectivityManager ?: return
-        runCatching { pushCurrentDefaultInterface(cm, listener, findUnderlyingNetwork(cm)) }
         unregisterDefaultInterfaceMonitor()
+        runCatching {
+            pushCurrentDefaultInterface(cm, listener, AndroidNetworkHelper.findUnderlyingNetwork(cm))
+        }
         val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                if (currentInterfaceListener !== listener) return
                 pushCurrentDefaultInterface(cm, listener, network)
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (currentInterfaceListener !== listener) return
                 if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
                 pushCurrentDefaultInterface(cm, listener, network)
             }
 
             override fun onLost(network: Network) {
-                val next = findUnderlyingNetwork(cm)
+                if (currentInterfaceListener !== listener) return
+                val next = AndroidNetworkHelper.findUnderlyingNetwork(cm)
                 pushCurrentDefaultInterface(cm, listener, next)
             }
         }
@@ -348,22 +358,6 @@ class LibboxVpnCoreBridge(
             interfaceCallback = callback
         }
     }
-
-    private fun findUnderlyingNetwork(cm: ConnectivityManager): Network? = runCatching {
-        val all = cm.allNetworks
-        var fallback: Network? = null
-        for (net in all) {
-            val caps = runCatching { cm.getNetworkCapabilities(net) }.getOrNull() ?: continue
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
-            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
-            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return@runCatching net
-            if (fallback == null) fallback = net
-        }
-        fallback
-    }.getOrNull()
-
-    @Volatile
-    private var lastInterfaceName: String? = null
 
     private fun pushCurrentDefaultInterface(
         cm: ConnectivityManager,
@@ -392,11 +386,8 @@ class LibboxVpnCoreBridge(
             -1
         }
         val expensive = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
-        val constrained = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED) == false && expensive
-        } else {
-            false
-        }
+        val constrained = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED) == false
+        Log.i("libbox", "defaultInterface=$ifName index=$ifIndex expensive=$expensive constrained=$constrained")
         listener.updateDefaultInterface(ifName, ifIndex, expensive, constrained)
     }
 
@@ -414,54 +405,10 @@ class LibboxVpnCoreBridge(
         unregisterDefaultInterfaceMonitor()
     }
 
-    override fun getInterfaces(): NetworkInterfaceIterator {
-        val list = mutableListOf<NetworkInterface>()
-        val raw = runCatching { JavaNetworkInterface.getNetworkInterfaces() }.getOrNull()
-        if (raw != null) {
-            for (iface in Collections.list(raw)) {
-                val addresses = iface.interfaceAddresses
-                    .mapNotNull { ia ->
-                        val addr = ia.address
-                        val host = when (addr) {
-                            is Inet4Address -> addr.hostAddress
-                            is Inet6Address -> addr.hostAddress?.substringBefore('%')
-                            else -> null
-                        } ?: return@mapNotNull null
-                        "$host/${ia.networkPrefixLength}"
-                    }
-                if (addresses.isEmpty()) continue
-                val libIf = NetworkInterface().apply {
-                    index = iface.index
-                    mtu = runCatching { iface.mtu }.getOrDefault(1500)
-                    name = iface.name.orEmpty()
-                    this.addresses = ListStringIterator(addresses)
-                    flags = buildFlags(iface)
-                    type = inferInterfaceType(iface.name.orEmpty())
-                }
-                list.add(libIf)
-            }
-        }
-        return ListNetworkInterfaceIterator(list)
-    }
-
-    private fun buildFlags(iface: JavaNetworkInterface): Int {
-        var f = 0
-        runCatching {
-            if (iface.isUp) f = f or 1
-            if (iface.isLoopback) f = f or 8
-            if (iface.isPointToPoint) f = f or 16
-            if (iface.supportsMulticast()) f = f or 32
-        }
-        return f
-    }
-
-    private fun inferInterfaceType(name: String): Int = when {
-        name.startsWith("wlan") || name.startsWith("ap") -> Libbox.InterfaceTypeWIFI
-        name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("pdp") ->
-            Libbox.InterfaceTypeCellular
-        name.startsWith("eth") -> Libbox.InterfaceTypeEthernet
-        else -> Libbox.InterfaceTypeOther
-    }
+    override fun getInterfaces(): NetworkInterfaceIterator =
+        ListNetworkInterfaceIterator(
+            AndroidNetworkHelper.collectPhysicalInterfaces(connectivityManager) { ListStringIterator(it) },
+        )
 
     override fun includeAllNetworks(): Boolean = false
 
@@ -470,31 +417,26 @@ class LibboxVpnCoreBridge(
     override fun localDNSTransport(): LocalDNSTransport = object : LocalDNSTransport {
         override fun raw(): Boolean = false
 
-        override fun exchange(ctx: io.nekohasekai.libbox.ExchangeContext, message: ByteArray) {
+        override fun exchange(ctx: ExchangeContext, message: ByteArray) {
             ctx.errnoCode(OsConstants.ENOSYS)
         }
 
-        override fun lookup(
-            ctx: io.nekohasekai.libbox.ExchangeContext,
-            network: String,
-            domain: String,
-        ) {
+        override fun lookup(ctx: ExchangeContext, network: String, domain: String) {
             val cleanDomain = domain.trimEnd('.')
             if (cleanDomain.isBlank()) {
                 ctx.errorCode(3)
                 return
             }
-            val cm = connectivityManager
-            val underlying = cm?.let { findUnderlyingNetwork(it) }
+            val underlying = connectivityManager?.let { AndroidNetworkHelper.findUnderlyingNetwork(it) }
             try {
                 val resolved = if (underlying != null) {
                     underlying.getAllByName(cleanDomain)
                 } else {
-                    java.net.InetAddress.getAllByName(cleanDomain)
+                    InetAddress.getAllByName(cleanDomain)
                 }
                 val filtered = when (network) {
                     "ip4" -> resolved.filterIsInstance<Inet4Address>()
-                    "ip6" -> resolved.filterIsInstance<Inet6Address>()
+                    "ip6" -> resolved.filterIsInstance<java.net.Inet6Address>()
                     else -> resolved.toList()
                 }
                 val ips = filtered.mapNotNull { it.hostAddress?.substringBefore('%') }
@@ -503,10 +445,10 @@ class LibboxVpnCoreBridge(
                 } else {
                     ctx.success(ips.joinToString("\n"))
                 }
-            } catch (_: java.net.UnknownHostException) {
+            } catch (_: UnknownHostException) {
                 ctx.errorCode(3)
             } catch (t: Throwable) {
-                android.util.Log.w("libbox", "localDNS lookup failed for $cleanDomain: ${t.message}")
+                Log.w("libbox", "localDNS lookup failed for $cleanDomain: ${t.message}")
                 ctx.errnoCode(OsConstants.EIO)
             }
         }
@@ -525,8 +467,8 @@ class LibboxVpnCoreBridge(
             val uid = runCatching {
                 cm.getConnectionOwnerUid(
                     if (ipProtocol == 0) OsConstants.IPPROTO_TCP else ipProtocol,
-                    java.net.InetSocketAddress(sourceAddress, sourcePort),
-                    java.net.InetSocketAddress(destinationAddress, destinationPort),
+                    InetSocketAddress(sourceAddress, sourcePort),
+                    InetSocketAddress(destinationAddress, destinationPort),
                 )
             }.getOrDefault(-1)
             if (uid >= 0) {
@@ -584,7 +526,7 @@ class LibboxVpnCoreBridge(
     }
     override fun triggerNativeCrash() = Unit
     override fun writeDebugMessage(message: String) {
-        if (message.isNotBlank()) android.util.Log.d("libbox", message)
+        if (message.isNotBlank()) Log.d("libbox", message)
     }
 
     private class ListStringIterator(items: List<String>) : StringIterator {
@@ -603,6 +545,7 @@ class LibboxVpnCoreBridge(
 
     companion object {
         private val INIT_LOCK = Any()
+
         @Volatile
         private var libboxInitialized: Boolean = false
     }

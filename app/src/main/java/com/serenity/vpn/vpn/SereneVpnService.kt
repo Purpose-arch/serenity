@@ -27,15 +27,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Hardened background `:bg` VpnService (`specialUse`):
+ * Background `:bg` VpnService (`specialUse`):
  * - Immediate `startForeground()` (<5s OS deadline) with persistent ongoing notification
- *   featuring chronometer uptime and Disconnect / Reconnect actions
- * - `START_STICKY` + `onTaskRemoved()` AlarmManager restart scheduler
- * - Periodic [VpnWatchdogReceiver] heartbeat + [VpnBootReceiver] reboot/update restore
+ * - Clean stop-before-start lifecycle to avoid hot-reload TUN fd races
+ * - `START_STICKY` + `onTaskRemoved()` AlarmManager restart + [VpnWatchdogReceiver] heartbeat
  * - Timed `PARTIAL_WAKE_LOCK` during tunnel handshake / reconnect
- * - In-service [ConnectivityManager.NetworkCallback] to track network switches when UI is closed
+ * - In-service [ConnectivityManager.NetworkCallback] for network changes when UI is closed
  * - [CrashLoopBreaker] (3 failures / 60s) and [VpnLifecycleLog] ring buffer
- * - `ACTION_SCREEN_OFF` / `ACTION_SCREEN_ON` tracking to avoid draining battery
  */
 class SereneVpnService : VpnService() {
     private val lifecycleLog = VpnLifecycleLog()
@@ -50,12 +48,14 @@ class SereneVpnService : VpnService() {
     @Volatile
     private var currentBypassPackages: List<String> = emptyList()
     private var tunInterface: ParcelFileDescriptor? = null
+
     @Volatile
     private var isRunning: Boolean = false
     private var screenReceiverRegistered: Boolean = false
     private var netCallbackRegistered: Boolean = false
     private var lastPingCheckMs: Long = 0L
     private var connectedSinceMs: Long = 0L
+
     @Volatile
     private var activeLabel: String = ""
     private var wakeLock: PowerManager.WakeLock? = null
@@ -71,9 +71,7 @@ class SereneVpnService : VpnService() {
                     (coreBridge as? LibboxVpnCoreBridge)?.onScreenStateChanged(true)
                     val stale = System.currentTimeMillis() - lastPingCheckMs >= PING_STALE_MS
                     lifecycleLog.record("SCREEN_ON", if (stale) "resume_urltest" else "skip_fresh_cache")
-                    if (stale) {
-                        lastPingCheckMs = System.currentTimeMillis()
-                    }
+                    if (stale) lastPingCheckMs = System.currentTimeMillis()
                 }
             }
         }
@@ -90,8 +88,7 @@ class SereneVpnService : VpnService() {
 
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
-            val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            if (validated && isRunning) {
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) && isRunning) {
                 lifecycleLog.record("NET_VALIDATED")
             }
         }
@@ -167,6 +164,12 @@ class SereneVpnService : VpnService() {
                 val configJson = runCatching {
                     if (configFile.exists()) configFile.readText(Charsets.UTF_8) else ""
                 }.getOrDefault("")
+                if (configJson.isBlank()) {
+                    lifecycleLog.record("CONFIG_EMPTY")
+                    broadcastState(STATE_ERROR, error = "empty config")
+                    if (!isRunning) stopSelf()
+                    return@execute
+                }
                 val mtu = explicitMtu ?: extractMtuFromConfig(configJson) ?: 1400
 
                 val preflight = coreBridge.checkConfig(configJson)
@@ -179,6 +182,12 @@ class SereneVpnService : VpnService() {
                     broadcastState(STATE_ERROR, error = errMsg)
                     if (!isRunning) stopSelf()
                     return@execute
+                }
+
+                // Always tear down any previous tunnel cleanly before starting a fresh one
+                // to prevent hot-reload TUN fd races inside libbox.
+                if (isRunning) {
+                    stopTunnel(broadcast = false)
                 }
 
                 VpnKeepAlive.setDesiredConnected(this, true)
@@ -309,8 +318,7 @@ class SereneVpnService : VpnService() {
     private fun unregisterNetworkCallback() {
         if (!netCallbackRegistered) return
         runCatching {
-            val cm = getSystemService(ConnectivityManager::class.java)
-            cm?.unregisterNetworkCallback(networkCallback)
+            getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback)
         }
         netCallbackRegistered = false
     }

@@ -6,6 +6,7 @@ import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
 import com.serenity.vpn.core.model.RouteMode
 import com.serenity.vpn.core.parser.Base64AndUrl
+import com.serenity.vpn.vpn.AndroidNetworkHelper
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -19,15 +20,15 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * Deterministic `sing-box 1.14+` JSON generator implementing the exact Serenity spec:
- * - Full protocol outbounds from [Node.rawParams] (`vless`, `vmess`, `trojan`,
- *   `shadowsocks`, `hysteria2`, `tuic`, `wireguard`) with TLS, Reality, uTLS, WS/gRPC/HTTP
- * - `mixed` TUN stack, clamped MTU (1280..1500, RFC 8200 floor)
- * - `FakeIP` with LAN, `.home.arpa` (RFC 8375), and captive-portal bypass
- * - IPv4/IPv6 private & multicast route exclusions to avoid TUN loops
- * - `sniff` (300ms) first rule, `package_name` strictly in `route.rules`
- * - Optional `anti-quic` (UDP/443 reject on routed traffic only)
- * - Zero open local SOCKS/HTTP/Clash API ports on `127.0.0.1`
+ * Deterministic `sing-box 1.14+` JSON generator:
+ * - Full protocol outbounds (`vless`, `vmess`, `trojan`, `shadowsocks`, `hysteria2`, `tuic`)
+ *   with TLS, Reality (defaulting uTLS to `chrome`), WS/gRPC/HTTPUpgrade/HTTP transports
+ * - Skips legacy `wireguard` outbounds (removed in sing-box 1.14) so one WG link never breaks
+ *   the whole subscription config
+ * - Userspace `gvisor` TUN stack for universal Android kernel compatibility
+ * - Safe FakeIP (disabled in DIRECT mode), private/LAN/captive-portal bypass, no IP in TLS SNI
+ * - `auto_detect_interface` + `default_domain_resolver: local-dns` to prevent TUN loops
+ * - Zero open local SOCKS/HTTP/Clash API ports
  */
 object SingBoxConfigGenerator {
     private val compactJson = Json { prettyPrint = false }
@@ -36,6 +37,15 @@ object SingBoxConfigGenerator {
     const val DEFAULT_URL_TEST_INTERVAL = "5m"
     const val DEFAULT_URL_TEST_IDLE_TIMEOUT = "30m"
     const val DEFAULT_URL_TEST_TOLERANCE_MS = 150
+
+    private val SUPPORTED_OUTBOUND_PROTOCOLS = setOf(
+        NodeProtocol.VLESS,
+        NodeProtocol.VMESS,
+        NodeProtocol.TROJAN,
+        NodeProtocol.SHADOWSOCKS,
+        NodeProtocol.HYSTERIA2,
+        NodeProtocol.TUIC,
+    )
 
     fun generate(
         settings: AppSettings,
@@ -46,9 +56,15 @@ object SingBoxConfigGenerator {
         localRulesDir: String,
         preferredDefaultTag: String? = null,
     ): String {
-        val uniqueNodes = allNodes.distinctBy { it.tag }
-        val uniqueGroupTags = activeGroupNodes.map { it.tag }.distinct()
+        val uniqueNodes = allNodes
+            .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
+            .distinctBy { it.tag }
+        val uniqueGroupTags = activeGroupNodes
+            .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
+            .map { it.tag }
+            .distinct()
         val safeMtu = settings.tunMtu.coerceIn(1280, 1500)
+        val useFakeIp = settings.fakeIpEnabled && settings.routeMode != RouteMode.DIRECT
         val hasBlockedGeoip = localRulesDir.isNotBlank() && File(localRulesDir, "russia-blocked-geoip.srs").isFile
         val hasAntizapret = localRulesDir.isNotBlank() && File(localRulesDir, "antizapret.srs").isFile
         val hasRussiaDomains = localRulesDir.isNotBlank() && File(localRulesDir, "russia-domains.srs").isFile
@@ -68,14 +84,14 @@ object SingBoxConfigGenerator {
 
         val root = buildJsonObject {
             putJsonObject("log") {
-                put("level", "warn")
+                put("level", "info")
             }
 
             putJsonObject("experimental") {
                 putJsonObject("cache_file") {
                     put("enabled", true)
                     put("path", "cache.db")
-                    put("store_fakeip", settings.fakeIpEnabled)
+                    put("store_fakeip", useFakeIp)
                     put("store_rdrc", true)
                 }
             }
@@ -85,15 +101,17 @@ object SingBoxConfigGenerator {
                 putJsonArray("servers") {
                     addJsonObject {
                         put("tag", "remote-dns")
-                        put("type", "udp")
+                        put("type", "https")
                         put("server", "1.1.1.1")
+                        put("server_port", 443)
+                        put("path", "/dns-query")
                         put("detour", "proxy")
                     }
                     addJsonObject {
                         put("tag", "local-dns")
                         put("type", "local")
                     }
-                    if (settings.fakeIpEnabled) {
+                    if (useFakeIp) {
                         addJsonObject {
                             put("tag", "fakeip")
                             put("type", "fakeip")
@@ -114,7 +132,7 @@ object SingBoxConfigGenerator {
                         }
                         put("server", "local-dns")
                     }
-                    if (settings.fakeIpEnabled) {
+                    if (useFakeIp) {
                         addJsonObject {
                             putJsonArray("query_type") {
                                 add("A")
@@ -124,7 +142,7 @@ object SingBoxConfigGenerator {
                         }
                     }
                 }
-                put("final", "remote-dns")
+                put("final", if (settings.routeMode == RouteMode.DIRECT) "local-dns" else "remote-dns")
             }
 
             putJsonArray("inbounds") {
@@ -132,7 +150,7 @@ object SingBoxConfigGenerator {
                     put("type", "tun")
                     put("tag", "tun-in")
                     put("mtu", safeMtu)
-                    put("stack", "mixed")
+                    put("stack", "gvisor")
                     put("auto_route", true)
                     put("strict_route", false)
                     putJsonArray("address") {
@@ -237,6 +255,10 @@ object SingBoxConfigGenerator {
                         put("action", "hijack-dns")
                     }
                     addJsonObject {
+                        put("port", 53)
+                        put("action", "hijack-dns")
+                    }
+                    addJsonObject {
                         put("ip_is_private", true)
                         put("outbound", "direct")
                     }
@@ -291,7 +313,9 @@ object SingBoxConfigGenerator {
     private fun JsonObjectBuilder.writeNodeOutbound(node: Node) {
         val p = node.rawParams
         val auth = Base64AndUrl.decodeFragment(p["auth"])
-        val sni = p["sni"].orEmpty().ifBlank { node.server }
+        val sni = p["sni"].orEmpty().ifBlank {
+            node.server.takeUnless { AndroidNetworkHelper.isIpLiteral(it) }.orEmpty()
+        }
         val security = p["security"].orEmpty().lowercase()
         val netType = p["type"].orEmpty().ifBlank { node.transport }.lowercase()
 
@@ -299,7 +323,13 @@ object SingBoxConfigGenerator {
         put("tag", node.tag)
         put("server", node.server)
         put("server_port", node.port)
-        if (node.protocol in setOf(NodeProtocol.VLESS, NodeProtocol.VMESS, NodeProtocol.TROJAN, NodeProtocol.SHADOWSOCKS)) {
+        if (node.protocol in setOf(
+                NodeProtocol.VLESS,
+                NodeProtocol.VMESS,
+                NodeProtocol.TROJAN,
+                NodeProtocol.SHADOWSOCKS,
+            )
+        ) {
             put("connect_timeout", "5s")
         }
 
@@ -359,10 +389,7 @@ object SingBoxConfigGenerator {
                 }
                 writeTlsIfNeeded(p, sni, security, forceTls = true)
             }
-            NodeProtocol.WIREGUARD -> {
-                if (auth.isNotBlank()) put("private_key", auth)
-                p["publickey"]?.takeIf { it.isNotBlank() }?.let { put("peer_public_key", it) }
-            }
+            NodeProtocol.WIREGUARD -> Unit
         }
     }
 
@@ -375,14 +402,14 @@ object SingBoxConfigGenerator {
         if (!forceTls && security != "tls" && security != "reality") return
         val insecure = p["insecure"] == "1" || p["insecure"].equals("true", true) ||
             p["allowInsecure"] == "1" || p["allowInsecure"].equals("true", true)
-        val fp = p["fp"].orEmpty()
+        val fp = p["fp"].orEmpty().ifBlank { if (security == "reality") "chrome" else "" }
         val alpnList = p["alpn"].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val pbk = p["pbk"].orEmpty()
         val sid = p["sid"].orEmpty()
 
         putJsonObject("tls") {
             put("enabled", true)
-            put("server_name", sni)
+            if (sni.isNotBlank()) put("server_name", sni)
             if (insecure) put("insecure", true)
             if (alpnList.isNotEmpty()) {
                 putJsonArray("alpn") { alpnList.forEach { add(it) } }
