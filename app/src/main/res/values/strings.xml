@@ -5,10 +5,119 @@
     <string name="tab_servers">servers</string>
     <string name="tab_subscriptions">subs</string>
     <string name="tab_settings">settings</string>
+
     <string name="status_connected">connected</string>
     <string name="status_connecting">connecting</string>
+    <string name="status_disconnecting">disconnecting</string>
     <string name="status_disconnected">disconnected</string>
+    <string name="status_error">error</string>
+    <string name="status_ready">ready</string>
+    <string name="status_loading">loading…</string>
+    <string name="status_no_subs">no subs</string>
+    <string name="status_auto_count">auto (%1$d)</string>
+    <string name="status_rule_auto">%1$s · auto</string>
+
     <string name="mode_auto">auto</string>
     <string name="mode_manual">manual</string>
-    <string name="vpn_channel_name">vpn connection</string>
+
+    <string name="net_wifi">wi-fi</string>
+    <string name="net_lte">lte</string>
+    <string name="net_portal">portal</string>
+    <string name="net_other">net</string>
+    <string name="net_all">all</string>
+
+    <string name="action_save">save</string>
+    <string name="action_cancel">cancel</string>
+    <string name="action_delete">delete</string>
+    <string name="action_done">done (%1$d)</string>
+    <string name="action_refresh">refresh</string>
+    <string name="action_import">import</string>
+    <string name="action_disconnect">stop</string>
+    <string name="action_reconnect">retry</string>
+    <string name="action_add_sub">add</string>
+    <string name="action_new_subgroup">new group</string>
+
+    <string name="servers_all_count">all (%1$d)</string>
+    <string name="servers_fallback_notice">fallback list</string>
+    <string name="servers_empty">no servers yet</string>
+    <string name="servers_ms">%1$d ms</string>
+    <string name="servers_ms_unknown">—</string>
+
+    <string name="subs_empty">tap + to add link, base64 or uri</string>
+    <string name="subs_nodes_count">%1$d</string>
+    <string name="subs_hwid_on">hwid on</string>
+    <string name="subs_hwid_off">hwid off</string>
+    <string name="subs_routing_on">routing on</string>
+    <string name="subs_routing_off">routing off</string>
+    <string name="subs_dialog_title">add sub</string>
+    <string name="subs_dialog_name_hint">name</string>
+    <string name="subs_dialog_payload_hint">link, base64 or uri</string>
+
+    <string name="subgroup_new_title">new group</string>
+    <string name="subgroup_edit_title">edit group</string>
+    <string name="subgroup_name_hint">name</string>
+    <string name="subgroup_default_name">group</string>
+    <string name="subgroup_scope_label">network</string>
+    <string name="subgroup_mode_label">countries</string>
+    <string name="subgroup_countries_include">include</string>
+    <string name="subgroup_countries_exclude">exclude</string>
+    <string name="subgroup_keywords_hint">keywords</string>
+    <string name="subgroup_protocols_label">protocols</string>
+    <string name="subgroup_subs_label">subs</string>
+    <string name="subgroup_preview_count">%1$d / %2$d</string>
+
+    <string name="settings_routing">routing</string>
+    <string name="settings_route_rule">rule</string>
+    <string name="settings_route_global">global</string>
+    <string name="settings_route_direct">direct</string>
+    <string name="settings_private_dns_conflict">private dns conflict</string>
+    <string name="settings_network_dns">network</string>
+    <string name="settings_fakeip">fakeip</string>
+    <string name="settings_anti_quic">anti-quic</string>
+    <string name="settings_auto_connect">auto-connect</string>
+    <string name="settings_ipv6">ipv6</string>
+    <string name="settings_ipv6_off">off</string>
+    <string name="settings_ipv6_prefer_v4">v4</string>
+    <string name="settings_ipv6_auto">auto</string>
+    <string name="settings_ipv6_on">on</string>
+    <string name="settings_tun_mtu">mtu</string>
+    <string name="settings_rules_info">.srs: %1$d (12h)</string>
+    <string name="settings_bypass_section">bypass</string>
+    <string name="settings_app_exclusions">apps</string>
+    <string name="settings_battery_disable">ignore battery limits</string>
+    <string name="settings_battery_unrestricted">battery unrestricted</string>
+
+    <string name="settings_theme">theme</string>
+    <string name="settings_theme_auto">auto</string>
+    <string name="settings_theme_dark">dark</string>
+    <string name="settings_theme_light">light</string>
+    <string name="theme_ios_classic">ios classic</string>
+    <string name="theme_ios_26">ios 26</string>
+    <string name="theme_graphite">graphite</string>
+    <string name="theme_material_you">material you</string>
+    <string name="theme_oled_pure">oled black</string>
+
+    <string name="settings_language">language</string>
+    <string name="settings_lang_auto">auto</string>
+    <string name="settings_lang_ru">ru</string>
+    <string name="settings_lang_en">en</string>
+
+    <string name="bypass_title">bypass apps</string>
+    <string name="bypass_preset_ru">ru preset</string>
+    <string name="bypass_search_hint">search</string>
+
+    <string name="banner_preset_added">preset added</string>
+    <string name="banner_fetch_error">error: %1$s</string>
+    <string name="banner_no_valid_nodes">no nodes</string>
+    <string name="banner_nodes_added">+%1$d nodes</string>
+    <string name="banner_nodes_added_skipped">+%1$d (skip %2$d)</string>
+    <string name="banner_refresh_error">error: %1$s</string>
+    <string name="banner_refresh_empty">empty response</string>
+    <string name="banner_refresh_done">updated: %1$d</string>
+
+    <string name="vpn_channel_name">vpn</string>
+    <string name="vpn_channel_desc">keeps tunnel alive</string>
+    <string name="vpn_notif_connected">%1$s</string>
+    <string name="vpn_notif_reconnecting">reconnecting…</string>
+    <string name="vpn_notif_error">error</string>
 </resources>

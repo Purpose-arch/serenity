@@ -1,31 +1,130 @@
 package com.serenity.vpn.theme
 
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.serenity.vpn.core.model.ThemeMode
+import com.serenity.vpn.core.model.ThemePreset
 
 /**
- * Serene Design Code — concentric radii: 24.dp outer, 16.dp inner, 10.dp small, CircleShape capsules.
+ * Unified Design Law for Serenity — combines Apple HIG (iOS 26 Liquid Glass)
+ * concentric geometry and Material 3 Expressive 4.dp spatial grid.
+ *
+ * Every screen, card, header, row, modal, and bottom-bar clearance reads from here
+ * so zero arbitrary magic numbers drift across the app.
+ */
+object SereneTokens {
+    // 4.dp spatial grid
+    val Space4 = 4.dp
+    val Space8 = 8.dp
+    val Space12 = 12.dp
+    val Space16 = 16.dp
+    val Space20 = 20.dp
+    val Space24 = 24.dp
+
+    // Screen layout law (identical on every tab)
+    val ScreenPaddingH = 16.dp
+    val ScreenPaddingTop = 16.dp
+    val HeaderHeight = 44.dp
+    val HeaderTitleInset = 4.dp
+    val SectionGap = 16.dp
+    val ItemGap = 12.dp
+    val GroupGap = 3.dp
+
+    // Floating bottom bar law
+    val BottomBarHeight = 64.dp
+    val BottomBarMarginH = 20.dp
+    val BottomBarMarginV = 12.dp
+    val BottomBarPadding = 6.dp
+    val BottomBarClearance = BottomBarHeight + BottomBarMarginV * 2 + Space8
+
+    // Matte content card / row law
+    val CardPadding = 16.dp
+    val CardInnerGap = 12.dp
+    val RowPaddingH = 16.dp
+    val RowPaddingV = 14.dp
+    val RowMinHeight = 52.dp
+    val ProgressBarHeight = 4.dp
+
+    // Modal / dialog law (concentric: 28.dp outer - 12..16.dp inset -> 16.dp inner)
+    val DialogMarginH = 16.dp
+    val DialogPadding = 20.dp
+    val DialogGap = 12.dp
+    val DialogRadius = 28.dp
+
+    // Controls & icons (Apple HIG 44.dp minimum touch target)
+    val IconButtonSize = 44.dp
+    val SegmentedHeight = 44.dp
+    val SegmentedCompactHeight = 40.dp
+    val IconNav = 24.dp
+    val IconRow = 20.dp
+    val IconInline = 16.dp
+    val PillPaddingH = 14.dp
+    val PillPaddingV = 8.dp
+    val BadgePaddingH = 10.dp
+    val BadgePaddingV = 4.dp
+
+    // Home power orb law
+    val OrbStageSize = 264.dp
+    val OrbGlowSize = 208.dp
+    val OrbButtonSize = 176.dp
+    val OrbIconSize = 60.dp
+
+    /** Concentric inner radius law: R_inner = max(minRadius, R_outer - padding). */
+    fun concentric(outer: Dp, padding: Dp, minRadius: Dp = 8.dp): Dp =
+        (outer - padding).coerceAtLeast(minRadius)
+}
+
+/**
+ * Serene Design Code — concentric radii ported directly from SereneType:
+ * 24.dp outer, 16.dp inner, 10.dp small, 6.dp inner group corners, 3.dp gap.
  */
 object SereneShapes {
-    val Outer = RoundedCornerShape(24.dp)
-    val Inner = RoundedCornerShape(16.dp)
-    val Small = RoundedCornerShape(10.dp)
+    val OuterRadius = 24.dp
+    val InnerRadius = 16.dp
+    val SmallRadius = 10.dp
+    val GroupInnerRadius = 6.dp
+    val GroupGap = SereneTokens.GroupGap
+
+    val Modal = RoundedCornerShape(SereneTokens.DialogRadius)
+    val Outer = RoundedCornerShape(OuterRadius)
+    val Inner = RoundedCornerShape(InnerRadius)
+    val Small = RoundedCornerShape(SmallRadius)
     val Capsule = CircleShape
+
+    fun expressiveGroupShape(
+        index: Int,
+        count: Int,
+        outer: Dp = OuterRadius,
+        inner: Dp = GroupInnerRadius,
+    ): Shape = when {
+        count <= 1 -> RoundedCornerShape(outer)
+        index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
+        index == count - 1 -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = outer)
+        else -> RoundedCornerShape(inner)
+    }
 }
 
 @Immutable
@@ -33,115 +132,300 @@ data class SerenePalette(
     val isDark: Boolean,
     val background: Color,
     val surfaceGlass: Color,
+    val surfaceRow: Color,
+    val surfaceSubtle: Color,
     val surfaceElevated: Color,
     val rimTop: Color,
     val rimBottom: Color,
+    val specularLine: Color,
     val textPrimary: Color,
     val textSecondary: Color,
     val accent: Color,
     val accentSoft: Color,
     val connected: Color,
     val warning: Color,
+    val danger: Color,
     val glow: Color,
+    val ambientIdle: Color,
+    val ambientConnecting: Color,
+    val ambientConnected: Color,
+    val ambientError: Color,
 )
 
-private val DarkPalette = SerenePalette(
+/**
+ * Resolves exact SereneType color palettes for every [ThemePreset] and brightness.
+ */
+fun resolveSerenePalette(
+    context: Context,
+    preset: ThemePreset,
+    dark: Boolean,
+): SerenePalette = when (preset) {
+    ThemePreset.IOS_CLASSIC -> iosClassicPalette(dark)
+    ThemePreset.IOS_26_GLASS -> ios26GlassPalette(dark)
+    ThemePreset.GRAPHITE -> graphitePalette()
+    ThemePreset.MATERIAL_YOU -> materialYouPalette(context, dark)
+    ThemePreset.OLED_PURE -> oledPurePalette()
+}
+
+private fun iosClassicPalette(dark: Boolean): SerenePalette = if (dark) {
+    SerenePalette(
+        isDark = true,
+        background = Color(0xFF1C1C1E),
+        surfaceGlass = Color(0xD92C2C2E),
+        surfaceRow = Color(0xFF2C2C2E),
+        surfaceSubtle = Color(0xFF3A3A3C),
+        surfaceElevated = Color(0xFF2C2C2E),
+        rimTop = Color(0x1AFFFFFF),
+        rimBottom = Color(0x05FFFFFF),
+        specularLine = Color(0x28FFFFFF),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xFFEBEBF5).copy(alpha = 0.65f),
+        accent = Color(0xFF0A84FF),
+        accentSoft = Color(0x280A84FF),
+        connected = Color(0xFF30D158),
+        warning = Color(0xFFFFD60A),
+        danger = Color(0xFFFF453A),
+        glow = Color.White,
+        ambientIdle = Color(0xFF0A84FF),
+        ambientConnecting = Color(0xFF5E5CE6),
+        ambientConnected = Color(0xFF30D158),
+        ambientError = Color(0xFFFF9F0A),
+    )
+} else {
+    SerenePalette(
+        isDark = false,
+        background = Color(0xFFF2F2F7),
+        surfaceGlass = Color(0xE6FFFFFF),
+        surfaceRow = Color(0xFFFFFFFF),
+        surfaceSubtle = Color(0xFFE5E5EA),
+        surfaceElevated = Color(0xFFFFFFFF),
+        rimTop = Color(0x14000000),
+        rimBottom = Color(0x0A000000),
+        specularLine = Color(0xAAFFFFFF),
+        textPrimary = Color(0xFF000000),
+        textSecondary = Color(0xFF3C3C43).copy(alpha = 0.66f),
+        accent = Color(0xFF007AFF),
+        accentSoft = Color(0x1F007AFF),
+        connected = Color(0xFF34C759),
+        warning = Color(0xFFFF9500),
+        danger = Color(0xFFFF3B30),
+        glow = Color(0xFF007AFF),
+        ambientIdle = Color(0xFF007AFF),
+        ambientConnecting = Color(0xFF5856D6),
+        ambientConnected = Color(0xFF34C759),
+        ambientError = Color(0xFFFF9500),
+    )
+}
+
+private fun ios26GlassPalette(dark: Boolean): SerenePalette = if (dark) {
+    SerenePalette(
+        isDark = true,
+        background = Color(0xFF101115),
+        surfaceGlass = Color(0xCC1E2026),
+        surfaceRow = Color(0xFF1C1E24),
+        surfaceSubtle = Color(0xFF282B33),
+        surfaceElevated = Color(0xEB22242B),
+        rimTop = Color(0x26FFFFFF),
+        rimBottom = Color(0x0AFFFFFF),
+        specularLine = Color(0x3CD7F0FF),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xFFEBEBF5).copy(alpha = 0.60f),
+        accent = Color(0xFF0A84FF),
+        accentSoft = Color(0x2C0A84FF),
+        connected = Color(0xFF32D74B),
+        warning = Color(0xFFFFB454),
+        danger = Color(0xFFFF453A),
+        glow = Color.White,
+        ambientIdle = Color(0xFF1E3A6E),
+        ambientConnecting = Color(0xFF0A84FF),
+        ambientConnected = Color(0xFF10B981),
+        ambientError = Color(0xFFD97706),
+    )
+} else {
+    SerenePalette(
+        isDark = false,
+        background = Color(0xFFEAECEF),
+        surfaceGlass = Color(0xDEFFFFFF),
+        surfaceRow = Color(0xFFFFFFFF),
+        surfaceSubtle = Color(0xFFE0E3EB),
+        surfaceElevated = Color(0xF5FFFFFF),
+        rimTop = Color(0xCCFFFFFF),
+        rimBottom = Color(0x140F172A),
+        specularLine = Color(0xE6FFFFFF),
+        textPrimary = Color(0xFF0D0F14),
+        textSecondary = Color(0xFF3C3C43).copy(alpha = 0.64f),
+        accent = Color(0xFF007AFF),
+        accentSoft = Color(0x1F007AFF),
+        connected = Color(0xFF16A36A),
+        warning = Color(0xFFD97706),
+        danger = Color(0xFFE5484D),
+        glow = Color(0xFF007AFF),
+        ambientIdle = Color(0xFF6BA6FF),
+        ambientConnecting = Color(0xFF007AFF),
+        ambientConnected = Color(0xFF34D399),
+        ambientError = Color(0xFFF59E0B),
+    )
+}
+
+private fun graphitePalette(): SerenePalette = SerenePalette(
     isDark = true,
-    background = Color(0xFF0A0C10),
-    surfaceGlass = Color(0xCC161A22),
-    surfaceElevated = Color(0xE6202632),
-    rimTop = Color(0x40FFFFFF),
-    rimBottom = Color(0x0DFFFFFF),
-    textPrimary = Color(0xFFF3F5F8),
-    textSecondary = Color(0xFF939BA8),
-    accent = Color(0xFF6EA8FF),
-    accentSoft = Color(0x286EA8FF),
-    connected = Color(0xFF4CD495),
-    warning = Color(0xFFFFB454),
+    background = Color(0xFF18191C),
+    surfaceGlass = Color(0xDC2C2C2E),
+    surfaceRow = Color(0xFF262629),
+    surfaceSubtle = Color(0xFF343438),
+    surfaceElevated = Color(0xFF2C2C2E),
+    rimTop = Color(0x1AFFFFFF),
+    rimBottom = Color(0x05FFFFFF),
+    specularLine = Color(0x28FFFFFF),
+    textPrimary = Color(0xFFFFFFFF),
+    textSecondary = Color(0xFFD1D1D6).copy(alpha = 0.72f),
+    accent = Color(0xFF0A84FF),
+    accentSoft = Color(0x280A84FF),
+    connected = Color(0xFF30D158),
+    warning = Color(0xFFFFD60A),
+    danger = Color(0xFFFF453A),
     glow = Color.White,
+    ambientIdle = Color(0xFF242B38),
+    ambientConnecting = Color(0xFF0A84FF),
+    ambientConnected = Color(0xFF1C7A4A),
+    ambientError = Color(0xFF9A5A0A),
 )
 
-private val LightPalette = SerenePalette(
-    isDark = false,
-    background = Color(0xFFF2F4F8),
-    surfaceGlass = Color(0xD9FFFFFF),
-    surfaceElevated = Color(0xF2FFFFFF),
-    rimTop = Color(0xFFFFFFFF),
-    rimBottom = Color(0x1F0F172A),
-    textPrimary = Color(0xFF101318),
-    textSecondary = Color(0xFF646E7E),
-    accent = Color(0xFF2B75F5),
-    accentSoft = Color(0x1E2B75F5),
-    connected = Color(0xFF16A36A),
-    warning = Color(0xFFD97706),
-    glow = Color(0xFF2B75F5),
+private fun oledPurePalette(): SerenePalette = SerenePalette(
+    isDark = true,
+    background = Color(0xFF000000),
+    surfaceGlass = Color(0xEB141416),
+    surfaceRow = Color(0xFF141416),
+    surfaceSubtle = Color(0xFF202024),
+    surfaceElevated = Color(0xFF141416),
+    rimTop = Color(0xFF27272A),
+    rimBottom = Color(0xFF1D1D20),
+    specularLine = Color(0xFF3F3F46),
+    textPrimary = Color(0xFFF4F4F5),
+    textSecondary = Color(0xFFA1A1AA),
+    accent = Color(0xFF0A84FF),
+    accentSoft = Color(0x280A84FF),
+    connected = Color(0xFF30D158),
+    warning = Color(0xFFFFD60A),
+    danger = Color(0xFFFF453A),
+    glow = Color.White,
+    ambientIdle = Color(0xFF000000),
+    ambientConnecting = Color(0xFF062547),
+    ambientConnected = Color(0xFF06331F),
+    ambientError = Color(0xFF3A1F04),
 )
 
-val LocalSerenePalette = staticCompositionLocalOf { DarkPalette }
+private fun materialYouPalette(context: Context, dark: Boolean): SerenePalette {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return iosClassicPalette(dark)
+    val scheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val bg = if (dark) {
+        lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.08f)
+    } else {
+        lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.12f)
+    }
+    val row = if (dark) {
+        lerp(scheme.surfaceContainerHigh, scheme.secondaryContainer, 0.14f)
+    } else {
+        lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.04f)
+    }
+    return SerenePalette(
+        isDark = dark,
+        background = bg,
+        surfaceGlass = row.copy(alpha = if (dark) 0.86f else 0.90f),
+        surfaceRow = row,
+        surfaceSubtle = scheme.surfaceContainerHighest,
+        surfaceElevated = scheme.surfaceContainerHigh,
+        rimTop = scheme.outlineVariant.copy(alpha = if (dark) 0.28f else 0.34f),
+        rimBottom = scheme.outlineVariant.copy(alpha = 0.08f),
+        specularLine = scheme.outlineVariant.copy(alpha = 0.50f),
+        textPrimary = scheme.onSurface,
+        textSecondary = scheme.onSurfaceVariant,
+        accent = scheme.primary,
+        accentSoft = scheme.primary.copy(alpha = 0.18f),
+        connected = if (dark) Color(0xFF34D399) else Color(0xFF16A36A),
+        warning = if (dark) Color(0xFFFBBF24) else Color(0xFFD97706),
+        danger = scheme.error,
+        glow = scheme.primary,
+        ambientIdle = scheme.primaryContainer,
+        ambientConnecting = scheme.primary,
+        ambientConnected = scheme.tertiary,
+        ambientError = scheme.errorContainer,
+    )
+}
+
+val LocalSerenePalette = staticCompositionLocalOf { ios26GlassPalette(dark = true) }
 
 private val SereneTypography = Typography(
     displaySmall = TextStyle(
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.6).sp,
     ),
     headlineSmall = TextStyle(
         fontSize = 22.sp,
-        lineHeight = 28.sp,
+        lineHeight = 27.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.4).sp,
+        letterSpacing = (-0.45).sp,
     ),
     titleMedium = TextStyle(
-        fontSize = 17.sp,
-        lineHeight = 22.sp,
+        fontSize = 15.5.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = (-0.2).sp,
+        letterSpacing = (-0.25).sp,
     ),
     bodyLarge = TextStyle(
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
+        fontSize = 14.5.sp,
+        lineHeight = 19.sp,
         fontWeight = FontWeight.Normal,
-        letterSpacing = (-0.15).sp,
+        letterSpacing = (-0.2).sp,
     ),
     labelLarge = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 18.sp,
+        fontSize = 13.5.sp,
+        lineHeight = 17.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = (-0.2).sp,
+        letterSpacing = (-0.24).sp,
     ),
     labelMedium = TextStyle(
         fontSize = 12.sp,
-        lineHeight = 16.sp,
+        lineHeight = 15.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = (-0.1).sp,
+        letterSpacing = (-0.15).sp,
     ),
 )
 
 @Composable
 fun SerenityTheme(
     themeMode: ThemeMode = ThemeMode.AUTO,
+    themePreset: ThemePreset = ThemePreset.IOS_26_GLASS,
     content: @Composable () -> Unit,
 ) {
-    val useDark = when (themeMode) {
-        ThemeMode.AUTO -> isSystemInDarkTheme()
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
+    val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val useDark = when (themePreset) {
+        ThemePreset.GRAPHITE, ThemePreset.OLED_PURE -> true
+        else -> when (themeMode) {
+            ThemeMode.AUTO -> systemDark
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+        }
     }
-    val palette = if (useDark) DarkPalette else LightPalette
+    val palette = remember(context, themePreset, useDark) {
+        resolveSerenePalette(context, themePreset, useDark)
+    }
     val colorScheme = if (useDark) {
         darkColorScheme(
             background = palette.background,
-            surface = palette.surfaceGlass,
+            surface = palette.surfaceRow,
             primary = palette.accent,
-            onPrimary = Color(0xFF061326),
+            onPrimary = Color.White,
             onBackground = palette.textPrimary,
             onSurface = palette.textPrimary,
         )
     } else {
         lightColorScheme(
             background = palette.background,
-            surface = palette.surfaceGlass,
+            surface = palette.surfaceRow,
             primary = palette.accent,
             onPrimary = Color.White,
             onBackground = palette.textPrimary,

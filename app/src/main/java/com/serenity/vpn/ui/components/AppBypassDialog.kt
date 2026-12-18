@@ -1,20 +1,19 @@
 package com.serenity.vpn.ui.components
 
 import android.content.pm.PackageManager
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,11 +22,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
+import com.serenity.vpn.theme.SereneTokens
 
 private data class InstalledAppItem(
     val packageName: String,
@@ -61,81 +65,109 @@ fun AppBypassDialog(
         list.sortedByDescending { it.packageName in selectedPackages }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.8f)
-                .sereneGlass(
-                    shape = SereneShapes.Outer,
+                .fillMaxHeight(0.82f)
+                .padding(horizontal = SereneTokens.DialogMarginH)
+                .sereneRowSurface(
+                    shape = SereneShapes.Modal,
                     fillColor = palette.surfaceElevated,
-                    rimTop = palette.rimTop,
-                    rimBottom = palette.rimBottom,
+                    borderColor = palette.rimTop,
                 )
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(SereneTokens.DialogPadding),
+            verticalArrangement = Arrangement.spacedBy(SereneTokens.DialogGap),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("исключения vpn", style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
-                Box(
-                    modifier = Modifier
-                        .sereneTactileCapsule(shape = SereneShapes.Capsule, pressScale = 1.04f, glowColor = palette.glow)
-                        .background(palette.accentSoft, SereneShapes.Capsule)
-                        .clickable { onApplyRussianPreset() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text("рф-пресет", style = MaterialTheme.typography.labelMedium, color = palette.accent)
-                }
+                Text(
+                    text = stringResource(R.string.bypass_title).lowercase(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = palette.textPrimary,
+                )
+                SereneGlassPillChip(
+                    label = stringResource(R.string.bypass_preset_ru).lowercase(),
+                    selected = true,
+                    onClick = onApplyRussianPreset,
+                )
             }
 
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("поиск приложения") },
+                label = { Text(stringResource(R.string.bypass_search_hint).lowercase()) },
                 singleLine = true,
+                shape = SereneShapes.Inner,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.rimTop,
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary,
+                    focusedLabelColor = palette.accent,
+                    unfocusedLabelColor = palette.textSecondary,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
             ) {
-                items(filtered, key = { it.packageName }) { app ->
+                itemsIndexed(filtered, key = { _, app -> app.packageName }) { index, app ->
                     val checked = app.packageName in selectedPackages
+                    val innerOuter = SereneTokens.concentric(SereneTokens.DialogRadius, SereneTokens.Space12)
+                    val shape = SereneShapes.expressiveGroupShape(
+                        index = index,
+                        count = filtered.size,
+                        outer = innerOuter,
+                        inner = SereneShapes.GroupInnerRadius,
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                if (checked) palette.accentSoft else palette.background.copy(alpha = 0.25f),
-                                SereneShapes.Inner,
+                            .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                            .sereneRowSurface(
+                                shape = shape,
+                                fillColor = if (checked) palette.accentSoft else palette.surfaceRow,
+                                borderColor = if (checked) palette.accent.copy(alpha = 0.4f) else Color.Transparent,
                             )
                             .clickable { onTogglePackage(app.packageName) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(app.label.lowercase(), style = MaterialTheme.typography.bodyLarge, color = palette.textPrimary)
-                            Text(app.packageName, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                            Text(
+                                text = app.label.lowercase(),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = palette.textPrimary,
+                            )
+                            Text(
+                                text = app.packageName.lowercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary,
+                            )
                         }
-                        Checkbox(checked = checked, onCheckedChange = { onTogglePackage(app.packageName) })
+                        SereneGlassCheckbox(
+                            checked = checked,
+                            onCheckedChange = { onTogglePackage(app.packageName) },
+                        )
                     }
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .sereneTactileCapsule(shape = SereneShapes.Capsule, pressScale = 1.05f, glowColor = palette.glow)
-                    .background(palette.accent, SereneShapes.Capsule)
-                    .clickable(onClick = onDismiss)
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-            ) {
-                Text("готово (${selectedPackages.size})", style = MaterialTheme.typography.labelLarge, color = palette.background)
-            }
+            SereneGlassPrimaryButton(
+                text = stringResource(R.string.action_done, selectedPackages.size).lowercase(),
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.End),
+            )
         }
     }
 }

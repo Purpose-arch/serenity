@@ -5,12 +5,12 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.Stable
+import com.serenity.vpn.R
 import com.serenity.vpn.core.config.SingBoxConfigGenerator
 import com.serenity.vpn.core.model.AppLanguage
 import com.serenity.vpn.core.model.AppSettings
 import com.serenity.vpn.core.model.Ipv6Mode
 import com.serenity.vpn.core.model.NetworkKind
-import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeGroupRule
 import com.serenity.vpn.core.model.RouteMode
 import com.serenity.vpn.core.model.SelectionMode
@@ -25,6 +25,8 @@ import com.serenity.vpn.data.RussianBypassPresets
 import com.serenity.vpn.data.SerenitySnapshot
 import com.serenity.vpn.data.SerenityStore
 import com.serenity.vpn.data.SubscriptionFetcher
+import com.serenity.vpn.ui.i18n.localizedFor
+import com.serenity.vpn.ui.i18n.persistAppLanguage
 import com.serenity.vpn.vpn.SereneVpnService
 import java.io.File
 import java.util.UUID
@@ -45,6 +47,9 @@ class SerenityStateHolder(
     private val _vpnState = MutableStateFlow(VpnState.DISCONNECTED)
     val vpnState: StateFlow<VpnState> = _vpnState.asStateFlow()
 
+    private val _connectedSinceMs = MutableStateFlow<Long?>(null)
+    val connectedSinceMs: StateFlow<Long?> = _connectedSinceMs.asStateFlow()
+
     private val _networkKind = MutableStateFlow(NetworkKind.WIFI)
     val networkKind: StateFlow<NetworkKind> = _networkKind.asStateFlow()
 
@@ -56,6 +61,8 @@ class SerenityStateHolder(
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    private fun loc() = context.localizedFor(snapshot.value.settings.language)
 
     fun clearBanner() {
         _statusBanner.value = null
@@ -69,8 +76,23 @@ class SerenityStateHolder(
         _privateDnsConflict.value = hasConflict
     }
 
-    fun updateVpnState(state: VpnState) {
+    fun updateVpnState(state: VpnState, connectedSince: Long? = null) {
         _vpnState.value = state
+        _connectedSinceMs.value = when (state) {
+            VpnState.CONNECTED -> connectedSince?.takeIf { it > 0L } ?: _connectedSinceMs.value ?: System.currentTimeMillis()
+            else -> null
+        }
+    }
+
+    fun syncPersistedVpnState() {
+        val stateFile = File(context.filesDir, SereneVpnService.TILE_STATE_FILE)
+        if (!stateFile.exists()) return
+        val raw = runCatching { stateFile.readText(Charsets.UTF_8).trim() }.getOrDefault("")
+        when (raw) {
+            SereneVpnService.STATE_CONNECTED -> updateVpnState(VpnState.CONNECTED)
+            SereneVpnService.STATE_ERROR -> updateVpnState(VpnState.ERROR)
+            else -> updateVpnState(VpnState.DISCONNECTED)
+        }
     }
 
     fun activeRule(snap: SerenitySnapshot = snapshot.value): NodeGroupRule? =
@@ -91,7 +113,11 @@ class SerenityStateHolder(
 
     fun setRouteMode(mode: RouteMode) = updateSettings { it.copy(routeMode = mode) }
     fun setThemeMode(mode: ThemeMode) = updateSettings { it.copy(themeMode = mode) }
-    fun setLanguage(lang: AppLanguage) = updateSettings { it.copy(language = lang) }
+    fun setThemePreset(preset: com.serenity.vpn.core.model.ThemePreset) = updateSettings { it.copy(themePreset = preset) }
+    fun setLanguage(lang: AppLanguage) {
+        persistAppLanguage(context, lang)
+        updateSettings { it.copy(language = lang) }
+    }
     fun setIpv6Mode(mode: Ipv6Mode) = updateSettings { it.copy(ipv6Mode = mode) }
     fun setTunMtu(mtu: Int) = updateSettings { it.copy(tunMtu = mtu) }
     fun toggleFakeIp() = updateSettings { it.copy(fakeIpEnabled = !it.fakeIpEnabled) }
@@ -152,7 +178,7 @@ class SerenityStateHolder(
             store.update { snap ->
                 snap.copy(bypassPackages = snap.bypassPackages + RussianBypassPresets.DEFAULT_PACKAGES)
             }
-            _statusBanner.value = "добавлен рф-пресет исключений"
+            _statusBanner.value = loc().getString(R.string.banner_preset_added)
         }
     }
 
@@ -167,7 +193,8 @@ class SerenityStateHolder(
                 val (body, headers) = if (isHttp) {
                     val res = SubscriptionFetcher.fetch(trimmed)
                     if (res.isFailure) {
-                        _statusBanner.value = "ошибка загрузки: ${res.exceptionOrNull()?.message ?: "сеть"}"
+                        val reason = res.exceptionOrNull()?.message ?: loc().getString(R.string.net_other)
+                        _statusBanner.value = loc().getString(R.string.banner_fetch_error, reason)
                         return@launch
                     }
                     val ok = res.getOrThrow()
@@ -177,12 +204,14 @@ class SerenityStateHolder(
                 }
                 val parsed = SubscriptionParser.parse(body, subId, headers)
                 if (parsed.nodes.isEmpty()) {
-                    _statusBanner.value = "не найдено ни одной рабочей ноды"
+                    _statusBanner.value = loc().getString(R.string.banner_no_valid_nodes)
                     return@launch
                 }
                 val sub = Subscription(
                     id = subId,
-                    title = titleInput.trim().ifBlank { parsed.metadata.title ?: "подписка" },
+                    title = titleInput.trim().ifBlank {
+                        parsed.metadata.title ?: loc().getString(R.string.tab_subscriptions)
+                    },
                     url = if (isHttp) trimmed else "",
                     nodeCount = parsed.nodes.size,
                     usedBytes = parsed.metadata.usedBytes,
@@ -201,8 +230,11 @@ class SerenityStateHolder(
                         nodes = snap.nodes + parsed.nodes,
                     )
                 }
-                val skipInfo = if (parsed.skipped.isNotEmpty()) " (пропущено ${parsed.skipped.size})" else ""
-                _statusBanner.value = "добавлено нод: ${parsed.nodes.size}$skipInfo"
+                _statusBanner.value = if (parsed.skipped.isNotEmpty()) {
+                    loc().getString(R.string.banner_nodes_added_skipped, parsed.nodes.size, parsed.skipped.size)
+                } else {
+                    loc().getString(R.string.banner_nodes_added, parsed.nodes.size)
+                }
             } finally {
                 _isBusy.value = false
             }
@@ -219,14 +251,16 @@ class SerenityStateHolder(
                 } else null
                 val res = SubscriptionFetcher.fetch(sub.url, sub.sendHwidEnabled, hwid)
                 if (res.isFailure) {
-                    _statusBanner.value = "не удалось обновить: ${res.exceptionOrNull()?.message}"
+                    _statusBanner.value = loc().getString(
+                        R.string.banner_refresh_error,
+                        res.exceptionOrNull()?.message.orEmpty(),
+                    )
                     return@launch
                 }
                 val ok = res.getOrThrow()
                 val parsed = SubscriptionParser.parse(ok.body, sub.id, ok.headers)
-                // Atomic swap: only replace when >= 1 valid node parsed
                 if (parsed.nodes.isEmpty()) {
-                    _statusBanner.value = "ответ пуст — старые ноды сохранены"
+                    _statusBanner.value = loc().getString(R.string.banner_refresh_empty)
                     return@launch
                 }
                 store.update { snap ->
@@ -244,7 +278,7 @@ class SerenityStateHolder(
                         nodes = snap.nodes.filterNot { it.subscriptionId == sub.id } + parsed.nodes,
                     )
                 }
-                _statusBanner.value = "обновлено: ${parsed.nodes.size} нод"
+                _statusBanner.value = loc().getString(R.string.banner_refresh_done, parsed.nodes.size)
             } finally {
                 _isBusy.value = false
             }
@@ -254,9 +288,11 @@ class SerenityStateHolder(
     fun toggleSubHwid(subId: String) {
         scope.launch {
             store.update { snap ->
-                snap.copy(subscriptions = snap.subscriptions.map {
-                    if (it.id == subId) it.copy(sendHwidEnabled = !it.sendHwidEnabled) else it
-                })
+                snap.copy(
+                    subscriptions = snap.subscriptions.map {
+                        if (it.id == subId) it.copy(sendHwidEnabled = !it.sendHwidEnabled) else it
+                    },
+                )
             }
         }
     }
@@ -264,9 +300,11 @@ class SerenityStateHolder(
     fun toggleSubRouting(subId: String) {
         scope.launch {
             store.update { snap ->
-                snap.copy(subscriptions = snap.subscriptions.map {
-                    if (it.id == subId) it.copy(useProviderRouting = !it.useProviderRouting) else it
-                })
+                snap.copy(
+                    subscriptions = snap.subscriptions.map {
+                        if (it.id == subId) it.copy(useProviderRouting = !it.useProviderRouting) else it
+                    },
+                )
             }
         }
     }
@@ -302,6 +340,7 @@ class SerenityStateHolder(
             _vpnState.value = VpnState.CONNECTING
             val intent = Intent(context, SereneVpnService::class.java).apply {
                 putExtra(SereneVpnService.EXTRA_MTU, snap.settings.tunMtu)
+                putExtra(SereneVpnService.EXTRA_ACTIVE_LABEL, activeNodeLabel(snap))
                 putStringArrayListExtra(
                     SereneVpnService.EXTRA_BYPASS_PACKAGES,
                     ArrayList(snap.bypassPackages),
@@ -324,11 +363,16 @@ class SerenityStateHolder(
     }
 
     fun activeNodeLabel(snap: SerenitySnapshot = snapshot.value): String {
+        val ctx = loc()
         if (snap.globalSelectionMode == SelectionMode.MANUAL && snap.manualNodeId != null) {
             snap.nodes.firstOrNull { it.nodeId == snap.manualNodeId }?.let { return it.name }
         }
         val rule = activeRule(snap)
-        if (rule != null) return "${rule.name} (авто)"
-        return if (snap.nodes.isNotEmpty()) "автовыбор (${snap.nodes.size})" else "нет подписок"
+        if (rule != null) return ctx.getString(R.string.status_rule_auto, rule.name)
+        return if (snap.nodes.isNotEmpty()) {
+            ctx.getString(R.string.status_auto_count, snap.nodes.size)
+        } else {
+            ctx.getString(R.string.status_no_subs)
+        }
     }
 }

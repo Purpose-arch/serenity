@@ -5,10 +5,119 @@
     <string name="tab_servers">сервера</string>
     <string name="tab_subscriptions">подписки</string>
     <string name="tab_settings">настройки</string>
+
     <string name="status_connected">подключено</string>
     <string name="status_connecting">подключение</string>
+    <string name="status_disconnecting">отключение</string>
     <string name="status_disconnected">отключено</string>
+    <string name="status_error">ошибка</string>
+    <string name="status_ready">готово</string>
+    <string name="status_loading">загрузка…</string>
+    <string name="status_no_subs">нет подписок</string>
+    <string name="status_auto_count">авто (%1$d)</string>
+    <string name="status_rule_auto">%1$s · авто</string>
+
     <string name="mode_auto">авто</string>
     <string name="mode_manual">вручную</string>
-    <string name="vpn_channel_name">vpn подключение</string>
+
+    <string name="net_wifi">wi-fi</string>
+    <string name="net_lte">lte</string>
+    <string name="net_portal">портал</string>
+    <string name="net_other">сеть</string>
+    <string name="net_all">все</string>
+
+    <string name="action_save">сохранить</string>
+    <string name="action_cancel">отмена</string>
+    <string name="action_delete">удалить</string>
+    <string name="action_done">готово (%1$d)</string>
+    <string name="action_refresh">обновить</string>
+    <string name="action_import">импорт</string>
+    <string name="action_disconnect">стоп</string>
+    <string name="action_reconnect">повтор</string>
+    <string name="action_add_sub">добавить</string>
+    <string name="action_new_subgroup">группа</string>
+
+    <string name="servers_all_count">все (%1$d)</string>
+    <string name="servers_fallback_notice">резервный список</string>
+    <string name="servers_empty">нет серверов</string>
+    <string name="servers_ms">%1$d мс</string>
+    <string name="servers_ms_unknown">—</string>
+
+    <string name="subs_empty">нажмите +, чтобы добавить ссылку</string>
+    <string name="subs_nodes_count">%1$d</string>
+    <string name="subs_hwid_on">hwid вкл</string>
+    <string name="subs_hwid_off">hwid выкл</string>
+    <string name="subs_routing_on">роутинг вкл</string>
+    <string name="subs_routing_off">роутинг выкл</string>
+    <string name="subs_dialog_title">добавить</string>
+    <string name="subs_dialog_name_hint">название</string>
+    <string name="subs_dialog_payload_hint">ссылка, base64 или uri</string>
+
+    <string name="subgroup_new_title">новая группа</string>
+    <string name="subgroup_edit_title">группа</string>
+    <string name="subgroup_name_hint">название</string>
+    <string name="subgroup_default_name">группа</string>
+    <string name="subgroup_scope_label">сеть</string>
+    <string name="subgroup_mode_label">страны</string>
+    <string name="subgroup_countries_include">включить</string>
+    <string name="subgroup_countries_exclude">исключить</string>
+    <string name="subgroup_keywords_hint">слова</string>
+    <string name="subgroup_protocols_label">протоколы</string>
+    <string name="subgroup_subs_label">подписки</string>
+    <string name="subgroup_preview_count">%1$d / %2$d</string>
+
+    <string name="settings_routing">маршруты</string>
+    <string name="settings_route_rule">правила</string>
+    <string name="settings_route_global">весь трафик</string>
+    <string name="settings_route_direct">напрямую</string>
+    <string name="settings_private_dns_conflict">конфликт private dns</string>
+    <string name="settings_network_dns">сеть</string>
+    <string name="settings_fakeip">fakeip</string>
+    <string name="settings_anti_quic">анти-quic</string>
+    <string name="settings_auto_connect">автозапуск</string>
+    <string name="settings_ipv6">ipv6</string>
+    <string name="settings_ipv6_off">выкл</string>
+    <string name="settings_ipv6_prefer_v4">v4</string>
+    <string name="settings_ipv6_auto">авто</string>
+    <string name="settings_ipv6_on">вкл</string>
+    <string name="settings_tun_mtu">mtu</string>
+    <string name="settings_rules_info">.srs: %1$d (12ч)</string>
+    <string name="settings_bypass_section">обход</string>
+    <string name="settings_app_exclusions">приложения</string>
+    <string name="settings_battery_disable">без ограничений батареи</string>
+    <string name="settings_battery_unrestricted">фон без ограничений</string>
+
+    <string name="settings_theme">тема</string>
+    <string name="settings_theme_auto">авто</string>
+    <string name="settings_theme_dark">тёмная</string>
+    <string name="settings_theme_light">светлая</string>
+    <string name="theme_ios_classic">ios classic</string>
+    <string name="theme_ios_26">ios 26</string>
+    <string name="theme_graphite">graphite</string>
+    <string name="theme_material_you">material you</string>
+    <string name="theme_oled_pure">oled black</string>
+
+    <string name="settings_language">язык</string>
+    <string name="settings_lang_auto">авто</string>
+    <string name="settings_lang_ru">ru</string>
+    <string name="settings_lang_en">en</string>
+
+    <string name="bypass_title">исключения</string>
+    <string name="bypass_preset_ru">рф</string>
+    <string name="bypass_search_hint">поиск</string>
+
+    <string name="banner_preset_added">пресет добавлен</string>
+    <string name="banner_fetch_error">ошибка: %1$s</string>
+    <string name="banner_no_valid_nodes">нет нод</string>
+    <string name="banner_nodes_added">+%1$d нод</string>
+    <string name="banner_nodes_added_skipped">+%1$d (пропущено %2$d)</string>
+    <string name="banner_refresh_error">ошибка: %1$s</string>
+    <string name="banner_refresh_empty">пустой ответ</string>
+    <string name="banner_refresh_done">обновлено: %1$d</string>
+
+    <string name="vpn_channel_name">vpn</string>
+    <string name="vpn_channel_desc">держит туннель живым</string>
+    <string name="vpn_notif_connected">%1$s</string>
+    <string name="vpn_notif_reconnecting">переподключение…</string>
+    <string name="vpn_notif_error">ошибка</string>
 </resources>

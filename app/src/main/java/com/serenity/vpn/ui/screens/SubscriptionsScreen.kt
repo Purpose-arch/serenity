@@ -1,13 +1,22 @@
 package com.serenity.vpn.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,14 +31,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.Subscription
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
+import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.AddSubscriptionDialog
+import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.sereneGlass
+import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 
@@ -48,14 +62,25 @@ fun SubscriptionsScreen(
     val palette = LocalSerenePalette.current
     var showAddDialog by remember { mutableStateOf(false) }
 
+    val spin = rememberInfiniteTransition(label = "SubSpin")
+    val spinDeg by spin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        label = "SpinDeg",
+    )
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = SereneTokens.ScreenPaddingH, vertical = SereneTokens.ScreenPaddingTop),
+        verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(SereneTokens.HeaderHeight)
+                .padding(horizontal = SereneTokens.HeaderTitleInset),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -66,46 +91,77 @@ fun SubscriptionsScreen(
             )
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .sereneTactileCapsule(shape = SereneShapes.Capsule, pressScale = 1.055f, glowColor = palette.glow)
+                    .size(SereneTokens.IconButtonSize)
+                    .sereneTactileCapsule(
+                        shape = SereneShapes.Capsule,
+                        pressScale = 1.09f,
+                        glowColor = palette.glow,
+                        glowAlpha = 0.16f,
+                    )
                     .sereneGlass(
                         shape = SereneShapes.Capsule,
                         fillColor = palette.surfaceGlass,
                         rimTop = palette.rimTop,
                         rimBottom = palette.rimBottom,
+                        specularTopAlpha = 0.12f,
                     )
-                    .clickable { showAddDialog = true },
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { showAddDialog = true },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = SereneIcons.Plus,
-                    contentDescription = "добавить подписку",
+                    contentDescription = stringResource(R.string.action_add_sub),
                     tint = palette.textPrimary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(SereneTokens.IconRow),
                 )
             }
         }
 
         if (isBusy) {
-            Text("загрузка...", style = MaterialTheme.typography.labelLarge, color = palette.accent)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),
+            ) {
+                Icon(
+                    imageVector = SereneIcons.Refresh,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier
+                        .size(SereneTokens.IconInline)
+                        .graphicsLayer { rotationZ = spinDeg },
+                )
+                Text(
+                    text = stringResource(R.string.status_loading).lowercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.accent,
+                )
+            }
         } else if (!statusBanner.isNullOrBlank()) {
-            Text(statusBanner.lowercase(), style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
+            Text(
+                text = statusBanner.lowercase(),
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.textSecondary,
+                modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),
+            )
         }
 
         if (subscriptions.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .sereneGlass(
+                    .sereneRowSurface(
                         shape = SereneShapes.Outer,
-                        fillColor = palette.surfaceGlass,
-                        rimTop = palette.rimTop,
-                        rimBottom = palette.rimBottom,
+                        fillColor = palette.surfaceRow,
+                        borderColor = palette.rimTop,
                     )
-                    .padding(24.dp),
+                    .padding(SereneTokens.Space24),
             ) {
                 Text(
-                    text = "нажмите +, чтобы вставить ссылку провайдера, base64 или uri",
+                    text = stringResource(R.string.subs_empty).lowercase(),
                     style = MaterialTheme.typography.bodyLarge,
                     color = palette.textSecondary,
                 )
@@ -113,20 +169,23 @@ fun SubscriptionsScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
             ) {
                 items(subscriptions, key = { it.id }) { sub ->
+                    val ratio = if (sub.usedBytes != null && sub.totalBytes != null && sub.totalBytes > 0L) {
+                        (sub.usedBytes.toFloat() / sub.totalBytes.toFloat()).coerceIn(0.02f, 1f)
+                    } else null
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .sereneGlass(
+                            .sereneRowSurface(
                                 shape = SereneShapes.Outer,
-                                fillColor = palette.surfaceGlass,
-                                rimTop = palette.rimTop,
-                                rimBottom = palette.rimBottom,
+                                fillColor = palette.surfaceRow,
+                                borderColor = palette.rimTop,
                             )
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(SereneTokens.CardPadding),
+                        verticalArrangement = Arrangement.spacedBy(SereneTokens.CardInnerGap),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -139,7 +198,7 @@ fun SubscriptionsScreen(
                                 color = palette.textPrimary,
                             )
                             Text(
-                                text = "${sub.nodeCount} нод",
+                                text = stringResource(R.string.subs_nodes_count, sub.nodeCount).lowercase(),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = palette.textSecondary,
                             )
@@ -151,46 +210,86 @@ fun SubscriptionsScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = palette.textSecondary,
                             )
+                            if (ratio != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(SereneTokens.ProgressBarHeight)
+                                        .clip(SereneShapes.Capsule)
+                                        .background(palette.surfaceSubtle),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(ratio)
+                                            .fillMaxHeight()
+                                            .background(palette.accent, SereneShapes.Capsule),
+                                    )
+                                }
+                            }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (sub.requestsHwid) {
-                                BadgeToggle(
-                                    label = if (sub.sendHwidEnabled) "hwid: вкл" else "hwid: выкл",
-                                    highlighted = true,
-                                    onClick = { onToggleHwid(sub.id) },
-                                )
-                            }
-                            if (sub.hasProviderRouting) {
-                                BadgeToggle(
-                                    label = if (sub.useProviderRouting) "роутинг: вкл" else "роутинг: выкл",
-                                    highlighted = sub.useProviderRouting,
-                                    onClick = { onToggleRouting(sub.id) },
-                                )
+                        if (sub.requestsHwid || sub.hasProviderRouting) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8)) {
+                                if (sub.requestsHwid) {
+                                    SereneGlassPillChip(
+                                        label = stringResource(
+                                            if (sub.sendHwidEnabled) R.string.subs_hwid_on else R.string.subs_hwid_off,
+                                        ).lowercase(),
+                                        selected = sub.sendHwidEnabled,
+                                        onClick = { onToggleHwid(sub.id) },
+                                    )
+                                }
+                                if (sub.hasProviderRouting) {
+                                    SereneGlassPillChip(
+                                        label = stringResource(
+                                            if (sub.useProviderRouting) R.string.subs_routing_on else R.string.subs_routing_off,
+                                        ).lowercase(),
+                                        selected = sub.useProviderRouting,
+                                        onClick = { onToggleRouting(sub.id) },
+                                    )
+                                }
                             }
                         }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (sub.url.isNotBlank()) {
-                                BadgeToggle(
-                                    label = "обновить",
-                                    highlighted = false,
+                                SereneGlassPillChip(
+                                    label = stringResource(R.string.action_refresh).lowercase(),
+                                    selected = false,
                                     onClick = { onRefreshSubscription(sub) },
                                 )
                             } else {
                                 Box(Modifier)
                             }
-                            Text(
-                                text = "удалить",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = palette.warning,
+                            Row(
                                 modifier = Modifier
+                                    .sereneTactileCapsule(
+                                        shape = SereneShapes.Capsule,
+                                        pressScale = 1.07f,
+                                        glowColor = palette.danger,
+                                        glowAlpha = 0.2f,
+                                    )
                                     .clickable { onDeleteSubscription(sub.id) }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                            )
+                                    .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.Space8),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space4 + 2.dp),
+                            ) {
+                                Icon(
+                                    imageVector = SereneIcons.Trash,
+                                    contentDescription = stringResource(R.string.action_delete),
+                                    tint = palette.danger,
+                                    modifier = Modifier.size(SereneTokens.IconInline),
+                                )
+                                Text(
+                                    text = stringResource(R.string.action_delete).lowercase(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.danger,
+                                )
+                            }
                         }
                     }
                 }
@@ -202,31 +301,6 @@ fun SubscriptionsScreen(
         AddSubscriptionDialog(
             onDismiss = { showAddDialog = false },
             onAdd = onAddSubscription,
-        )
-    }
-}
-
-@Composable
-private fun BadgeToggle(
-    label: String,
-    highlighted: Boolean,
-    onClick: () -> Unit,
-) {
-    val palette = LocalSerenePalette.current
-    Box(
-        modifier = Modifier
-            .sereneTactileCapsule(shape = SereneShapes.Capsule, pressScale = 1.04f, glowColor = palette.glow)
-            .background(
-                if (highlighted) palette.accentSoft else palette.background.copy(alpha = 0.45f),
-                SereneShapes.Capsule,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (highlighted) palette.accent else palette.textSecondary,
         )
     }
 }

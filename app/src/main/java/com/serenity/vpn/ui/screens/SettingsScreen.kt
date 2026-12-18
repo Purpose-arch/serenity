@@ -2,22 +2,29 @@ package com.serenity.vpn.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,8 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.AppLanguage
@@ -35,12 +45,17 @@ import com.serenity.vpn.core.model.AppSettings
 import com.serenity.vpn.core.model.Ipv6Mode
 import com.serenity.vpn.core.model.RouteMode
 import com.serenity.vpn.core.model.ThemeMode
+import com.serenity.vpn.core.model.ThemePreset
 import com.serenity.vpn.core.rules.RuleSetValidator
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
+import com.serenity.vpn.theme.SereneTokens
+import com.serenity.vpn.theme.resolveSerenePalette
 import com.serenity.vpn.ui.components.AppBypassDialog
-import com.serenity.vpn.ui.components.sereneGlass
-import com.serenity.vpn.ui.components.sereneTactileCapsule
+import com.serenity.vpn.ui.components.SereneGlassSwitch
+import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
+import com.serenity.vpn.ui.components.sereneRowSurface
+import com.serenity.vpn.ui.icons.SereneIcons
 
 @Composable
 fun SettingsScreen(
@@ -49,6 +64,7 @@ fun SettingsScreen(
     privateDnsConflict: Boolean,
     onSelectRouteMode: (RouteMode) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onSelectThemePreset: (ThemePreset) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectIpv6Mode: (Ipv6Mode) -> Unit,
     onSelectMtu: (Int) -> Unit,
@@ -61,83 +77,252 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
+    val isSystemDark = isSystemInDarkTheme()
     var showBypassDialog by remember { mutableStateOf(false) }
+
+    val effectiveDark = when (settings.themeMode) {
+        ThemeMode.AUTO -> isSystemDark
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+    }
+
+    val isBatteryUnrestricted = remember(context) {
+        val pm = context.getSystemService(PowerManager::class.java)
+        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = SereneTokens.ScreenPaddingH, vertical = SereneTokens.ScreenPaddingTop),
+        verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
     ) {
-        Text(
-            text = stringResource(R.string.tab_settings).lowercase(),
-            style = MaterialTheme.typography.headlineSmall,
-            color = palette.textPrimary,
-        )
+        // Unified header bar matching every other tab
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(SereneTokens.HeaderHeight)
+                .padding(horizontal = SereneTokens.HeaderTitleInset),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.tab_settings).lowercase(),
+                style = MaterialTheme.typography.headlineSmall,
+                color = palette.textPrimary,
+            )
+        }
 
-        SettingsCard(title = "режим маршрутизации") {
-            CapsuleSelectorRow(
-                items = listOf(RouteMode.RULE to "rule", RouteMode.GLOBAL to "global", RouteMode.DIRECT to "direct"),
+        // Theme brightness
+        SettingsCard(title = stringResource(R.string.settings_theme)) {
+            SereneLiquidSegmentedControl(
+                items = listOf(
+                    ThemeMode.AUTO to stringResource(R.string.settings_theme_auto).lowercase(),
+                    ThemeMode.DARK to stringResource(R.string.settings_theme_dark).lowercase(),
+                    ThemeMode.LIGHT to stringResource(R.string.settings_theme_light).lowercase(),
+                ),
+                selected = settings.themeMode,
+                onSelect = onSelectThemeMode,
+                height = SereneTokens.SegmentedHeight,
+            )
+        }
+
+        // Expressive grouped list of exact SereneType theme presets
+        Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap)) {
+            val presets = ThemePreset.entries
+            presets.forEachIndexed { index, preset ->
+                val active = settings.themePreset == preset
+                val preview = remember(context, preset, effectiveDark) {
+                    resolveSerenePalette(context, preset, effectiveDark)
+                }
+                val rowBg by animateColorAsState(
+                    targetValue = if (active) palette.accentSoft else palette.surfaceRow,
+                    animationSpec = tween(160),
+                    label = "ThemeRowBg",
+                )
+                val label = when (preset) {
+                    ThemePreset.IOS_CLASSIC -> stringResource(R.string.theme_ios_classic)
+                    ThemePreset.IOS_26_GLASS -> stringResource(R.string.theme_ios_26)
+                    ThemePreset.GRAPHITE -> stringResource(R.string.theme_graphite)
+                    ThemePreset.MATERIAL_YOU -> stringResource(R.string.theme_material_you)
+                    ThemePreset.OLED_PURE -> stringResource(R.string.theme_oled_pure)
+                }.lowercase()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                        .sereneRowSurface(
+                            shape = SereneShapes.expressiveGroupShape(index, presets.size),
+                            fillColor = rowBg,
+                            borderColor = if (active) palette.accent.copy(alpha = 0.45f) else Color.Transparent,
+                            borderWidth = 0.75.dp,
+                        )
+                        .clickable { onSelectThemePreset(preset) }
+                        .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
+                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                        listOf(preview.background, preview.surfaceRow, preview.accent).forEach { swatch ->
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(0.8.dp, palette.rimTop, CircleShape),
+                            )
+                        }
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) palette.accent else palette.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (active) {
+                        Icon(
+                            imageVector = SereneIcons.Check,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(SereneTokens.IconInline),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Language
+        SettingsCard(title = stringResource(R.string.settings_language)) {
+            SereneLiquidSegmentedControl(
+                items = listOf(
+                    AppLanguage.AUTO to stringResource(R.string.settings_lang_auto).lowercase(),
+                    AppLanguage.RU to stringResource(R.string.settings_lang_ru).lowercase(),
+                    AppLanguage.EN to stringResource(R.string.settings_lang_en).lowercase(),
+                ),
+                selected = settings.language,
+                onSelect = onSelectLanguage,
+                height = SereneTokens.SegmentedHeight,
+            )
+        }
+
+        // Routing
+        SettingsCard(title = stringResource(R.string.settings_routing)) {
+            SereneLiquidSegmentedControl(
+                items = listOf(
+                    RouteMode.RULE to stringResource(R.string.settings_route_rule).lowercase(),
+                    RouteMode.GLOBAL to stringResource(R.string.settings_route_global).lowercase(),
+                    RouteMode.DIRECT to stringResource(R.string.settings_route_direct).lowercase(),
+                ),
                 selected = settings.routeMode,
                 onSelect = onSelectRouteMode,
+                height = SereneTokens.SegmentedHeight,
             )
             if (privateDnsConflict) {
                 Text(
-                    text = "private dns конфликт",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.error,
+                    text = stringResource(R.string.settings_private_dns_conflict).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.danger,
                 )
             }
         }
 
-        SettingsCard(title = "сеть и dns") {
-            ToggleRow("fakeip", settings.fakeIpEnabled) { onToggleFakeIp() }
-            ToggleRow("анти-quic (тспу)", settings.antiQuicEnabled) { onToggleAntiQuic() }
-            ToggleRow("автоподключение при запуске", settings.autoConnectOnLaunch) { onToggleAutoConnect() }
-            Text("ipv6", style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
-            CapsuleSelectorRow(
+        // Network & DNS
+        SettingsCard(title = stringResource(R.string.settings_network_dns)) {
+            ToggleRow(stringResource(R.string.settings_fakeip), settings.fakeIpEnabled) { onToggleFakeIp() }
+            ToggleRow(stringResource(R.string.settings_anti_quic), settings.antiQuicEnabled) { onToggleAntiQuic() }
+            ToggleRow(stringResource(R.string.settings_auto_connect), settings.autoConnectOnLaunch) { onToggleAutoConnect() }
+            Text(
+                text = stringResource(R.string.settings_ipv6).lowercase(),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textSecondary,
+            )
+            SereneLiquidSegmentedControl(
                 items = listOf(
-                    Ipv6Mode.OFF to "off",
-                    Ipv6Mode.PREFER_IPV4 to "prefer v4",
-                    Ipv6Mode.AUTO to "auto",
-                    Ipv6Mode.ON to "on",
+                    Ipv6Mode.OFF to stringResource(R.string.settings_ipv6_off).lowercase(),
+                    Ipv6Mode.PREFER_IPV4 to stringResource(R.string.settings_ipv6_prefer_v4).lowercase(),
+                    Ipv6Mode.AUTO to stringResource(R.string.settings_ipv6_auto).lowercase(),
+                    Ipv6Mode.ON to stringResource(R.string.settings_ipv6_on).lowercase(),
                 ),
                 selected = settings.ipv6Mode,
                 onSelect = onSelectIpv6Mode,
+                height = SereneTokens.SegmentedCompactHeight,
             )
-            Text("tun mtu", style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
-            CapsuleSelectorRow(
+            Text(
+                text = stringResource(R.string.settings_tun_mtu).lowercase(),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textSecondary,
+            )
+            SereneLiquidSegmentedControl(
                 items = listOf(1280 to "1280", 1360 to "1360", 1400 to "1400", 1420 to "1420", 1500 to "1500"),
                 selected = settings.tunMtu,
                 onSelect = onSelectMtu,
+                height = SereneTokens.SegmentedCompactHeight,
             )
             Text(
-                text = "правила .srs: ${RuleSetValidator.BUNDLED_RULE_SETS.size} набора (12ч)",
+                text = stringResource(R.string.settings_rules_info, RuleSetValidator.BUNDLED_RULE_SETS.size).lowercase(),
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.textSecondary,
             )
         }
 
-        SettingsCard(title = "обход vpn (без root)") {
+        // Bypass & keep-alive
+        Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .sereneTactileCapsule(shape = SereneShapes.Inner, pressScale = 1.03f, glowColor = palette.glow)
-                    .background(palette.background.copy(alpha = 0.4f), SereneShapes.Inner)
+                    .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                    .sereneRowSurface(
+                        shape = SereneShapes.expressiveGroupShape(0, 2),
+                        fillColor = palette.surfaceRow,
+                    )
                     .clickable { showBypassDialog = true }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("исключения приложений", style = MaterialTheme.typography.bodyLarge, color = palette.textPrimary)
-                Text("${bypassPackages.size}", style = MaterialTheme.typography.labelLarge, color = palette.accent)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                ) {
+                    Icon(
+                        imageVector = SereneIcons.Apps,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(SereneTokens.IconRow),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_app_exclusions).lowercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textPrimary,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space4 + 2.dp),
+                ) {
+                    Text(
+                        text = "${bypassPackages.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.accent,
+                    )
+                    Icon(
+                        imageVector = SereneIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(SereneTokens.IconInline),
+                    )
+                }
             }
-            Box(
+
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .sereneTactileCapsule(shape = SereneShapes.Inner, pressScale = 1.03f, glowColor = palette.glow)
-                    .background(palette.background.copy(alpha = 0.4f), SereneShapes.Inner)
+                    .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                    .sereneRowSurface(
+                        shape = SereneShapes.expressiveGroupShape(1, 2),
+                        fillColor = palette.surfaceRow,
+                    )
                     .clickable {
                         runCatching {
                             context.startActivity(
@@ -147,26 +332,40 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("отключить оптимизацию батареи", style = MaterialTheme.typography.bodyLarge, color = palette.textPrimary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = if (isBatteryUnrestricted) SereneIcons.Shield else SereneIcons.Battery,
+                        contentDescription = null,
+                        tint = if (isBatteryUnrestricted) palette.connected else palette.warning,
+                        modifier = Modifier.size(SereneTokens.IconRow),
+                    )
+                    Text(
+                        text = stringResource(
+                            if (isBatteryUnrestricted) {
+                                R.string.settings_battery_unrestricted
+                            } else {
+                                R.string.settings_battery_disable
+                            },
+                        ).lowercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textPrimary,
+                    )
+                }
+                Icon(
+                    imageVector = SereneIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(SereneTokens.IconInline),
+                )
             }
-        }
-
-        SettingsCard(title = "тема") {
-            CapsuleSelectorRow(
-                items = listOf(ThemeMode.AUTO to "авто", ThemeMode.DARK to "тёмная", ThemeMode.LIGHT to "светлая"),
-                selected = settings.themeMode,
-                onSelect = onSelectThemeMode,
-            )
-        }
-
-        SettingsCard(title = "язык") {
-            CapsuleSelectorRow(
-                items = listOf(AppLanguage.AUTO to "авто", AppLanguage.RU to "ru", AppLanguage.EN to "en"),
-                selected = settings.language,
-                onSelect = onSelectLanguage,
-            )
         }
     }
 
@@ -189,17 +388,16 @@ private fun SettingsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .sereneGlass(
+            .sereneRowSurface(
                 shape = SereneShapes.Outer,
-                fillColor = palette.surfaceGlass,
-                rimTop = palette.rimTop,
-                rimBottom = palette.rimBottom,
+                fillColor = palette.surfaceRow,
+                borderColor = palette.rimTop,
             )
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(SereneTokens.CardPadding),
+        verticalArrangement = Arrangement.spacedBy(SereneTokens.CardInnerGap),
     ) {
         Text(
-            text = title,
+            text = title.lowercase(),
             style = MaterialTheme.typography.titleMedium,
             color = palette.textPrimary,
         )
@@ -215,60 +413,20 @@ private fun ToggleRow(
 ) {
     val palette = LocalSerenePalette.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 36.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = palette.textPrimary)
-        Switch(checked = checked, onCheckedChange = { onToggle() })
-    }
-}
-
-@Composable
-private fun <T> CapsuleSelectorRow(
-    items: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-) {
-    val palette = LocalSerenePalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .background(palette.background.copy(alpha = 0.45f), SereneShapes.Capsule)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        items.forEach { (value, label) ->
-            val isSelected = value == selected
-            val interaction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-                    .sereneTactileCapsule(
-                        shape = SereneShapes.Capsule,
-                        pressScale = 1.04f,
-                        glowColor = palette.glow,
-                        glowAlpha = 0.16f,
-                    )
-                    .background(
-                        color = if (isSelected) palette.accentSoft else palette.background.copy(alpha = 0f),
-                        shape = SereneShapes.Capsule,
-                    )
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = { onSelect(value) },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (isSelected) palette.accent else palette.textSecondary,
-                )
-            }
-        }
+        Text(
+            text = label.lowercase(),
+            style = MaterialTheme.typography.bodyLarge,
+            color = palette.textPrimary,
+        )
+        SereneGlassSwitch(
+            checked = checked,
+            onCheckedChange = { onToggle() },
+        )
     }
 }

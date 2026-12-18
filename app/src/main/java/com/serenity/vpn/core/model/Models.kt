@@ -40,6 +40,18 @@ enum class ThemeMode {
     LIGHT,
 }
 
+/**
+ * Exact theme presets ported from SereneType.
+ */
+@Serializable
+enum class ThemePreset {
+    IOS_CLASSIC,
+    IOS_26_GLASS,
+    GRAPHITE,
+    MATERIAL_YOU,
+    OLED_PURE,
+}
+
 @Serializable
 enum class AppLanguage {
     AUTO,
@@ -140,5 +152,6 @@ data class AppSettings(
     val antiQuicEnabled: Boolean = true,
     val autoConnectOnLaunch: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.AUTO,
+    val themePreset: ThemePreset = ThemePreset.IOS_26_GLASS,
     val language: AppLanguage = AppLanguage.AUTO,
 )

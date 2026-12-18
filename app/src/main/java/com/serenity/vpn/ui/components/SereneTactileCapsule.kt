@@ -33,22 +33,28 @@ internal data class TactileCapsuleTransform(
     val scaleY: Float,
 )
 
+/**
+ * Apple-style button physics:
+ * - Grows on press so the control stays visible under the finger
+ * - Stretches softly along drag direction via hyperbolic tangent (`tanh`)
+ * - Preserves visual area (`scaleX = grow * long`, `scaleY = grow / long`)
+ */
 internal fun computeTactileCapsuleTransform(
     pressed: Boolean,
     dragDeltaX: Float,
     dragDeltaY: Float,
     widthPx: Float,
-    pressScale: Float = 1.055f,
-    maxDragPx: Float = 16f,
+    pressScale: Float = 1.08f,
+    maxDragPx: Float = 20f,
     dragFalloffPx: Float = 90f,
 ): TactileCapsuleTransform {
     val safeFalloff = dragFalloffPx.coerceAtLeast(1f)
     val safeWidth = widthPx.coerceAtLeast(48f)
     val tx = if (pressed) maxDragPx * tanh((dragDeltaX / safeFalloff).toDouble()).toFloat() else 0f
-    val ty = if (pressed) (maxDragPx * 0.55f) * tanh((dragDeltaY / safeFalloff).toDouble()).toFloat() else 0f
+    val ty = if (pressed) (maxDragPx * 0.6f) * tanh((dragDeltaY / safeFalloff).toDouble()).toFloat() else 0f
     val grow = if (pressed) pressScale else 1f
     val far = if (pressed) (abs(tx) + abs(ty) * 0.35f) else 0f
-    val long = 1f + (far / safeWidth).coerceIn(0f, 0.14f)
+    val long = 1f + (far / safeWidth).coerceIn(0f, 0.16f)
     return TactileCapsuleTransform(
         translationX = tx,
         translationY = ty,
@@ -58,22 +64,22 @@ internal fun computeTactileCapsuleTransform(
 }
 
 /**
- * Apple-style tactile capsule modifier from Serene Design Code.
- * Uses [PointerEventPass.Initial] strictly for observation so it never steals clicks.
+ * Apple-style tactile capsule modifier with spring physics, grow-on-press,
+ * moving radial specular highlight under finger, and elastic drag stretch.
  */
 fun Modifier.sereneTactileCapsule(
     enabled: Boolean = true,
     shape: Shape,
-    pressScale: Float = 1.055f,
-    maxDragDp: Float = 6f,
+    pressScale: Float = 1.075f,
+    maxDragDp: Float = 8f,
     glowColor: Color = Color.White,
-    glowAlpha: Float = 0.22f,
+    glowAlpha: Float = 0.25f,
 ): Modifier = composed {
     if (!enabled) return@composed this
 
     val density = LocalDensity.current
     val maxDragPx = with(density) { maxDragDp.dp.toPx() }
-    val falloffPx = with(density) { 42.dp.toPx() }
+    val falloffPx = with(density) { 46.dp.toPx() }
 
     var isPressed by remember { mutableStateOf(false) }
     var pointerPos by remember { mutableStateOf(Offset.Unspecified) }
@@ -90,14 +96,14 @@ fun Modifier.sereneTactileCapsule(
         dragFalloffPx = falloffPx,
     )
 
-    val springSpec = remember { spring<Float>(dampingRatio = 0.72f, stiffness = 420f) }
+    val springSpec = remember { spring<Float>(dampingRatio = 0.62f, stiffness = 360f) }
     val animTx by animateFloatAsState(target.translationX, springSpec, label = "TactileTx")
     val animTy by animateFloatAsState(target.translationY, springSpec, label = "TactileTy")
     val animSx by animateFloatAsState(target.scaleX, springSpec, label = "TactileSx")
     val animSy by animateFloatAsState(target.scaleY, springSpec, label = "TactileSy")
     val animGlow by animateFloatAsState(
         targetValue = if (isPressed && pointerPos != Offset.Unspecified) glowAlpha else 0f,
-        animationSpec = spring(dampingRatio = 0.90f, stiffness = 360f),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
         label = "TactileGlow",
     )
 
@@ -134,7 +140,7 @@ fun Modifier.sereneTactileCapsule(
         .drawWithContent {
             drawContent()
             if (animGlow > 0.005f && pointerPos != Offset.Unspecified) {
-                val radius = (size.maxDimension * 0.65f).coerceAtLeast(36f)
+                val radius = (size.maxDimension * 0.72f).coerceAtLeast(48f)
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(glowColor.copy(alpha = animGlow), Color.Transparent),
