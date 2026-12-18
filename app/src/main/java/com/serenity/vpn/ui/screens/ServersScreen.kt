@@ -2,21 +2,24 @@ package com.serenity.vpn.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -24,12 +27,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,8 +55,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,16 +73,22 @@ import com.serenity.vpn.core.model.NodeGroupRule
 import com.serenity.vpn.core.model.SelectionMode
 import com.serenity.vpn.core.model.Subscription
 import com.serenity.vpn.core.subgroup.CompiledNodeGroupRule
+import com.serenity.vpn.core.subgroup.CountryDictionary
 import com.serenity.vpn.core.subgroup.NodeGroupEngine
 import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
+import com.serenity.vpn.ui.components.CountryFlagBadge
+import com.serenity.vpn.ui.components.stripFlagEmojis
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
+import com.serenity.vpn.ui.components.SmoothOdometerText
+import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.SubgroupEditorDialog
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
+import com.serenity.vpn.ui.components.sereneStaggerEnter
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 
@@ -96,9 +113,17 @@ fun ServersScreen(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSerenePalette.current
+    val haptics = LocalHapticFeedback.current
     var showEditor by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<NodeGroupRule?>(null) }
+    var plusButtonBounds by remember { mutableStateOf<Rect?>(null) }
     var autoPingedNodeCount by rememberSaveable { mutableStateOf(0) }
+
+    val plusRotation by animateFloatAsState(
+        targetValue = if (showEditor && editingGroup == null) 45f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
+        label = "ServersPlusRotation",
+    )
 
     val uniqueNodes = remember(nodes) { nodes.distinctBy { it.nodeId } }
 
@@ -129,7 +154,6 @@ fun ServersScreen(
         }
     }
 
-    // Automatically measure latency once for the currently active group when unmeasured
     LaunchedEffect(pinnedGroupId, groupNodes.size) {
         if (groupNodes.isNotEmpty() &&
             autoPingedNodeCount != groupNodes.size &&
@@ -165,6 +189,18 @@ fun ServersScreen(
     }
     val selectedNodeId = selectedNode?.nodeId
 
+    // Soft tactile pulse on the active hero banner whenever the selected node switches
+    val heroPulse = remember { Animatable(1f) }
+    LaunchedEffect(selectedNodeId) {
+        if (selectedNodeId != null) {
+            heroPulse.snapTo(0.975f)
+            heroPulse.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.62f, stiffness = 460f),
+            )
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -175,7 +211,8 @@ fun ServersScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SereneTokens.HeaderHeight)
-                .padding(horizontal = SereneTokens.HeaderTitleInset),
+                .padding(horizontal = SereneTokens.HeaderTitleInset)
+                .sereneStaggerEnter(0),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -225,6 +262,9 @@ fun ServersScreen(
                 Box(
                     modifier = Modifier
                         .size(SereneTokens.IconButtonSize)
+                        .onGloballyPositioned { coords ->
+                            plusButtonBounds = coords.boundsInRoot()
+                        }
                         .sereneTactileCapsule(
                             shape = SereneShapes.Capsule,
                             pressScale = 1.09f,
@@ -248,98 +288,156 @@ fun ServersScreen(
                         imageVector = SereneIcons.Plus,
                         contentDescription = stringResource(R.string.action_new_subgroup),
                         tint = palette.textPrimary,
-                        modifier = Modifier.size(SereneTokens.IconRow),
+                        modifier = Modifier
+                            .size(SereneTokens.IconRow)
+                            .graphicsLayer { rotationZ = plusRotation },
                     )
                 }
             }
         }
 
-        SereneLiquidSegmentedControl(
-            items = listOf(
-                SelectionMode.AUTO_URLTEST to stringResource(R.string.mode_auto).lowercase(),
-                SelectionMode.MANUAL to stringResource(R.string.mode_manual).lowercase(),
-            ),
-            selected = selectionMode,
-            onSelect = onSetSelectionMode,
-            height = SereneTokens.SegmentedHeight,
-        )
+        Box(modifier = Modifier.sereneStaggerEnter(1)) {
+            SereneLiquidSegmentedControl(
+                items = listOf(
+                    SelectionMode.AUTO_URLTEST to stringResource(R.string.mode_auto).lowercase(),
+                    SelectionMode.MANUAL to stringResource(R.string.mode_manual).lowercase(),
+                ),
+                selected = selectionMode,
+                onSelect = onSetSelectionMode,
+                height = SereneTokens.SegmentedHeight,
+            )
+        }
 
-        if (selectedNode != null) {
-            val activeMs = liveLatencies[selectedNode.nodeId] ?: selectedNode.latencyMs
-            val activeBadgeColor = latencyColor(activeMs, palette)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
-                    .sereneRowSurface(
-                        shape = SereneShapes.Inner,
-                        fillColor = palette.accentSoft,
-                        borderColor = palette.accent.copy(alpha = 0.42f),
-                        borderWidth = 0.75.dp,
-                    )
-                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
-                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = SereneIcons.Check,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(SereneTokens.IconInline),
+        AnimatedVisibility(
+            visible = selectedNode != null,
+            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(200)),
+            exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(150)),
+        ) {
+            if (selectedNode != null) {
+                val activeMs = liveLatencies[selectedNode.nodeId] ?: selectedNode.latencyMs
+                val activeBadgeColor = latencyColor(activeMs, palette)
+                val activeIso = remember(selectedNode.countryCode, selectedNode.name) {
+                    selectedNode.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
+                        ?: CountryDictionary.detectCountryCode(selectedNode.name)
+                }
+                val progressTarget = if (pingProgress != null && pingProgress.second > 0) {
+                    (pingProgress.first.toFloat() / pingProgress.second.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val animPingProgress by animateFloatAsState(
+                    targetValue = progressTarget,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
+                    label = "PingProgressBar",
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    AnimatedContent(
-                        targetState = selectedNode.name.lowercase(),
-                        transitionSpec = {
-                            (fadeIn(tween(200, easing = SereneMotion.ButterEase)) +
-                                slideInVertically(tween(200, easing = SereneMotion.ButterEase)) { it / 3 }) togetherWith
-                                (fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 3 })
-                        },
-                        label = "SelectedNodeNameAnim",
-                    ) { name ->
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.accent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sereneStaggerEnter(2)
+                        .graphicsLayer {
+                            scaleX = heroPulse.value
+                            scaleY = heroPulse.value
+                        }
+                        .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
+                        .sereneRowSurface(
+                            shape = SereneShapes.Inner,
+                            fillColor = palette.accentSoft,
+                            borderColor = palette.accent.copy(alpha = 0.42f),
+                            borderWidth = 0.75.dp,
                         )
+                        .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AnimatedContent(
+                            targetState = activeIso,
+                            transitionSpec = {
+                                (fadeIn(tween(220, easing = SereneMotion.ButterEase)) +
+                                    scaleIn(
+                                        spring(dampingRatio = 0.72f, stiffness = 440f),
+                                        initialScale = 0.72f,
+                                    )) togetherWith
+                                    (fadeOut(tween(130)) + scaleOut(tween(130), targetScale = 0.80f)) using
+                                    SizeTransform(clip = false)
+                            },
+                            label = "HeroFlagAnim",
+                        ) { code ->
+                            CountryFlagBadge(
+                                countryCode = code,
+                                height = 18.dp,
+                                cornerRadius = 4.dp,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            SmoothRollingText(
+                                text = stripFlagEmojis(selectedNode.name).lowercase().ifBlank { selectedNode.name.lowercase() },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.accent,
+                                coalesceMs = if (selectionMode == SelectionMode.AUTO_URLTEST) 140L else 0L,
+                            )
+                            val meta = buildString {
+                                append(stringResource(R.string.servers_active_label).lowercase())
+                                append(" · ")
+                                append(
+                                    stringResource(
+                                        if (selectionMode == SelectionMode.MANUAL) R.string.mode_manual else R.string.mode_auto,
+                                    ).lowercase(),
+                                )
+                                if (pingProgress != null && isTestingLatency) {
+                                    append(" · ")
+                                    append(
+                                        stringResource(
+                                            R.string.servers_ping_progress,
+                                            pingProgress.first,
+                                            pingProgress.second,
+                                        ).lowercase(),
+                                    )
+                                }
+                            }
+                            SmoothRollingText(
+                                text = meta,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary,
+                                coalesceMs = 60L,
+                            )
+                        }
+                        LatencyBadge(latencyMs = activeMs, color = activeBadgeColor)
                     }
-                    val meta = buildString {
-                        append(stringResource(R.string.servers_active_label).lowercase())
-                        append(" · ")
-                        append(
-                            stringResource(
-                                if (selectionMode == SelectionMode.MANUAL) R.string.mode_manual else R.string.mode_auto,
-                            ).lowercase(),
-                        )
-                        if (pingProgress != null && isTestingLatency) {
-                            append(" · ")
-                            append(
-                                stringResource(
-                                    R.string.servers_ping_progress,
-                                    pingProgress.first,
-                                    pingProgress.second,
-                                ).lowercase(),
+
+                    AnimatedVisibility(
+                        visible = isTestingLatency && pingProgress != null,
+                        enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
+                        exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(140)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(SereneShapes.Capsule)
+                                .background(palette.accent.copy(alpha = 0.16f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(animPingProgress.coerceAtLeast(0.04f))
+                                    .fillMaxHeight()
+                                    .background(palette.accent, SereneShapes.Capsule),
                             )
                         }
                     }
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
-                LatencyBadge(latencyMs = activeMs, color = activeBadgeColor)
             }
         }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .sereneStaggerEnter(3)
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
         ) {
@@ -375,106 +473,160 @@ fun ServersScreen(
             )
         }
 
-        if (visibleNodes.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .sereneRowSurface(
-                        shape = SereneShapes.Outer,
-                        fillColor = palette.surfaceRow,
-                        borderColor = palette.rimTop,
+        AnimatedContent(
+            targetState = visibleNodes.isEmpty(),
+            transitionSpec = {
+                (fadeIn(tween(220, easing = SereneMotion.ButterEase)) +
+                    scaleIn(spring(dampingRatio = 0.85f, stiffness = 360f), initialScale = 0.97f)) togetherWith
+                    (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.98f))
+            },
+            modifier = Modifier.weight(1f),
+            label = "ServersListOrEmpty",
+        ) { isEmpty ->
+            if (isEmpty) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sereneRowSurface(
+                            shape = SereneShapes.Outer,
+                            fillColor = palette.surfaceRow,
+                            borderColor = palette.rimTop,
+                        )
+                        .padding(SereneTokens.Space24),
+                ) {
+                    Text(
+                        text = stringResource(R.string.servers_empty).lowercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textSecondary,
                     )
-                    .padding(SereneTokens.Space24),
-            ) {
-                Text(
-                    text = stringResource(R.string.servers_empty).lowercase(),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = palette.textSecondary,
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = SereneTokens.BottomBarClearance),
-                verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
-            ) {
-                itemsIndexed(visibleNodes, key = { _, node -> node.nodeId }) { index, node ->
-                    val isSelected = selectedNodeId == node.nodeId
-                    val itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size)
-                    val nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs
-                    val badgeColor = latencyColor(nodeLatency, palette)
-                    val rowBg by animateColorAsState(
-                        targetValue = if (isSelected) palette.accentSoft else palette.surfaceRow,
-                        animationSpec = SereneMotion.ColorTween,
-                        label = "ServerRowBg_${node.nodeId}",
-                    )
-                    val rowBorder by animateColorAsState(
-                        targetValue = if (isSelected) palette.accent.copy(alpha = 0.48f) else Color.Transparent,
-                        animationSpec = SereneMotion.ColorTween,
-                        label = "ServerRowBorder_${node.nodeId}",
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .animateItem(
-                                fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
-                                placementSpec = SereneMotion.PlacementSpring,
-                                fadeOutSpec = tween(150),
-                            )
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                            .sereneRowSurface(
-                                shape = itemShape,
-                                fillColor = rowBg,
-                                borderColor = rowBorder,
-                                borderWidth = 0.8.dp,
-                            )
-                            .clickable(onClick = { onSelectNode(node.nodeId) })
-                            .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
-                        horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = node.name.lowercase(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (isSelected) palette.accent else palette.textPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = listOfNotNull(
-                                    node.protocol.name.lowercase(),
-                                    node.transport.takeIf { it.isNotBlank() }?.lowercase(),
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.textSecondary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = SereneTokens.BottomBarClearance),
+                    verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
+                ) {
+                    itemsIndexed(visibleNodes, key = { _, node -> node.nodeId }) { index, node ->
+                        val isSelected = selectedNodeId == node.nodeId
+                        val itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size)
+                        val nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs
+                        val badgeColor = latencyColor(nodeLatency, palette)
+                        val nodeIso = remember(node.countryCode, node.name) {
+                            node.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
+                                ?: CountryDictionary.detectCountryCode(node.name)
                         }
+                        val rowInteraction = remember { MutableInteractionSource() }
+                        val rowPressed by rowInteraction.collectIsPressedAsState()
+                        val rowScale by animateFloatAsState(
+                            targetValue = if (rowPressed) 0.978f else 1f,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
+                            label = "ServerRowScale_${node.nodeId}",
+                        )
+                        val flagScale by animateFloatAsState(
+                            targetValue = if (isSelected) 1.09f else 1f,
+                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 440f),
+                            label = "ServerFlagScale_${node.nodeId}",
+                        )
+                        val rowBg by animateColorAsState(
+                            targetValue = if (isSelected) palette.accentSoft else palette.surfaceRow,
+                            animationSpec = SereneMotion.ColorTween,
+                            label = "ServerRowBg_${node.nodeId}",
+                        )
+                        val rowBorder by animateColorAsState(
+                            targetValue = if (isSelected) palette.accent.copy(alpha = 0.48f) else Color.Transparent,
+                            animationSpec = SereneMotion.ColorTween,
+                            label = "ServerRowBorder_${node.nodeId}",
+                        )
+                        val titleColor by animateColorAsState(
+                            targetValue = if (isSelected) palette.accent else palette.textPrimary,
+                            animationSpec = SereneMotion.ColorTween,
+                            label = "ServerTitleColor_${node.nodeId}",
+                        )
+
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                        ) {
-                            LatencyBadge(latencyMs = nodeLatency, color = badgeColor)
-                            AnimatedVisibility(
-                                visible = isSelected,
-                                enter = scaleIn(spring(dampingRatio = 0.7f, stiffness = 460f)) + fadeIn(tween(160)),
-                                exit = scaleOut(tween(120)) + fadeOut(tween(120)),
-                            ) {
-                                Icon(
-                                    imageVector = SereneIcons.Check,
-                                    contentDescription = null,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(SereneTokens.IconInline),
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
+                                    placementSpec = SereneMotion.PlacementSpring,
+                                    fadeOutSpec = tween(150),
                                 )
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                                .graphicsLayer {
+                                    scaleX = rowScale
+                                    scaleY = rowScale
+                                }
+                                .sereneRowSurface(
+                                    shape = itemShape,
+                                    fillColor = rowBg,
+                                    borderColor = rowBorder,
+                                    borderWidth = 0.8.dp,
+                                )
+                                .clickable(
+                                    interactionSource = rowInteraction,
+                                    indication = null,
+                                    onClick = {
+                                        if (!isSelected) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        onSelectNode(node.nodeId)
+                                    },
+                                )
+                                .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
+                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CountryFlagBadge(
+                                countryCode = nodeIso,
+                                height = 17.dp,
+                                cornerRadius = 4.dp,
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = flagScale
+                                    scaleY = flagScale
+                                },
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stripFlagEmojis(node.name).lowercase().ifBlank { node.name.lowercase() },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = titleColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = listOfNotNull(
+                                        node.protocol.name.lowercase(),
+                                        node.transport.takeIf { it.isNotBlank() }?.lowercase(),
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                            ) {
+                                LatencyBadge(latencyMs = nodeLatency, color = badgeColor)
+                                AnimatedVisibility(
+                                    visible = isSelected,
+                                    enter = scaleIn(spring(dampingRatio = 0.68f, stiffness = 460f)) + fadeIn(tween(160)),
+                                    exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+                                ) {
+                                    Icon(
+                                        imageVector = SereneIcons.Check,
+                                        contentDescription = null,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(SereneTokens.IconInline),
+                                    )
+                                }
                             }
                         }
                     }
@@ -488,6 +640,7 @@ fun ServersScreen(
             initial = editingGroup,
             allNodes = uniqueNodes,
             subscriptions = subscriptions,
+            anchorBoundsInRoot = if (editingGroup == null) plusButtonBounds else null,
             onDismiss = { showEditor = false },
             onSave = onSaveGroup,
             onDelete = onDeleteGroup,
@@ -514,16 +667,23 @@ private fun LatencyBadge(
     } else {
         stringResource(R.string.servers_ms, latencyMs).lowercase()
     }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = color,
-        maxLines = 1,
-        softWrap = false,
-        modifier = Modifier
-            .background(color.copy(alpha = 0.12f), SereneShapes.Capsule)
-            .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
+    val animColor by animateColorAsState(
+        targetValue = color,
+        animationSpec = SereneMotion.ColorTween,
+        label = "LatencyBadgeColor",
     )
+    Box(
+        modifier = Modifier
+            .background(animColor.copy(alpha = 0.12f), SereneShapes.Capsule)
+            .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
+    ) {
+        SmoothOdometerText(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = animColor,
+            coalesceMs = 70L,
+        )
+    }
 }
 
 @Composable
@@ -572,6 +732,16 @@ private fun SubgroupPill(
         animationSpec = SereneMotion.ColorTween,
         label = "SubgroupPillBg",
     )
+    val fg by animateColorAsState(
+        targetValue = if (selected) palette.accent else palette.textSecondary,
+        animationSpec = SereneMotion.ColorTween,
+        label = "SubgroupPillFg",
+    )
+    val border by animateColorAsState(
+        targetValue = if (selected) palette.accent.copy(alpha = 0.45f) else palette.rimTop,
+        animationSpec = SereneMotion.ColorTween,
+        label = "SubgroupPillBorder",
+    )
     Box(
         modifier = Modifier
             .sereneTactileCapsule(
@@ -584,19 +754,17 @@ private fun SubgroupPill(
             .sereneRowSurface(
                 shape = SereneShapes.Capsule,
                 fillColor = bg,
-                borderColor = if (selected) palette.accent.copy(alpha = 0.45f) else palette.rimTop,
+                borderColor = border,
                 borderWidth = 0.65.dp,
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = SereneTokens.PillPaddingH, vertical = SereneTokens.PillPaddingV),
     ) {
-        Text(
+        SmoothRollingText(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) palette.accent else palette.textSecondary,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+            color = fg,
+            coalesceMs = 40L,
         )
     }
 }

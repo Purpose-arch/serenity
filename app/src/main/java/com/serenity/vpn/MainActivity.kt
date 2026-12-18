@@ -206,6 +206,18 @@ private fun SerenityRoot(
             (it.usedBytes!!.toFloat() / it.totalBytes!!.toFloat()).coerceIn(0f, 1f)
         }
     }
+    val activeNode = remember(snapshot, liveLatencies) {
+        stateHolder.activeNode(snapshot, liveLatencies)
+    }
+    val activeCountryCode = remember(activeNode) {
+        activeNode?.let { node ->
+            node.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
+                ?: com.serenity.vpn.core.subgroup.CountryDictionary.detectCountryCode(node.name)
+        }
+    }
+    val activeLatencyMs = remember(activeNode, liveLatencies) {
+        activeNode?.let { stateHolder.effectiveLatency(it, liveLatencies) }
+    }
     val activeLabel = remember(snapshot, liveLatencies) {
         stateHolder.activeNodeLabel(snapshot, liveLatencies)
     }
@@ -282,6 +294,8 @@ private fun SerenityRoot(
                         when (tab) {
                             SereneTab.HOME -> HomeScreen(
                                 vpnState = vpnState,
+                                activeCountryCode = activeCountryCode,
+                                activeLatencyMs = activeLatencyMs,
                                 activeLabel = activeLabel,
                                 trafficSummary = trafficSummary,
                                 trafficFraction = trafficFraction,

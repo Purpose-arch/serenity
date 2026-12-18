@@ -127,4 +127,29 @@
     <string name="vpn_notif_reconnecting">reconnecting…</string>
     <string name="vpn_notif_error">error</string>
     <string name="vpn_core_missing">vpn core (libbox.aar) not installed</string>
+
+    <string name="country_ru">russia</string>
+    <string name="country_de">germany</string>
+    <string name="country_nl">netherlands</string>
+    <string name="country_fi">finland</string>
+    <string name="country_se">sweden</string>
+    <string name="country_kz">kazakhstan</string>
+    <string name="country_tr">turkey</string>
+    <string name="country_pl">poland</string>
+    <string name="country_gb">united kingdom</string>
+    <string name="country_us">united states</string>
+    <string name="country_fr">france</string>
+    <string name="country_ch">switzerland</string>
+    <string name="country_ee">estonia</string>
+    <string name="country_lv">latvia</string>
+    <string name="country_lt">lithuania</string>
+    <string name="country_sg">singapore</string>
+    <string name="country_jp">japan</string>
+    <string name="country_hk">hong kong</string>
+    <string name="country_ae">uae</string>
+    <string name="country_at">austria</string>
+    <string name="country_cz">czechia</string>
+    <string name="country_it">italy</string>
+    <string name="country_es">spain</string>
+    <string name="country_ca">canada</string>
 </resources>

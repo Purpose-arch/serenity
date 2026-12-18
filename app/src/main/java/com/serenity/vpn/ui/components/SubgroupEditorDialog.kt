@@ -12,6 +12,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -39,14 +39,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.GroupFilter
 import com.serenity.vpn.core.model.NetworkScope
@@ -65,11 +65,20 @@ import java.util.UUID
 
 private enum class CountryRuleMode { INCLUDE, EXCLUDE }
 
+/**
+ * Redesigned FlClash-inspired morphing subgroup editor:
+ * - Expands smoothly out of the `+` button via [SereneMorphDialog]
+ * - Header displays a live rolling match badge (`12 / 48`) using [SmoothRollingText]
+ * - Uses official rounded-rectangle [CountryFlagBadge] icons (never emoji)
+ * - Smooth [SereneMotion.ResizeSpring] accordions for countries and protocols
+ * - Spring scale + color bounce on chip selection
+ */
 @Composable
 fun SubgroupEditorDialog(
     initial: NodeGroupRule?,
     allNodes: List<Node>,
     subscriptions: List<Subscription> = emptyList(),
+    anchorBoundsInRoot: Rect? = null,
     onDismiss: () -> Unit,
     onSave: (NodeGroupRule) -> Unit,
     onDelete: ((String) -> Unit)? = null,
@@ -78,7 +87,7 @@ fun SubgroupEditorDialog(
     val defaultName = stringResource(R.string.subgroup_default_name).lowercase()
 
     var name by remember { mutableStateOf(initial?.name ?: "") }
-    var scope by remember { mutableStateOf(initial?.networkScope ?: NetworkScope.ALL) }
+    val scope = remember(initial) { initial?.networkScope ?: NetworkScope.ALL }
     var countryMode by remember {
         mutableStateOf(
             if (initial != null && initial.include.countries.isNotEmpty()) {
@@ -93,7 +102,7 @@ fun SubgroupEditorDialog(
             (initial?.include?.countries.orEmpty() + initial?.exclude?.countries.orEmpty()).toSet(),
         )
     }
-    var countriesExpanded by remember { mutableStateOf(false) }
+    var countriesExpanded by remember { mutableStateOf(selectedCountries.isNotEmpty()) }
     var countryQuery by remember { mutableStateOf("") }
     var includeKeywords by remember {
         mutableStateOf(initial?.include?.keywords?.joinToString(", ") ?: "")
@@ -104,7 +113,7 @@ fun SubgroupEditorDialog(
     var selectedProtocols by remember {
         mutableStateOf(initial?.include?.protocols?.toSet() ?: emptySet())
     }
-    var protocolsExpanded by remember { mutableStateOf(false) }
+    var protocolsExpanded by remember { mutableStateOf(selectedProtocols.isNotEmpty()) }
     var selectedSubIds by remember {
         mutableStateOf(initial?.selectedSubscriptionIds?.toSet() ?: emptySet())
     }
@@ -175,23 +184,13 @@ fun SubgroupEditorDialog(
     val matchRatio = if (allNodes.isNotEmpty()) preview.matched.size.toFloat() / allNodes.size else 0f
     val animRatio by animateFloatAsState(
         targetValue = matchRatio.coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 320f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 320f),
         label = "SubgroupMatchBar",
     )
 
     val allText = stringResource(R.string.net_all).lowercase()
     val excludeWord = stringResource(R.string.subgroup_countries_exclude).lowercase()
     val includeWord = stringResource(R.string.subgroup_countries_include).lowercase()
-    val countrySummary = when {
-        selectedCountries.isEmpty() -> allText
-        else -> {
-            val modeWord = if (countryMode == CountryRuleMode.EXCLUDE) excludeWord else includeWord
-            val sorted = selectedCountries.sorted()
-            val head = sorted.take(2).joinToString(" ") { "${countryCodeToFlag(it)} ${it.lowercase()}".trim() }
-            val tail = if (sorted.size > 2) " (${sorted.size})" else ""
-            "$modeWord: $head$tail"
-        }
-    }
     val protocolSummary = if (selectedProtocols.isEmpty()) {
         allText
     } else {
@@ -209,38 +208,63 @@ fun SubgroupEditorDialog(
         label = "ProtoChevron",
     )
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+    val modeAccent by animateColorAsState(
+        targetValue = if (countryMode == CountryRuleMode.EXCLUDE) palette.danger else palette.accent,
+        animationSpec = SereneMotion.ColorTween,
+        label = "CountryModeAccent",
+    )
+
+    SereneMorphDialog(
+        onDismiss = onDismiss,
+        anchorBoundsInRoot = anchorBoundsInRoot,
+        cardModifier = Modifier.heightIn(max = 620.dp),
+    ) { contentAlpha ->
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 580.dp)
-                .imePadding()
-                .padding(horizontal = SereneTokens.DialogMarginH)
-                .sereneRowSurface(
-                    shape = SereneShapes.Modal,
-                    fillColor = palette.surfaceElevated,
-                    borderColor = palette.rimTop,
-                )
-                .padding(SereneTokens.DialogPadding),
+            modifier = Modifier.graphicsLayer {
+                alpha = contentAlpha
+                translationY = (1f - contentAlpha) * 14f
+            },
             verticalArrangement = Arrangement.spacedBy(SereneTokens.DialogGap),
         ) {
-            Text(
-                text = stringResource(
-                    if (initial == null) R.string.subgroup_new_title else R.string.subgroup_edit_title,
-                ).lowercase(),
-                style = MaterialTheme.typography.headlineSmall,
-                color = palette.textPrimary,
-                maxLines = 1,
-            )
+            // Header row with rolling live match count capsule
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        if (initial == null) R.string.subgroup_new_title else R.string.subgroup_edit_title,
+                    ).lowercase(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                )
+                Box(
+                    modifier = Modifier
+                        .sereneRowSurface(
+                            shape = SereneShapes.Capsule,
+                            fillColor = palette.accentSoft,
+                            borderColor = palette.accent.copy(alpha = 0.42f),
+                            borderWidth = 0.7.dp,
+                        )
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    SmoothOdometerText(
+                        text = "${preview.matched.size} / ${allNodes.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.accent,
+                        coalesceMs = 40L,
+                    )
+                }
+            }
 
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(SereneTokens.DialogGap),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
                     value = name,
@@ -251,6 +275,8 @@ fun SubgroupEditorDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = palette.accent,
                         unfocusedBorderColor = palette.rimTop,
+                        focusedContainerColor = palette.background.copy(alpha = 0.35f),
+                        unfocusedContainerColor = palette.background.copy(alpha = 0.25f),
                         focusedTextColor = palette.textPrimary,
                         unfocusedTextColor = palette.textPrimary,
                         focusedLabelColor = palette.accent,
@@ -265,15 +291,18 @@ fun SubgroupEditorDialog(
                             .fillMaxWidth()
                             .sereneRowSurface(
                                 shape = SereneShapes.Inner,
-                                fillColor = palette.background.copy(alpha = 0.55f),
-                                borderColor = palette.rimTop,
-                                borderWidth = 0.65.dp,
+                                fillColor = palette.background.copy(alpha = 0.46f),
+                                borderColor = if (selectedCountries.isNotEmpty()) modeAccent.copy(alpha = 0.35f) else palette.rimTop,
+                                borderWidth = 0.7.dp,
                             ),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { countriesExpanded = !countriesExpanded }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { countriesExpanded = !countriesExpanded }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
@@ -288,13 +317,42 @@ fun SubgroupEditorDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(
-                                    text = countrySummary,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selectedCountries.isEmpty()) palette.textSecondary else palette.accent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                if (selectedCountries.isEmpty()) {
+                                    Text(
+                                        text = allText,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                    )
+                                } else {
+                                    val sorted = selectedCountries.sorted()
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = if (countryMode == CountryRuleMode.EXCLUDE) excludeWord else includeWord,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = modeAccent,
+                                            maxLines = 1,
+                                        )
+                                        sorted.take(3).forEach { code ->
+                                            CountryFlagBadge(
+                                                countryCode = code,
+                                                height = 12.dp,
+                                                cornerRadius = 2.5.dp,
+                                            )
+                                        }
+                                        if (sorted.size > 3) {
+                                            Text(
+                                                text = "+${sorted.size - 3}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = modeAccent,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
                                 Icon(
                                     imageVector = SereneIcons.ChevronRight,
                                     contentDescription = null,
@@ -307,8 +365,8 @@ fun SubgroupEditorDialog(
                         }
                         AnimatedVisibility(
                             visible = countriesExpanded,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
+                            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
+                            exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(130)),
                         ) {
                             Column(
                                 modifier = Modifier
@@ -343,12 +401,11 @@ fun SubgroupEditorDialog(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
-                                SereneChipGrid(
-                                    items = filteredCountries,
-                                    columns = 4,
-                                    label = { code -> "${countryCodeToFlag(code)} ${code.lowercase()}".trim() },
-                                    isSelected = { code -> code in selectedCountries },
-                                    accentColor = if (countryMode == CountryRuleMode.EXCLUDE) palette.danger else palette.accent,
+                                SereneCountryChipGrid(
+                                    codes = filteredCountries,
+                                    columns = 3,
+                                    selected = selectedCountries,
+                                    accentColor = modeAccent,
                                     onToggle = { code ->
                                         selectedCountries = if (code in selectedCountries) {
                                             selectedCountries - code
@@ -367,15 +424,18 @@ fun SubgroupEditorDialog(
                         .fillMaxWidth()
                         .sereneRowSurface(
                             shape = SereneShapes.Inner,
-                            fillColor = palette.background.copy(alpha = 0.55f),
-                            borderColor = palette.rimTop,
-                            borderWidth = 0.65.dp,
+                            fillColor = palette.background.copy(alpha = 0.46f),
+                            borderColor = if (selectedProtocols.isNotEmpty()) palette.accent.copy(alpha = 0.35f) else palette.rimTop,
+                            borderWidth = 0.7.dp,
                         ),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { protocolsExpanded = !protocolsExpanded }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { protocolsExpanded = !protocolsExpanded }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
@@ -409,8 +469,8 @@ fun SubgroupEditorDialog(
                     }
                     AnimatedVisibility(
                         visible = protocolsExpanded,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
+                        enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
+                        exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(130)),
                     ) {
                         Box(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
                             SereneChipGrid(
@@ -457,6 +517,8 @@ fun SubgroupEditorDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = palette.accent,
                         unfocusedBorderColor = palette.rimTop,
+                        focusedContainerColor = palette.background.copy(alpha = 0.35f),
+                        unfocusedContainerColor = palette.background.copy(alpha = 0.25f),
                         focusedTextColor = palette.textPrimary,
                         unfocusedTextColor = palette.textPrimary,
                         focusedLabelColor = palette.accent,
@@ -473,6 +535,8 @@ fun SubgroupEditorDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = palette.danger,
                         unfocusedBorderColor = palette.rimTop,
+                        focusedContainerColor = palette.background.copy(alpha = 0.35f),
+                        unfocusedContainerColor = palette.background.copy(alpha = 0.25f),
                         focusedTextColor = palette.textPrimary,
                         unfocusedTextColor = palette.textPrimary,
                         focusedLabelColor = palette.danger,
@@ -480,37 +544,40 @@ fun SubgroupEditorDialog(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
 
-                Column(
+            // Smooth animated match progress bar
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .sereneRowSurface(
+                        shape = SereneShapes.Inner,
+                        fillColor = palette.accentSoft.copy(alpha = 0.45f),
+                        borderColor = palette.accent.copy(alpha = 0.22f),
+                        borderWidth = 0.65.dp,
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SmoothRollingText(
+                    text = stringResource(R.string.subgroup_preview_count, preview.matched.size, allNodes.size).lowercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.accent,
+                    coalesceMs = 40L,
+                )
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .sereneRowSurface(
-                            shape = SereneShapes.Inner,
-                            fillColor = palette.accentSoft.copy(alpha = 0.55f),
-                        )
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .height(SereneTokens.ProgressBarHeight)
+                        .clip(SereneShapes.Capsule)
+                        .background(palette.surfaceSubtle),
                 ) {
-                    Text(
-                        text = stringResource(R.string.subgroup_preview_count, preview.matched.size, allNodes.size).lowercase(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.accent,
-                        maxLines = 1,
-                    )
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(SereneTokens.ProgressBarHeight)
-                            .clip(SereneShapes.Capsule)
-                            .background(palette.surfaceSubtle),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(animRatio.coerceAtLeast(0.02f))
-                                .fillMaxHeight()
-                                .background(palette.accent, SereneShapes.Capsule),
-                        )
-                    }
+                            .fillMaxWidth(animRatio.coerceAtLeast(0.02f))
+                            .fillMaxHeight()
+                            .background(palette.accent, SereneShapes.Capsule),
+                    )
                 }
             }
 
@@ -538,102 +605,20 @@ fun SubgroupEditorDialog(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) {
-                            if (initial != null && onDelete != null) onDelete(initial.id)
-                            onDismiss()
+                            dismissWithMorph {
+                                if (initial != null && onDelete != null) onDelete(initial.id)
+                            }
                         }
                         .padding(horizontal = SereneTokens.Space12, vertical = SereneTokens.PillPaddingV + 2.dp),
                 )
                 SereneGlassPrimaryButton(
                     text = stringResource(R.string.action_save).lowercase(),
-                    onClick = { onSave(draftRule); onDismiss() },
+                    onClick = {
+                        val ruleToSave = draftRule
+                        dismissWithMorph { onSave(ruleToSave) }
+                    },
                 )
             }
         }
     }
-}
-
-/**
- * Symmetric fixed-column pill grid replacing ragged [FlowRow].
- * Every cell gets equal width (`Modifier.weight(1f)`), uniform `36.dp` height,
- * and centered single-line typography.
- */
-@Composable
-private fun <T> SereneChipGrid(
-    items: List<T>,
-    columns: Int,
-    label: (T) -> String,
-    isSelected: (T) -> Boolean,
-    accentColor: Color,
-    onToggle: (T) -> Unit,
-) {
-    val palette = LocalSerenePalette.current
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        items.chunked(columns).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                rowItems.forEach { item ->
-                    val active = isSelected(item)
-                    val bg by animateColorAsState(
-                        targetValue = if (active) accentColor.copy(alpha = 0.22f) else palette.surfaceRow,
-                        animationSpec = tween(150),
-                        label = "GridChipBg",
-                    )
-                    val fg by animateColorAsState(
-                        targetValue = if (active) accentColor else palette.textPrimary.copy(alpha = 0.88f),
-                        animationSpec = tween(150),
-                        label = "GridChipFg",
-                    )
-                    val border by animateColorAsState(
-                        targetValue = if (active) accentColor.copy(alpha = 0.60f) else palette.rimTop,
-                        animationSpec = tween(150),
-                        label = "GridChipBorder",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .sereneRowSurface(
-                                shape = SereneShapes.Capsule,
-                                fillColor = bg,
-                                borderColor = border,
-                                borderWidth = 0.75.dp,
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { onToggle(item) },
-                            )
-                            .padding(horizontal = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label(item),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = fg,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                repeat(columns - rowItems.size) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
-    }
-}
-
-private fun countryCodeToFlag(code: String): String {
-    val upper = code.uppercase()
-    if (upper.length != 2 || !upper.all { it in 'A'..'Z' }) return ""
-    val first = Character.codePointAt(upper, 0) - 0x41 + 0x1F1E6
-    val second = Character.codePointAt(upper, 1) - 0x41 + 0x1F1E6
-    return String(Character.toChars(first)) + String(Character.toChars(second))
 }

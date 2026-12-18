@@ -127,4 +127,29 @@
     <string name="vpn_notif_reconnecting">переподключение…</string>
     <string name="vpn_notif_error">ошибка</string>
     <string name="vpn_core_missing">ядро vpn (libbox.aar) не установлено</string>
+
+    <string name="country_ru">россия</string>
+    <string name="country_de">германия</string>
+    <string name="country_nl">нидерланды</string>
+    <string name="country_fi">финляндия</string>
+    <string name="country_se">швеция</string>
+    <string name="country_kz">казахстан</string>
+    <string name="country_tr">турция</string>
+    <string name="country_pl">польша</string>
+    <string name="country_gb">великобритания</string>
+    <string name="country_us">сша</string>
+    <string name="country_fr">франция</string>
+    <string name="country_ch">швейцария</string>
+    <string name="country_ee">эстония</string>
+    <string name="country_lv">латвия</string>
+    <string name="country_lt">литва</string>
+    <string name="country_sg">сингапур</string>
+    <string name="country_jp">япония</string>
+    <string name="country_hk">гонконг</string>
+    <string name="country_ae">оаэ</string>
+    <string name="country_at">австрия</string>
+    <string name="country_cz">чехия</string>
+    <string name="country_it">италия</string>
+    <string name="country_es">испания</string>
+    <string name="country_ca">канада</string>
 </resources>

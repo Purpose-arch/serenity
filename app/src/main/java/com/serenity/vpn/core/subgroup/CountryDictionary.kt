@@ -55,12 +55,32 @@ object CountryDictionary {
         for (e in entries) {
             if (text.contains(e.flag)) return e.iso
         }
+        // Decode any regional indicator emoji pair (covers all 249 ISO-3166 countries)
+        detectEmojiFlagIso(text)?.let { return it }
         val lower = text.lowercase()
         for (e in entries) {
             if (e.aliases.any { aliasMatches(lower, it) }) return e.iso
         }
         for (e in entries) {
             if (e.isoRegex.containsMatchIn(text)) return e.iso
+        }
+        return null
+    }
+
+    private fun detectEmojiFlagIso(text: String): String? {
+        var i = 0
+        while (i < text.length) {
+            val cp1 = Character.codePointAt(text, i)
+            val len1 = Character.charCount(cp1)
+            if (cp1 in 0x1F1E6..0x1F1FF && i + len1 < text.length) {
+                val cp2 = Character.codePointAt(text, i + len1)
+                if (cp2 in 0x1F1E6..0x1F1FF) {
+                    val c1 = ('A'.code + (cp1 - 0x1F1E6)).toChar()
+                    val c2 = ('A'.code + (cp2 - 0x1F1E6)).toChar()
+                    return "$c1$c2"
+                }
+            }
+            i += len1
         }
         return null
     }

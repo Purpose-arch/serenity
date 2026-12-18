@@ -18,38 +18,38 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 
+/**
+ * FlClash-inspired OpenContainer-style morph dialog for adding a subscription,
+ * powered by [SereneMorphDialog].
+ */
 @Composable
 fun AddSubscriptionDialog(
     onDismiss: () -> Unit,
     onAdd: (title: String, urlOrPayload: String) -> Unit,
+    anchorBoundsInRoot: Rect? = null,
 ) {
     val palette = LocalSerenePalette.current
     var title by remember { mutableStateOf("") }
     var payload by remember { mutableStateOf("") }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+    SereneMorphDialog(
+        onDismiss = onDismiss,
+        anchorBoundsInRoot = anchorBoundsInRoot,
+    ) { contentAlpha ->
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = SereneTokens.DialogMarginH)
-                .sereneRowSurface(
-                    shape = SereneShapes.Modal,
-                    fillColor = palette.surfaceElevated,
-                    borderColor = palette.rimTop,
-                )
-                .padding(SereneTokens.DialogPadding),
+            modifier = Modifier.graphicsLayer {
+                alpha = contentAlpha
+                translationY = (1f - contentAlpha) * 14f
+            },
             verticalArrangement = Arrangement.spacedBy(SereneTokens.DialogGap),
         ) {
             Text(
@@ -103,7 +103,7 @@ fun AddSubscriptionDialog(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = onDismiss,
+                            onClick = { dismissWithMorph() },
                         )
                         .padding(horizontal = SereneTokens.Space12, vertical = SereneTokens.PillPaddingV + 2.dp),
                 )
@@ -111,8 +111,9 @@ fun AddSubscriptionDialog(
                     text = stringResource(R.string.action_import).lowercase(),
                     onClick = {
                         if (payload.isNotBlank()) {
-                            onAdd(title, payload)
-                            onDismiss()
+                            val t = title
+                            val pText = payload
+                            dismissWithMorph { onAdd(t, pText) }
                         }
                     },
                 )

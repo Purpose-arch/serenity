@@ -1,6 +1,7 @@
 package com.serenity.vpn.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
@@ -39,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,10 +58,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.VpnState
+import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
+import com.serenity.vpn.ui.components.CountryFlagBadge
+import com.serenity.vpn.ui.components.stripFlagEmojis
 import com.serenity.vpn.ui.components.SereneMotion
+import com.serenity.vpn.ui.components.SmoothOdometerText
+import com.serenity.vpn.ui.components.SmoothRollingText
+import com.serenity.vpn.ui.components.localizedCountryName
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.components.sereneStaggerEnter
@@ -71,6 +79,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun HomeScreen(
     vpnState: VpnState,
+    activeCountryCode: String?,
+    activeLatencyMs: Int?,
     activeLabel: String,
     trafficSummary: String?,
     trafficFraction: Float?,
@@ -84,6 +94,17 @@ fun HomeScreen(
     val isConnected = vpnState == VpnState.CONNECTED
     val isConnecting = vpnState == VpnState.CONNECTING
     val isBusyState = isConnecting || vpnState == VpnState.DISCONNECTING
+
+    // Coalesce rapid auto-select country switches so Home never flickers during ping sweeps
+    var stableCountryCode by remember { mutableStateOf(activeCountryCode) }
+    LaunchedEffect(activeCountryCode) {
+        if (activeCountryCode != stableCountryCode) {
+            delay(180L)
+            stableCountryCode = activeCountryCode
+        }
+    }
+
+    val displayCountryName = localizedCountryName(stableCountryCode) ?: stripFlagEmojis(activeLabel).lowercase().ifBlank { activeLabel.lowercase() }
 
     val statusText = when (vpnState) {
         VpnState.CONNECTED -> stringResource(R.string.status_connected)
@@ -338,28 +359,63 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AnimatedContent(
-                    targetState = activeLabel.lowercase(),
-                    transitionSpec = {
-                        (fadeIn(tween(220, easing = SereneMotion.ButterEase)) +
-                            slideInVertically(tween(220, easing = SereneMotion.ButterEase)) { it / 4 }) togetherWith
-                            (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 4 })
-                    },
+                Row(
                     modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
-                    label = "ActiveLabelAnim",
-                ) { label ->
-                    Text(
-                        text = label,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AnimatedContent(
+                        targetState = stableCountryCode,
+                        transitionSpec = {
+                            (fadeIn(tween(220, easing = SereneMotion.ButterEase)) +
+                                scaleIn(spring(dampingRatio = 0.78f, stiffness = 420f), initialScale = 0.78f)) togetherWith
+                                (fadeOut(tween(130)) + scaleOut(tween(130), targetScale = 0.82f)) using
+                                SizeTransform(clip = false)
+                        },
+                        label = "HomeFlagAnim",
+                    ) { code ->
+                        CountryFlagBadge(
+                            countryCode = code,
+                            height = 20.dp,
+                            cornerRadius = 5.dp,
+                        )
+                    }
+                    SmoothRollingText(
+                        text = displayCountryName,
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.textPrimary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        coalesceMs = 60L,
                     )
                 }
+
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (activeLatencyMs != null && activeLatencyMs > 0 && activeLatencyMs != NodeLatencyTester.TIMEOUT_MS) {
+                        val msColor by animateColorAsState(
+                            targetValue = when {
+                                activeLatencyMs < 130 -> palette.connected
+                                activeLatencyMs < 280 -> palette.warning
+                                else -> palette.danger
+                            },
+                            animationSpec = SereneMotion.ColorTween,
+                            label = "HomeLatencyColor",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .background(msColor.copy(alpha = 0.12f), SereneShapes.Capsule)
+                                .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
+                        ) {
+                            SmoothOdometerText(
+                                text = stringResource(R.string.servers_ms, activeLatencyMs).lowercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = msColor,
+                                coalesceMs = 80L,
+                            )
+                        }
+                    }
                     if (isConnected && isActiveTab) {
                         LiveStatusDot(color = palette.connected)
                     }
@@ -371,10 +427,11 @@ fun HomeScreen(
                     )
                 }
             }
-            Text(
+            SmoothRollingText(
                 text = (trafficSummary ?: stringResource(R.string.status_ready)).lowercase(),
                 style = MaterialTheme.typography.bodyLarge,
                 color = palette.textSecondary,
+                coalesceMs = 60L,
             )
             if (trafficFraction != null) {
                 val animatedFraction by animateFloatAsState(
@@ -472,7 +529,6 @@ private fun OrbPulseRings(
             )
         }
 
-        // Smooth orbital arc (fast & vivid while connecting, calm accent shimmer when connected)
         val arcRadius = baseR * 0.96f
         val topLeft = Offset(center.x - arcRadius, center.y - arcRadius)
         val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
@@ -505,7 +561,7 @@ private fun UptimeText(
             delay(1000L)
         }
     }
-    Text(
+    SmoothOdometerText(
         text = formatDuration((nowMs - connectedSinceMs).coerceAtLeast(0L)),
         style = MaterialTheme.typography.labelLarge,
         color = color,

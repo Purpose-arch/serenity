@@ -15,7 +15,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import com.serenity.vpn.ui.components.SereneMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,7 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.Subscription
@@ -53,8 +55,12 @@ import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.AddSubscriptionDialog
 import com.serenity.vpn.ui.components.SereneGlassPillChip
+import com.serenity.vpn.ui.components.SereneMotion
+import com.serenity.vpn.ui.components.SmoothOdometerText
+import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
+import com.serenity.vpn.ui.components.sereneStaggerEnter
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 import kotlinx.coroutines.delay
@@ -73,7 +79,14 @@ fun SubscriptionsScreen(
 ) {
     val palette = LocalSerenePalette.current
     var showAddDialog by remember { mutableStateOf(false) }
+    var plusButtonBounds by remember { mutableStateOf<Rect?>(null) }
     var armedDeleteId by remember { mutableStateOf<String?>(null) }
+
+    val plusRotation by animateFloatAsState(
+        targetValue = if (showAddDialog) 45f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
+        label = "SubsPlusRotation",
+    )
 
     LaunchedEffect(armedDeleteId) {
         if (armedDeleteId != null) {
@@ -92,7 +105,8 @@ fun SubscriptionsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SereneTokens.HeaderHeight)
-                .padding(horizontal = SereneTokens.HeaderTitleInset),
+                .padding(horizontal = SereneTokens.HeaderTitleInset)
+                .sereneStaggerEnter(0),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -104,6 +118,9 @@ fun SubscriptionsScreen(
             Box(
                 modifier = Modifier
                     .size(SereneTokens.IconButtonSize)
+                    .onGloballyPositioned { coords ->
+                        plusButtonBounds = coords.boundsInRoot()
+                    }
                     .sereneTactileCapsule(
                         shape = SereneShapes.Capsule,
                         pressScale = 1.08f,
@@ -127,70 +144,101 @@ fun SubscriptionsScreen(
                     imageVector = SereneIcons.Plus,
                     contentDescription = stringResource(R.string.action_add_sub),
                     tint = palette.textPrimary,
-                    modifier = Modifier.size(SereneTokens.IconRow),
-                )
-            }
-        }
-
-        if (isBusy) {
-            val spin = rememberInfiniteTransition(label = "SubSpin")
-            val spinDeg by spin.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-                label = "SpinDeg",
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),
-            ) {
-                Icon(
-                    imageVector = SereneIcons.Refresh,
-                    contentDescription = null,
-                    tint = palette.accent,
                     modifier = Modifier
-                        .size(SereneTokens.IconInline)
-                        .graphicsLayer { rotationZ = spinDeg },
-                )
-                Text(
-                    text = stringResource(R.string.status_loading).lowercase(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.accent,
+                        .size(SereneTokens.IconRow)
+                        .graphicsLayer { rotationZ = plusRotation },
                 )
             }
-        } else if (!statusBanner.isNullOrBlank()) {
-            Text(
-                text = statusBanner.lowercase(),
-                style = MaterialTheme.typography.labelLarge,
-                color = palette.textSecondary,
-                modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),
-            )
         }
 
-        if (subscriptions.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .sereneRowSurface(
-                        shape = SereneShapes.Outer,
-                        fillColor = palette.surfaceRow,
-                        borderColor = palette.rimTop,
+        AnimatedContent(
+            targetState = when {
+                isBusy -> "busy"
+                !statusBanner.isNullOrBlank() -> "banner:$statusBanner"
+                else -> "none"
+            },
+            transitionSpec = {
+                fadeIn(tween(180, easing = SereneMotion.ButterEase)) togetherWith fadeOut(tween(120))
+            },
+            label = "SubsBannerAnim",
+        ) { stateKey ->
+            when {
+                stateKey == "busy" -> {
+                    val spin = rememberInfiniteTransition(label = "SubSpin")
+                    val spinDeg by spin.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+                        label = "SpinDeg",
                     )
-                    .padding(SereneTokens.Space24),
-            ) {
-                Text(
-                    text = stringResource(R.string.subs_empty).lowercase(),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = palette.textSecondary,
-                )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                        modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),
+                    ) {
+                        Icon(
+                            imageVector = SereneIcons.Refresh,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier
+                                .size(SereneTokens.IconInline)
+                                .graphicsLayer { rotationZ = spinDeg },
+                        )
+                        Text(
+                            text = stringResource(R.string.status_loading).lowercase(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.accent,
+                        )
+                    }
+                }
+                stateKey.startsWith("banner:") && !statusBanner.isNullOrBlank() -> {
+                    Text(
+                        text = statusBanner.lowercase(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.textSecondary,
+                        modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),
+                    )
+                }
+                else -> Unit
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = SereneTokens.BottomBarClearance),
-                verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
-            ) {
+        }
+
+        AnimatedContent(
+            targetState = subscriptions.isEmpty(),
+            transitionSpec = {
+                (fadeIn(tween(220, easing = SereneMotion.ButterEase)) +
+                    androidx.compose.animation.scaleIn(
+                        spring(dampingRatio = 0.85f, stiffness = 360f),
+                        initialScale = 0.97f,
+                    )) togetherWith
+                    (fadeOut(tween(150)) + androidx.compose.animation.scaleOut(tween(150), targetScale = 0.98f))
+            },
+            modifier = Modifier.weight(1f),
+            label = "SubsListOrEmpty",
+        ) { isEmpty ->
+            if (isEmpty) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sereneRowSurface(
+                            shape = SereneShapes.Outer,
+                            fillColor = palette.surfaceRow,
+                            borderColor = palette.rimTop,
+                        )
+                        .padding(SereneTokens.Space24),
+                ) {
+                    Text(
+                        text = stringResource(R.string.subs_empty).lowercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textSecondary,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = SereneTokens.BottomBarClearance),
+                    verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
+                ) {
                 items(subscriptions, key = { it.id }) { sub ->
                     val targetRatio = if (sub.usedBytes != null && sub.totalBytes != null && sub.totalBytes > 0L) {
                         (sub.usedBytes.toFloat() / sub.totalBytes.toFloat()).coerceIn(0.02f, 1f)
@@ -234,15 +282,16 @@ fun SubscriptionsScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.textPrimary,
                             )
-                            Text(
+                            SmoothRollingText(
                                 text = stringResource(R.string.subs_nodes_count, sub.nodeCount).lowercase(),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = palette.textSecondary,
+                                coalesceMs = 40L,
                             )
                         }
 
                         if (sub.usedBytes != null && sub.totalBytes != null && sub.totalBytes > 0L) {
-                            Text(
+                            SmoothOdometerText(
                                 text = "${formatBytesCompact(sub.usedBytes)} / ${formatBytesCompact(sub.totalBytes)}",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = palette.textSecondary,
@@ -304,6 +353,12 @@ fun SubscriptionsScreen(
                             }
                             Row(
                                 modifier = Modifier
+                                    .sereneTactileCapsule(
+                                        shape = SereneShapes.Capsule,
+                                        pressScale = 1.06f,
+                                        glowColor = if (isArmed) palette.danger else palette.glow,
+                                        glowAlpha = 0.14f,
+                                    )
                                     .sereneRowSurface(
                                         shape = SereneShapes.Capsule,
                                         fillColor = if (isArmed) palette.danger.copy(alpha = 0.14f) else palette.surfaceSubtle.copy(alpha = 0.65f),
@@ -329,7 +384,7 @@ fun SubscriptionsScreen(
                                     tint = trashTint,
                                     modifier = Modifier.size(SereneTokens.IconInline),
                                 )
-                                if (isArmed) {
+                                AnimatedVisibility(visible = isArmed) {
                                     Text(
                                         text = stringResource(R.string.action_delete).lowercase(),
                                         style = MaterialTheme.typography.labelMedium,
@@ -344,8 +399,11 @@ fun SubscriptionsScreen(
         }
     }
 
+    }
+
     if (showAddDialog) {
         AddSubscriptionDialog(
+            anchorBoundsInRoot = plusButtonBounds,
             onDismiss = { showAddDialog = false },
             onAdd = onAddSubscription,
         )

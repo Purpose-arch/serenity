@@ -1,6 +1,8 @@
 package com.serenity.vpn.ui.components
 
 import android.content.pm.PackageManager
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,12 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
@@ -48,6 +50,7 @@ fun AppBypassDialog(
     onTogglePackage: (String) -> Unit,
     onApplyRussianPreset: () -> Unit,
     onDismiss: () -> Unit,
+    anchorBoundsInRoot: Rect? = null,
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
@@ -80,21 +83,18 @@ fun AppBypassDialog(
         list.sortedByDescending { it.packageName in selectedPackages }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+    SereneMorphDialog(
+        onDismiss = onDismiss,
+        anchorBoundsInRoot = anchorBoundsInRoot,
+        cardModifier = Modifier.fillMaxHeight(0.82f),
+    ) { contentAlpha ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.82f)
-                .padding(horizontal = SereneTokens.DialogMarginH)
-                .sereneRowSurface(
-                    shape = SereneShapes.Modal,
-                    fillColor = palette.surfaceElevated,
-                    borderColor = palette.rimTop,
-                )
-                .padding(SereneTokens.DialogPadding),
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = contentAlpha
+                    translationY = (1f - contentAlpha) * 14f
+                },
             verticalArrangement = Arrangement.spacedBy(SereneTokens.DialogGap),
         ) {
             Row(
@@ -158,14 +158,29 @@ fun AppBypassDialog(
                             outer = innerOuter,
                             inner = SereneShapes.GroupInnerRadius,
                         )
+                        val rowBg by animateColorAsState(
+                            targetValue = if (checked) palette.accentSoft else palette.surfaceRow,
+                            animationSpec = SereneMotion.ColorTween,
+                            label = "BypassRowBg_${app.packageName}",
+                        )
+                        val rowBorder by animateColorAsState(
+                            targetValue = if (checked) palette.accent.copy(alpha = 0.4f) else Color.Transparent,
+                            animationSpec = SereneMotion.ColorTween,
+                            label = "BypassRowBorder_${app.packageName}",
+                        )
                         Row(
                             modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = tween(180, easing = SereneMotion.ButterEase),
+                                    placementSpec = SereneMotion.PlacementSpring,
+                                    fadeOutSpec = tween(120),
+                                )
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
                                 .sereneRowSurface(
                                     shape = shape,
-                                    fillColor = if (checked) palette.accentSoft else palette.surfaceRow,
-                                    borderColor = if (checked) palette.accent.copy(alpha = 0.4f) else Color.Transparent,
+                                    fillColor = rowBg,
+                                    borderColor = rowBorder,
                                 )
                                 .clickable { onTogglePackage(app.packageName) }
                                 .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
@@ -195,7 +210,7 @@ fun AppBypassDialog(
 
             SereneGlassPrimaryButton(
                 text = stringResource(R.string.action_done, selectedPackages.size).lowercase(),
-                onClick = onDismiss,
+                onClick = { dismissWithMorph() },
                 modifier = Modifier.align(Alignment.End),
             )
         }

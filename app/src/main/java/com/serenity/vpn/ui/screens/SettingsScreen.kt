@@ -4,8 +4,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +44,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -58,7 +70,12 @@ import com.serenity.vpn.theme.resolveSerenePalette
 import com.serenity.vpn.ui.components.AppBypassDialog
 import com.serenity.vpn.ui.components.SereneGlassSwitch
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
+import com.serenity.vpn.ui.components.SereneMotion
+import com.serenity.vpn.ui.components.SmoothOdometerText
+import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.sereneRowSurface
+import com.serenity.vpn.ui.components.sereneStaggerEnter
+import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 
 @Composable
@@ -84,6 +101,7 @@ fun SettingsScreen(
     val palette = LocalSerenePalette.current
     val isSystemDark = isSystemInDarkTheme()
     var showBypassDialog by remember { mutableStateOf(false) }
+    var bypassRowBounds by remember { mutableStateOf<Rect?>(null) }
 
     val effectiveDark = when (settings.themeMode) {
         ThemeMode.AUTO -> isSystemDark
@@ -125,7 +143,8 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SereneTokens.HeaderHeight)
-                .padding(horizontal = SereneTokens.HeaderTitleInset),
+                .padding(horizontal = SereneTokens.HeaderTitleInset)
+                .sereneStaggerEnter(0),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -136,7 +155,10 @@ fun SettingsScreen(
         }
 
         // Theme brightness
-        SettingsCard(title = stringResource(R.string.settings_theme)) {
+        SettingsCard(
+            title = stringResource(R.string.settings_theme),
+            modifier = Modifier.sereneStaggerEnter(1),
+        ) {
             SereneLiquidSegmentedControl(
                 items = listOf(
                     ThemeMode.AUTO to stringResource(R.string.settings_theme_auto).lowercase(),
@@ -155,14 +177,18 @@ fun SettingsScreen(
                 resolveSerenePalette(context, preset, effectiveDark)
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap)) {
+        Column(
+            modifier = Modifier.sereneStaggerEnter(2),
+            verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
+        ) {
             val presets = ThemePreset.entries
             presets.forEachIndexed { index, preset ->
                 val active = settings.themePreset == preset
                 val preview = previewPalettes.getValue(preset)
+                val rowShape = SereneShapes.expressiveGroupShape(index, presets.size)
                 val rowBg by animateColorAsState(
                     targetValue = if (active) palette.accentSoft else palette.surfaceRow,
-                    animationSpec = tween(160),
+                    animationSpec = SereneMotion.ColorTween,
                     label = "ThemeRowBg",
                 )
                 val label = when (preset) {
@@ -176,8 +202,15 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                        .sereneTactileCapsule(
+                            shape = rowShape,
+                            pressScale = 1.015f,
+                            maxDragDp = 3f,
+                            glowColor = preview.accent,
+                            glowAlpha = 0.14f,
+                        )
                         .sereneRowSurface(
-                            shape = SereneShapes.expressiveGroupShape(index, presets.size),
+                            shape = rowShape,
                             fillColor = rowBg,
                             borderColor = if (active) palette.accent.copy(alpha = 0.45f) else Color.Transparent,
                             borderWidth = 0.75.dp,
@@ -205,12 +238,12 @@ fun SettingsScreen(
                         color = if (active) palette.accent else palette.textPrimary,
                         modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.animation.AnimatedVisibility(
+                    AnimatedVisibility(
                         visible = active,
-                        enter = androidx.compose.animation.scaleIn(
-                            androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 460f),
-                        ) + androidx.compose.animation.fadeIn(tween(150)),
-                        exit = androidx.compose.animation.scaleOut(tween(120)) + androidx.compose.animation.fadeOut(tween(120)),
+                        enter = scaleIn(
+                            spring(dampingRatio = 0.72f, stiffness = 460f),
+                        ) + fadeIn(tween(150)),
+                        exit = scaleOut(tween(120)) + fadeOut(tween(120)),
                     ) {
                         Icon(
                             imageVector = SereneIcons.Check,
@@ -224,7 +257,10 @@ fun SettingsScreen(
         }
 
         // Language
-        SettingsCard(title = stringResource(R.string.settings_language)) {
+        SettingsCard(
+            title = stringResource(R.string.settings_language),
+            modifier = Modifier.sereneStaggerEnter(3),
+        ) {
             SereneLiquidSegmentedControl(
                 items = listOf(
                     AppLanguage.AUTO to stringResource(R.string.settings_lang_auto).lowercase(),
@@ -238,7 +274,10 @@ fun SettingsScreen(
         }
 
         // Routing
-        SettingsCard(title = stringResource(R.string.settings_routing)) {
+        SettingsCard(
+            title = stringResource(R.string.settings_routing),
+            modifier = Modifier.sereneStaggerEnter(4),
+        ) {
             SereneLiquidSegmentedControl(
                 items = listOf(
                     RouteMode.RULE to stringResource(R.string.settings_route_rule).lowercase(),
@@ -249,10 +288,10 @@ fun SettingsScreen(
                 onSelect = onSelectRouteMode,
                 height = SereneTokens.SegmentedHeight,
             )
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 visible = privateDnsConflict,
-                enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
-                exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
+                enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
+                exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(130)),
             ) {
                 Text(
                     text = stringResource(R.string.settings_private_dns_conflict).lowercase(),
@@ -263,7 +302,10 @@ fun SettingsScreen(
         }
 
         // Network & DNS
-        SettingsCard(title = stringResource(R.string.settings_network_dns)) {
+        SettingsCard(
+            title = stringResource(R.string.settings_network_dns),
+            modifier = Modifier.sereneStaggerEnter(5),
+        ) {
             ToggleRow(stringResource(R.string.settings_fakeip), settings.fakeIpEnabled) { onToggleFakeIp() }
             ToggleRow(stringResource(R.string.settings_anti_quic), settings.antiQuicEnabled) { onToggleAntiQuic() }
             ToggleRow(stringResource(R.string.settings_tls_fragment), settings.tlsFragmentEnabled) { onToggleTlsFragment() }
@@ -303,13 +345,27 @@ fun SettingsScreen(
         }
 
         // Bypass & keep-alive
-        Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap)) {
+        Column(
+            modifier = Modifier.sereneStaggerEnter(6),
+            verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
+        ) {
+            val bypassShape = SereneShapes.expressiveGroupShape(0, 2)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                    .onGloballyPositioned { coords ->
+                        bypassRowBounds = coords.boundsInRoot()
+                    }
+                    .sereneTactileCapsule(
+                        shape = bypassShape,
+                        pressScale = 1.015f,
+                        maxDragDp = 3f,
+                        glowColor = palette.accent,
+                        glowAlpha = 0.14f,
+                    )
                     .sereneRowSurface(
-                        shape = SereneShapes.expressiveGroupShape(0, 2),
+                        shape = bypassShape,
                         fillColor = palette.surfaceRow,
                     )
                     .clickable { showBypassDialog = true }
@@ -337,7 +393,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space4 + 2.dp),
                 ) {
-                    Text(
+                    SmoothOdometerText(
                         text = "${bypassPackages.size}",
                         style = MaterialTheme.typography.labelLarge,
                         color = palette.accent,
@@ -351,12 +407,20 @@ fun SettingsScreen(
                 }
             }
 
+            val batteryShape = SereneShapes.expressiveGroupShape(1, 2)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                    .sereneTactileCapsule(
+                        shape = batteryShape,
+                        pressScale = 1.015f,
+                        maxDragDp = 3f,
+                        glowColor = if (isBatteryUnrestricted) palette.connected else palette.warning,
+                        glowAlpha = 0.14f,
+                    )
                     .sereneRowSurface(
-                        shape = SereneShapes.expressiveGroupShape(1, 2),
+                        shape = batteryShape,
                         fillColor = palette.surfaceRow,
                     )
                     .clickable {
@@ -384,7 +448,7 @@ fun SettingsScreen(
                         tint = if (isBatteryUnrestricted) palette.connected else palette.warning,
                         modifier = Modifier.size(SereneTokens.IconRow),
                     )
-                    Text(
+                    SmoothRollingText(
                         text = stringResource(
                             if (isBatteryUnrestricted) {
                                 R.string.settings_battery_unrestricted
@@ -394,6 +458,7 @@ fun SettingsScreen(
                         ).lowercase(),
                         style = MaterialTheme.typography.bodyLarge,
                         color = palette.textPrimary,
+                        coalesceMs = 40L,
                     )
                 }
                 Icon(
@@ -405,7 +470,7 @@ fun SettingsScreen(
             }
         }
 
-        androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(SereneTokens.BottomBarClearance))
+        Spacer(modifier = Modifier.height(SereneTokens.BottomBarClearance))
     }
 
     if (showBypassDialog) {
@@ -413,6 +478,7 @@ fun SettingsScreen(
             selectedPackages = bypassPackages,
             onTogglePackage = onToggleBypassPackage,
             onApplyRussianPreset = onApplyRussianBypassPreset,
+            anchorBoundsInRoot = bypassRowBounds,
             onDismiss = { showBypassDialog = false },
         )
     }
@@ -421,11 +487,12 @@ fun SettingsScreen(
 @Composable
 private fun SettingsCard(
     title: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val palette = LocalSerenePalette.current
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .sereneRowSurface(
                 shape = SereneShapes.Outer,
