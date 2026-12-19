@@ -93,6 +93,7 @@ fun SettingsScreen(
     onToggleAntiQuic: () -> Unit,
     onToggleTlsFragment: () -> Unit,
     onToggleAutoConnect: () -> Unit,
+    onSelectAutoPingMinutes: (Int) -> Unit,
     onToggleBypassPackage: (String) -> Unit,
     onApplyRussianBypassPreset: () -> Unit,
     modifier: Modifier = Modifier,
@@ -310,6 +311,23 @@ fun SettingsScreen(
             ToggleRow(stringResource(R.string.settings_anti_quic), settings.antiQuicEnabled) { onToggleAntiQuic() }
             ToggleRow(stringResource(R.string.settings_tls_fragment), settings.tlsFragmentEnabled) { onToggleTlsFragment() }
             ToggleRow(stringResource(R.string.settings_auto_connect), settings.autoConnectOnLaunch) { onToggleAutoConnect() }
+            Text(
+                text = stringResource(R.string.settings_auto_ping).lowercase(),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textSecondary,
+            )
+            SereneLiquidSegmentedControl(
+                items = listOf(
+                    0 to stringResource(R.string.settings_auto_ping_off).lowercase(),
+                    1 to stringResource(R.string.settings_auto_ping_min, 1).lowercase(),
+                    5 to stringResource(R.string.settings_auto_ping_min, 5).lowercase(),
+                    10 to stringResource(R.string.settings_auto_ping_min, 10).lowercase(),
+                    30 to stringResource(R.string.settings_auto_ping_min, 30).lowercase(),
+                ),
+                selected = settings.autoLatencyCheckMinutes,
+                onSelect = onSelectAutoPingMinutes,
+                height = SereneTokens.SegmentedCompactHeight,
+            )
             Text(
                 text = stringResource(R.string.settings_ipv6).lowercase(),
                 style = MaterialTheme.typography.labelMedium,

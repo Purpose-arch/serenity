@@ -5,8 +5,6 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -29,8 +27,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
 
 /**
- * Coalesces rapid state changes (e.g. fast auto-select server switches during a ping sweep)
- * and transitions text with a silky vertical roll + fade + subtle scale.
+ * Silky, lightweight single-container text transition:
+ * - Zero ghosting or width jumping
+ * - Coalesces rapid state changes cleanly when [coalesceMs] > 0
+ * - Safe inside large scrolling lists (only 1 AnimatedContent per label)
  */
 @Composable
 fun SmoothRollingText(
@@ -56,13 +56,16 @@ fun SmoothRollingText(
         targetState = displayed,
         transitionSpec = {
             val dir = if (slideUp) 1 else -1
-            val enter = fadeIn(tween(220, easing = SereneMotion.ButterEase)) +
-                slideInVertically(tween(240, easing = SereneMotion.ButterEase)) { dir * it / 3 } +
-                scaleIn(tween(220, easing = SereneMotion.ButterEase), initialScale = 0.96f)
-            val exit = fadeOut(tween(130, easing = SereneMotion.ButterEase)) +
-                slideOutVertically(tween(150, easing = SereneMotion.ButterEase)) { -dir * it / 3 } +
-                scaleOut(tween(130), targetScale = 0.97f)
-            (enter togetherWith exit).using(SizeTransform(clip = false))
+            val enter = fadeIn(tween(180, easing = SereneMotion.ButterEase)) +
+                slideInVertically(tween(200, easing = SereneMotion.ButterEase)) { (dir * it * 0.28f).toInt() }
+            val exit = fadeOut(tween(95, easing = SereneMotion.ButterEase)) +
+                slideOutVertically(tween(115, easing = SereneMotion.ButterEase)) { (-dir * it * 0.28f).toInt() }
+            (enter togetherWith exit).using(
+                SizeTransform(
+                    clip = false,
+                    sizeAnimationSpec = { _, _ -> tween(160, easing = SereneMotion.ButterEase) },
+                ),
+            )
         },
         contentAlignment = contentAlignment,
         modifier = modifier,
@@ -81,11 +84,9 @@ fun SmoothRollingText(
 }
 
 /**
- * Per-character odometer ticker for numeric strings (timers, latency `42 ms`,
- * counters `12 / 48`, traffic `1.2 gb / 100.0 gb`).
- * Only the characters that actually change roll vertically, so static digits and
- * units stay rock-steady like an iOS clock. Falls back to a smooth full-string roll
- * when the string length changes dramatically.
+ * Per-character odometer ticker for hero numeric displays (uptime clock, home latency,
+ * active banner latency, match pill, bypass count).
+ * Uses tabular numerals (`tnum`) so static digits never wobble horizontally.
  */
 @Composable
 fun SmoothOdometerText(
@@ -129,10 +130,10 @@ fun SmoothOdometerText(
                     targetState = ch,
                     transitionSpec = {
                         val dir = if (slideUp) 1 else -1
-                        val enter = fadeIn(tween(180, easing = SereneMotion.ButterEase)) +
-                            slideInVertically(tween(210, easing = SereneMotion.ButterEase)) { dir * it / 2 }
-                        val exit = fadeOut(tween(120, easing = SereneMotion.ButterEase)) +
-                            slideOutVertically(tween(140, easing = SereneMotion.ButterEase)) { -dir * it / 2 }
+                        val enter = fadeIn(tween(150, easing = SereneMotion.ButterEase)) +
+                            slideInVertically(tween(180, easing = SereneMotion.ButterEase)) { (dir * it * 0.42f).toInt() }
+                        val exit = fadeOut(tween(90, easing = SereneMotion.ButterEase)) +
+                            slideOutVertically(tween(110, easing = SereneMotion.ButterEase)) { (-dir * it * 0.42f).toInt() }
                         (enter togetherWith exit).using(SizeTransform(clip = false))
                     },
                     label = "OdometerChar_$index",

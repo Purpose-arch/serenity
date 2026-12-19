@@ -153,6 +153,7 @@ data class AppSettings(
     val antiQuicEnabled: Boolean = true,
     val tlsFragmentEnabled: Boolean = false,
     val autoConnectOnLaunch: Boolean = false,
+    val autoLatencyCheckMinutes: Int = 0,
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val themePreset: ThemePreset = ThemePreset.IOS_26_GLASS,
     val language: AppLanguage = AppLanguage.AUTO,

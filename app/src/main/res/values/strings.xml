@@ -81,6 +81,9 @@
     <string name="settings_anti_quic">anti-quic</string>
     <string name="settings_tls_fragment">tls fragment</string>
     <string name="settings_auto_connect">auto-connect</string>
+    <string name="settings_auto_ping">auto latency check</string>
+    <string name="settings_auto_ping_off">off</string>
+    <string name="settings_auto_ping_min">%1$dm</string>
     <string name="settings_ipv6">ipv6</string>
     <string name="settings_ipv6_off">off</string>
     <string name="settings_ipv6_prefer_v4">v4</string>

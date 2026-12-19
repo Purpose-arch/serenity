@@ -168,6 +168,7 @@ class SerenityStateHolder(
     fun toggleAntiQuic() = updateSettings { it.copy(antiQuicEnabled = !it.antiQuicEnabled) }
     fun toggleTlsFragment() = updateSettings { it.copy(tlsFragmentEnabled = !it.tlsFragmentEnabled) }
     fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }
+    fun setAutoLatencyCheckMinutes(minutes: Int) = updateSettings { it.copy(autoLatencyCheckMinutes = minutes.coerceAtLeast(0)) }
 
     fun setSelectionMode(mode: SelectionMode) {
         scope.launch { store.update { it.copy(globalSelectionMode = mode) } }

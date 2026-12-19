@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -118,6 +119,14 @@ fun ServersScreen(
     var editingGroup by remember { mutableStateOf<NodeGroupRule?>(null) }
     var plusButtonBounds by remember { mutableStateOf<Rect?>(null) }
     var autoPingedNodeCount by rememberSaveable { mutableStateOf(0) }
+    val listState = rememberLazyListState()
+
+    // Smoothly scroll back to the top whenever a latency scan starts
+    LaunchedEffect(isTestingLatency) {
+        if (isTestingLatency) {
+            listState.animateScrollToItem(0)
+        }
+    }
 
     val plusRotation by animateFloatAsState(
         targetValue = if (showEditor && editingGroup == null) 45f else 0f,
@@ -136,12 +145,16 @@ fun ServersScreen(
         }
     }
     val groupNodes = evaluation?.matched ?: uniqueNodes
-    val visibleNodes = remember(groupNodes, liveLatencies) {
+    val visibleNodes = remember(groupNodes, isTestingLatency) {
         groupNodes
-            .map { node -> node to (liveLatencies[node.nodeId] ?: node.latencyMs) }
-            .filter { (_, ms) -> ms == null || ms > 0 }
-            .sortedBy { (_, ms) -> if (ms != null && ms > 0) ms else Int.MAX_VALUE }
-            .map { (node, _) -> node }
+            .filter { node ->
+                val ms = node.latencyMs
+                isTestingLatency || ms == null || ms > 0
+            }
+            .sortedBy { node ->
+                val ms = node.latencyMs
+                if (ms != null && ms > 0) ms else Int.MAX_VALUE
+            }
     }
 
     val groupCounts = remember(groups, uniqueNodes) {
@@ -407,7 +420,7 @@ fun ServersScreen(
                                 coalesceMs = 60L,
                             )
                         }
-                        LatencyBadge(latencyMs = activeMs, color = activeBadgeColor)
+                        LatencyBadge(latencyMs = activeMs, color = activeBadgeColor, useOdometer = true)
                     }
 
                     AnimatedVisibility(
@@ -502,6 +515,7 @@ fun ServersScreen(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = SereneTokens.BottomBarClearance),
                     verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
@@ -660,6 +674,7 @@ private fun latencyColor(ms: Int?, palette: com.serenity.vpn.theme.SerenePalette
 private fun LatencyBadge(
     latencyMs: Int?,
     color: Color,
+    useOdometer: Boolean = false,
 ) {
     if (latencyMs == null) return
     val text = if (latencyMs == NodeLatencyTester.TIMEOUT_MS || latencyMs <= 0) {
@@ -677,12 +692,21 @@ private fun LatencyBadge(
             .background(animColor.copy(alpha = 0.12f), SereneShapes.Capsule)
             .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
     ) {
-        SmoothOdometerText(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = animColor,
-            coalesceMs = 70L,
-        )
+        if (useOdometer) {
+            SmoothOdometerText(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                color = animColor,
+                coalesceMs = 80L,
+            )
+        } else {
+            SmoothRollingText(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                color = animColor,
+                coalesceMs = 90L,
+            )
+        }
     }
 }
 

@@ -222,6 +222,22 @@ private fun SerenityRoot(
         stateHolder.activeNodeLabel(snapshot, liveLatencies)
     }
 
+    // Periodic background latency check when enabled in settings (every N minutes).
+    androidx.compose.runtime.LaunchedEffect(
+        snapshot.settings.autoLatencyCheckMinutes,
+        snapshot.nodes.isNotEmpty(),
+    ) {
+        val minutes = snapshot.settings.autoLatencyCheckMinutes
+        if (minutes > 0 && snapshot.nodes.isNotEmpty()) {
+            while (true) {
+                kotlinx.coroutines.delay(minutes * 60_000L)
+                if (!stateHolder.isTestingLatency.value && stateHolder.snapshot.value.nodes.isNotEmpty()) {
+                    stateHolder.pingNodes()
+                }
+            }
+        }
+    }
+
     val bgColor by animateColorAsState(
         targetValue = palette.background,
         animationSpec = tween(240, easing = com.serenity.vpn.ui.components.SereneMotion.ButterEase),
@@ -333,6 +349,7 @@ private fun SerenityRoot(
                                 onToggleAntiQuic = stateHolder::toggleAntiQuic,
                                 onToggleTlsFragment = stateHolder::toggleTlsFragment,
                                 onToggleAutoConnect = stateHolder::toggleAutoConnect,
+                                onSelectAutoPingMinutes = stateHolder::setAutoLatencyCheckMinutes,
                                 onToggleBypassPackage = stateHolder::toggleBypassPackage,
                                 onApplyRussianBypassPreset = stateHolder::applyRussianBypassPreset,
                             )

@@ -51,7 +51,7 @@ object NodeLatencyTester {
     private const val MAX_CONCURRENCY = 14
     private const val DEFAULT_TIMEOUT_MS = 2400
     private const val SUSPICIOUS_FAST_TCP_MS = 8
-    private const val PROGRESS_INTERVAL_MS = 220L
+    private const val PROGRESS_INTERVAL_MS = 550L
 
     private val timingSslFactory: SSLSocketFactory? by lazy {
         runCatching {
