@@ -720,7 +720,12 @@ private fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 36.dp),
+            .defaultMinSize(minHeight = 36.dp)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onToggle,
+            ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -728,6 +733,7 @@ private fun ToggleRow(
             text = label.lowercase(),
             style = MaterialTheme.typography.bodyLarge,
             color = palette.textPrimary,
+            modifier = Modifier.weight(1f),
         )
         SereneGlassSwitch(
             checked = checked,

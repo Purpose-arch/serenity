@@ -139,7 +139,7 @@ fun AddSubscriptionDialog(
                         )
                     }
                     DialogMiniActionPill(
-                        label = "paste",
+                        label = stringResource(R.string.action_paste).lowercase(),
                         onClick = {
                             val clipText = clipboard.getText()?.text
                             if (!clipText.isNullOrBlank()) {

@@ -51,10 +51,11 @@ import kotlinx.coroutines.withContext
 private data class InstalledAppItem(
     val packageName: String,
     val label: String,
+    val isSystem: Boolean,
 )
 
-// Process-wide cache so reopening the Apps dialog is instant with zero reload flash
-private var cachedUserApps: List<InstalledAppItem>? = null
+// Process-wide cache of ALL non-self apps so toggling/presets never miss system apps
+private var cachedAllApps: List<InstalledAppItem>? = null
 
 @Composable
 fun AppBypassDialog(
@@ -67,38 +68,36 @@ fun AppBypassDialog(
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
     var query by remember { mutableStateOf("") }
-    var apps by remember { mutableStateOf(cachedUserApps) }
+    var apps by remember { mutableStateOf(cachedAllApps) }
 
     LaunchedEffect(context) {
-        if (cachedUserApps != null) {
-            apps = cachedUserApps
+        if (cachedAllApps != null) {
+            apps = cachedAllApps
             return@LaunchedEffect
         }
         val loaded = withContext(Dispatchers.IO) {
             runCatching {
                 val pm = context.packageManager
                 pm.getInstalledApplications(0)
-                    .filter { info ->
-                        val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                        info.packageName != context.packageName &&
-                            (!isSystem || info.packageName in selectedPackages)
-                    }
+                    .filter { it.packageName != context.packageName }
                     .map { info ->
+                        val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                         val label = runCatching { pm.getApplicationLabel(info).toString() }
                             .getOrDefault(info.packageName)
-                        InstalledAppItem(info.packageName, label)
+                        InstalledAppItem(info.packageName, label, isSystem)
                     }
                     .sortedBy { it.label.lowercase() }
             }.getOrDefault(emptyList())
         }
-        cachedUserApps = loaded
+        cachedAllApps = loaded
         apps = loaded
     }
 
     val filtered = remember(query, apps, selectedPackages) {
         val current = apps ?: return@remember emptyList()
         val q = query.trim().lowercase()
-        val list = if (q.isEmpty()) current else current.filter {
+        val visible = current.filter { !it.isSystem || it.packageName in selectedPackages }
+        val list = if (q.isEmpty()) visible else visible.filter {
             it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
         }
         list.sortedByDescending { it.packageName in selectedPackages }

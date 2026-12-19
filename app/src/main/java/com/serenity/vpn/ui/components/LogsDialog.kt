@@ -161,7 +161,7 @@ fun LogsDialog(
                     modifier = Modifier.weight(1f),
                 )
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_cancel).lowercase(),
+                    text = stringResource(R.string.action_close).lowercase(),
                     enabled = true,
                     onClick = { dismissWithMorph() },
                     modifier = Modifier.weight(1f),

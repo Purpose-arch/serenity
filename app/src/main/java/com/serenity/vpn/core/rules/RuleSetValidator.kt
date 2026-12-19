@@ -34,20 +34,27 @@ object RuleSetValidator {
             return false
         }
         targetFile.parentFile?.mkdirs()
+        val backup = File(targetFile.parentFile, "${targetFile.name}.bak")
         return runCatching {
             if (tempFile.renameTo(targetFile)) {
                 true
             } else {
-                val backup = File(targetFile.parentFile, "${targetFile.name}.bak")
-                if (targetFile.exists() && targetFile.length() >= MIN_VALID_BYTES) {
-                    runCatching { targetFile.copyTo(backup, overwrite = true) }
+                val hasBackup = targetFile.exists() && isValidSrsFile(targetFile) &&
+                    runCatching { targetFile.copyTo(backup, overwrite = true); true }.getOrDefault(false)
+                val replaced = runCatching {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    isValidSrsFile(targetFile)
+                }.getOrDefault(false)
+                if (!replaced && hasBackup) {
+                    runCatching { backup.copyTo(targetFile, overwrite = true) }
                 }
-                tempFile.copyTo(targetFile, overwrite = true)
-                tempFile.delete()
-                isValidSrsFile(targetFile)
+                runCatching { tempFile.delete() }
+                runCatching { backup.delete() }
+                replaced
             }
         }.getOrElse {
             runCatching { tempFile.delete() }
+            runCatching { backup.delete() }
             false
         }
     }

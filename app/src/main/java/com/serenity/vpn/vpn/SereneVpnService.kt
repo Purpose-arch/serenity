@@ -145,8 +145,11 @@ class SereneVpnService : VpnService() {
 
         if (crashBreaker.isTripped()) {
             lifecycleLog.record("CRASH_BREAKER_OPEN")
+            VpnKeepAlive.setDesiredConnected(this, false)
+            VpnKeepAlive.cancelWatchdog(this)
             ensureForeground(locCtx.getString(R.string.vpn_notif_error), isConnected = false)
             broadcastState(STATE_ERROR, error = "too many failures, wait 60s")
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -166,8 +169,13 @@ class SereneVpnService : VpnService() {
                 }.getOrDefault("")
                 if (configJson.isBlank()) {
                     lifecycleLog.record("CONFIG_EMPTY")
+                    VpnKeepAlive.setDesiredConnected(this, false)
+                    VpnKeepAlive.cancelWatchdog(this)
                     broadcastState(STATE_ERROR, error = "empty config")
-                    if (!isRunning) stopSelf()
+                    if (!isRunning) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
                     return@execute
                 }
                 val mtu = explicitMtu ?: extractMtuFromConfig(configJson) ?: 1400
@@ -178,9 +186,14 @@ class SereneVpnService : VpnService() {
                     val errMsg = preflight.exceptionOrNull()?.message ?: "invalid config"
                     lifecycleLog.record("CONFIG_INVALID", errMsg)
                     crashBreaker.recordFailure()
+                    VpnKeepAlive.setDesiredConnected(this, false)
+                    VpnKeepAlive.cancelWatchdog(this)
                     ensureForeground(errMsg, isConnected = false)
                     broadcastState(STATE_ERROR, error = errMsg)
-                    if (!isRunning) stopSelf()
+                    if (!isRunning) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
                     return@execute
                 }
 

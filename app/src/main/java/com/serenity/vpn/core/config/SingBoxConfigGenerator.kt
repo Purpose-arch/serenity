@@ -55,6 +55,8 @@ object SingBoxConfigGenerator {
         bypassPackages: List<String> = emptyList(),
         localRulesDir: String,
         preferredDefaultTag: String? = null,
+        urlTestIntervalMinutes: Int = 5,
+        urlTestToleranceMs: Int = DEFAULT_URL_TEST_TOLERANCE_MS,
     ): String {
         val uniqueNodes = allNodes
             .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
@@ -195,6 +197,8 @@ object SingBoxConfigGenerator {
                 }
 
                 if (uniqueGroupTags.isNotEmpty()) {
+                    val safeInterval = "${urlTestIntervalMinutes.coerceIn(1, 1440)}m"
+                    val safeTolerance = urlTestToleranceMs.coerceIn(10, 5000)
                     addJsonObject {
                         put("type", "urltest")
                         put("tag", activeGroupTag)
@@ -202,9 +206,9 @@ object SingBoxConfigGenerator {
                             uniqueGroupTags.forEach { add(it) }
                         }
                         put("url", URL_TEST_ENDPOINT)
-                        put("interval", DEFAULT_URL_TEST_INTERVAL)
+                        put("interval", safeInterval)
                         put("idle_timeout", DEFAULT_URL_TEST_IDLE_TIMEOUT)
-                        put("tolerance", DEFAULT_URL_TEST_TOLERANCE_MS)
+                        put("tolerance", safeTolerance)
                         put("interrupt_exist_connections", false)
                     }
                 }

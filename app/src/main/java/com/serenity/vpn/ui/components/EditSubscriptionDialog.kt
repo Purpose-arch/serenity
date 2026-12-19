@@ -79,7 +79,7 @@ fun EditSubscriptionDialog(
                         maxLines = 3,
                         trailing = {
                             DialogMiniActionPill(
-                                label = stringResource(R.string.action_import).lowercase(),
+                                label = stringResource(R.string.action_paste).lowercase(),
                                 onClick = {
                                     clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
                                         url = it

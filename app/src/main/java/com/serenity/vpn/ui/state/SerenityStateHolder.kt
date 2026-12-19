@@ -37,7 +37,11 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -178,12 +182,33 @@ class SerenityStateHolder(
         updateSettings { it.copy(display = display) }
 
     fun setSelectionMode(mode: SelectionMode) {
-        scope.launch { store.update { it.copy(globalSelectionMode = mode) } }
+        scope.launch {
+            store.update { it.copy(globalSelectionMode = mode) }
+            if (_vpnState.value == VpnState.CONNECTED) {
+                val snap = snapshot.value
+                val targetTag = if (mode == SelectionMode.MANUAL) {
+                    snap.nodes.firstOrNull { it.nodeId == snap.manualNodeId }?.tag
+                } else {
+                    activeRule(snap)?.id ?: "auto_all"
+                }
+                if (!targetTag.isNullOrBlank()) {
+                    launch(Dispatchers.IO) {
+                        coreBridge.selectOutbound("proxy", targetTag)
+                    }
+                }
+            }
+        }
     }
 
     fun selectManualNode(nodeId: String) {
         scope.launch {
+            val nodeTag = snapshot.value.nodes.firstOrNull { it.nodeId == nodeId }?.tag
             store.update { it.copy(globalSelectionMode = SelectionMode.MANUAL, manualNodeId = nodeId) }
+            if (_vpnState.value == VpnState.CONNECTED && !nodeTag.isNullOrBlank()) {
+                launch(Dispatchers.IO) {
+                    coreBridge.selectOutbound("proxy", nodeTag)
+                }
+            }
         }
     }
 
@@ -456,22 +481,30 @@ class SerenityStateHolder(
             var updatedTotal = 0
             var failedCount = 0
             try {
-                targets.forEach { sub ->
-                    val hwid = if (sub.sendHwidEnabled) {
-                        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-                    } else null
-                    val res = SubscriptionFetcher.fetch(sub.url, sub.sendHwidEnabled, hwid)
-                    if (res.isFailure) {
+                val results = coroutineScope {
+                    targets.map { sub ->
+                        async(Dispatchers.IO) {
+                            val hwid = if (sub.sendHwidEnabled) {
+                                Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                            } else null
+                            val res = SubscriptionFetcher.fetch(sub.url, sub.sendHwidEnabled, hwid)
+                            if (res.isFailure) {
+                                lifecycleLog.record("sub_refresh_err", "${sub.title}: ${res.exceptionOrNull()?.message.orEmpty()}")
+                                return@async null
+                            }
+                            val ok = res.getOrThrow()
+                            val parsed = SubscriptionParser.parse(ok.body, sub.id, ok.headers)
+                            if (parsed.nodes.isEmpty()) return@async null
+                            sub to parsed
+                        }
+                    }.awaitAll()
+                }
+                results.forEach { pair ->
+                    if (pair == null) {
                         failedCount++
-                        lifecycleLog.record("sub_refresh_err", "${sub.title}: ${res.exceptionOrNull()?.message.orEmpty()}")
                         return@forEach
                     }
-                    val ok = res.getOrThrow()
-                    val parsed = SubscriptionParser.parse(ok.body, sub.id, ok.headers)
-                    if (parsed.nodes.isEmpty()) {
-                        failedCount++
-                        return@forEach
-                    }
+                    val (sub, parsed) = pair
                     updatedTotal += parsed.nodes.size
                     store.update { snap ->
                         val currentSub = snap.subscriptions.firstOrNull { it.id == sub.id }
@@ -548,6 +581,8 @@ class SerenityStateHolder(
                 bypassPackages = snap.bypassPackages.toList(),
                 localRulesDir = rulesDir,
                 preferredDefaultTag = chosenManualTag,
+                urlTestIntervalMinutes = rule?.urlTestIntervalMinutes ?: 5,
+                urlTestToleranceMs = rule?.urlTestToleranceMs ?: SingBoxConfigGenerator.DEFAULT_URL_TEST_TOLERANCE_MS,
             )
             store.saveActiveConfig(configJson)
 

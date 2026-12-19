@@ -104,6 +104,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Honor auto-connect on launch once when permission is already granted and subs exist
+        val initialSnap = stateHolder.snapshot.value
+        if (initialSnap.settings.autoConnectOnLaunch &&
+            initialSnap.subscriptions.isNotEmpty() &&
+            stateHolder.vpnState.value == VpnState.DISCONNECTED &&
+            VpnService.prepare(this) == null
+        ) {
+            stateHolder.startVpnService()
+        }
+
         setContent {
             val snapshot by stateHolder.snapshot.collectAsState()
             androidx.compose.runtime.LaunchedEffect(snapshot.settings.language) {

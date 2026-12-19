@@ -229,9 +229,12 @@ object SubscriptionParser {
         val decoded = Base64AndUrl.decodeFlexibleBase64(mainPart) ?: return line
         val atIdx = decoded.lastIndexOf('@')
         if (atIdx <= 0) return line
-        val userInfo = Base64AndUrl.decodeFragment(decoded.substring(0, atIdx))
+        val rawUserInfo = Base64AndUrl.decodeFragment(decoded.substring(0, atIdx))
+        val encodedUserInfo = rawUserInfo.split(':', limit = 2).joinToString(":") { part ->
+            java.net.URLEncoder.encode(part, "UTF-8").replace("+", "%20")
+        }
         val hostPort = decoded.substring(atIdx + 1)
-        return "ss://$userInfo@$hostPort$fragment"
+        return "ss://$encodedUserInfo@$hostPort$fragment"
     }
 
     /**

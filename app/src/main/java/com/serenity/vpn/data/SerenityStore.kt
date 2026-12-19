@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -39,7 +41,7 @@ data class SerenitySnapshot(
  * - In-memory [_snapshot] updates synchronously & lock-free via [updateAndGet] so every tap,
  *   toggle, and selection reflects in the very next frame with zero wait on disk I/O.
  * - Disk writes are coalesced through a [Channel.CONFLATED] background writer on [Dispatchers.IO]
- *   so slow flash `fsync()` calls never stall taps or queue up behind each other.
+ *   and serialized via [writeMutex] so [flush] never races against the background writer.
  */
 class SerenityStore(private val filesDir: File) {
     private val json = Json {
@@ -52,6 +54,7 @@ class SerenityStore(private val filesDir: File) {
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val persistQueue = Channel<SerenitySnapshot>(capacity = Channel.CONFLATED)
+    private val writeMutex = Mutex()
 
     private val _snapshot = MutableStateFlow(loadSync())
     val snapshot: StateFlow<SerenitySnapshot> = _snapshot.asStateFlow()
@@ -63,9 +66,11 @@ class SerenityStore(private val filesDir: File) {
         ioScope.launch {
             for (latest in persistQueue) {
                 runCatching {
-                    filesDir.mkdirs()
-                    val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
-                    writeAtomic(encoded, tempFile, storeFile, backupFile)
+                    writeMutex.withLock {
+                        filesDir.mkdirs()
+                        val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
+                        writeAtomic(encoded, tempFile, storeFile, backupFile)
+                    }
                 }
             }
         }
@@ -93,9 +98,11 @@ class SerenityStore(private val filesDir: File) {
     suspend fun flush() {
         val latest = _snapshot.value
         withContext(Dispatchers.IO) {
-            filesDir.mkdirs()
-            val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
-            writeAtomic(encoded, tempFile, storeFile, backupFile)
+            writeMutex.withLock {
+                filesDir.mkdirs()
+                val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
+                writeAtomic(encoded, tempFile, storeFile, backupFile)
+            }
         }
     }
 

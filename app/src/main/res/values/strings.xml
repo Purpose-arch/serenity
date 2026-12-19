@@ -28,6 +28,8 @@
 
     <string name="action_save">save</string>
     <string name="action_cancel">cancel</string>
+    <string name="action_close">close</string>
+    <string name="action_paste">paste</string>
     <string name="action_delete">delete</string>
     <string name="action_done">done (%1$d)</string>
     <string name="action_refresh">refresh</string>

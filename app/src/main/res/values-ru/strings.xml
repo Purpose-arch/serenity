@@ -28,6 +28,8 @@
 
     <string name="action_save">сохранить</string>
     <string name="action_cancel">отмена</string>
+    <string name="action_close">закрыть</string>
+    <string name="action_paste">вставить</string>
     <string name="action_delete">удалить</string>
     <string name="action_done">готово (%1$d)</string>
     <string name="action_refresh">обновить</string>
