@@ -18,6 +18,7 @@
 
 -keep class com.serenity.vpn.core.model.** { *; }
 -keep class com.serenity.vpn.data.SerenitySnapshot { *; }
+-keep class com.serenity.vpn.data.ActiveTunnelMeta { *; }
 -keep,includedescriptorclasses class com.serenity.vpn.core.model.**$$serializer { *; }
 -keep,includedescriptorclasses class com.serenity.vpn.data.**$$serializer { *; }
 -keepclassmembers class com.serenity.vpn.core.model.** {

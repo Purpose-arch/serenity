@@ -44,4 +44,15 @@ class SubscriptionParserTest {
         val reparsed = SubscriptionParser.parse("$line1\n$line2", subscriptionId = "sub1")
         assertEquals(parsed.nodes[0].nodeId, reparsed.nodes[0].nodeId)
     }
+
+    @Test
+    fun stripsIpv6BracketsAndMapsPeerAliasToSni() {
+        val line = "hysteria2://pass@[2001:db8::1]:443?peer=cdn.example.com&mport=20000-20010#FI-v6"
+        val parsed = SubscriptionParser.parse(line, subscriptionId = "sub_v6")
+        assertEquals(1, parsed.nodes.size)
+        val node = parsed.nodes[0]
+        assertEquals("2001:db8::1", node.server)
+        assertEquals("cdn.example.com", node.rawParams["sni"])
+        assertEquals("20000-20010", node.rawParams["mport"])
+    }
 }

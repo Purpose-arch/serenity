@@ -33,6 +33,14 @@ object RuleSetUpdater {
             "https://github.com/savely-krasovsky/antizapret-sing-box/releases/latest/download/antizapret.srs",
             "https://krasovs.ky/sing-box/antizapret.srs",
         ),
+        "russia-blocked-geoip.srs" to listOf(
+            "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/sing-box/rule-set-geoip/geoip-ru-blocked.srs",
+            "https://cdn.jsdelivr.net/gh/runetfreedom/russia-v2ray-rules-dat@release/sing-box/rule-set-geoip/geoip-ru-blocked.srs",
+        ),
+        "russia-domains.srs" to listOf(
+            "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/sing-box/rule-set-geosite/geosite-category-ru.srs",
+            "https://cdn.jsdelivr.net/gh/runetfreedom/russia-v2ray-rules-dat@release/sing-box/rule-set-geosite/geosite-category-ru.srs",
+        ),
     )
 
     fun rulesDir(filesDir: File): File = File(filesDir, "rules")

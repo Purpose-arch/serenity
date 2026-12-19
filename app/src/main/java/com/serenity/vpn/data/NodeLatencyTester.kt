@@ -194,21 +194,10 @@ object NodeLatencyTester {
         HashMap(results)
     }
 
-    private fun findPhysicalNetwork(context: Context): Network? = runCatching {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching null
-        val candidates = runCatching { cm.allNetworks.toList() }.getOrDefault(emptyList())
-        var fallbackInternet: Network? = null
-        for (net in candidates) {
-            val caps = runCatching { cm.getNetworkCapabilities(net) }.getOrNull() ?: continue
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
-            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
-            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                return@runCatching net
-            }
-            if (fallbackInternet == null) fallbackInternet = net
+    private fun findPhysicalNetwork(context: Context): Network? =
+        context.getSystemService(ConnectivityManager::class.java)?.let {
+            com.serenity.vpn.vpn.AndroidNetworkHelper.findUnderlyingNetwork(it)
         }
-        fallbackInternet
-    }.getOrNull()
 
     private suspend fun measureNodeRtt(
         node: Node,
@@ -229,7 +218,9 @@ object NodeLatencyTester {
         val transport = node.transport.trim().lowercase()
         val httpHost = p["host"].orEmpty().trim()
         val sniHost = p["sni"].orEmpty()
+            .ifBlank { p["peer"].orEmpty() }
             .ifBlank { p["serverName"].orEmpty() }
+            .ifBlank { p["servername"].orEmpty() }
             .ifBlank { httpHost }
             .trim()
             .ifBlank { host }

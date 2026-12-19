@@ -92,11 +92,17 @@ class SereneVpnService : VpnService() {
         }
     }
 
+    @Volatile
+    private var lastNetworkHandle: Long = -1L
+
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             val cm = getSystemService(ConnectivityManager::class.java)
             val caps = cm?.getNetworkCapabilities(network)
             if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+            val handle = network.networkHandle
+            if (handle == lastNetworkHandle) return
+            lastNetworkHandle = handle
             lifecycleLog.record("NET_AVAILABLE")
             if (isRunning) (coreBridge as? LibboxVpnCoreBridge)?.onNetworkChanged()
         }
@@ -109,6 +115,9 @@ class SereneVpnService : VpnService() {
         }
 
         override fun onLost(network: Network) {
+            if (network.networkHandle == lastNetworkHandle) {
+                lastNetworkHandle = -1L
+            }
             lifecycleLog.record("NET_LOST")
         }
     }

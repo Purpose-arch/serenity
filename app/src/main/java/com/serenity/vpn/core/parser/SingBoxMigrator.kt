@@ -29,6 +29,7 @@ object SingBoxMigrator {
                     "inbounds" -> put(key, migrateInbounds(value.jsonArray))
                     "route" -> put(key, migrateRoute(value.jsonObject))
                     "dns" -> put(key, migrateDns(value.jsonObject))
+                    "experimental" -> put(key, migrateExperimental(value.jsonObject))
                     else -> put(key, value)
                 }
             }
@@ -89,8 +90,36 @@ object SingBoxMigrator {
         }
     }
 
+    private fun migrateExperimental(experimental: JsonObject): JsonObject = buildJsonObject {
+        for ((k, v) in experimental) {
+            if (k == "cache_file" && v is JsonObject) {
+                put("cache_file", buildJsonObject {
+                    var hasStoreDns = false
+                    for ((ck, cv) in v) {
+                        when (ck) {
+                            "store_rdrc" -> {
+                                hasStoreDns = true
+                                put("store_dns", cv)
+                            }
+                            "rdrc_timeout" -> Unit
+                            "store_dns" -> {
+                                hasStoreDns = true
+                                put(ck, cv)
+                            }
+                            else -> put(ck, cv)
+                        }
+                    }
+                    if (!hasStoreDns) put("store_dns", true)
+                })
+            } else {
+                put(k, v)
+            }
+        }
+    }
+
     private fun migrateDns(dns: JsonObject): JsonObject = buildJsonObject {
         for ((k, v) in dns) {
+            if (k == "independent_cache") continue
             if (k == "servers" && v is JsonArray) {
                 put("servers", buildJsonArray {
                     for (srv in v) {

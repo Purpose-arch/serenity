@@ -28,7 +28,8 @@ class VpnWatchdogReceiver : BroadcastReceiver() {
         }.getOrDefault(SereneVpnService.STATE_DISCONNECTED)
 
         val forceRestart = intent?.action == ACTION_RESTART_NOW
-        if (state == SereneVpnService.STATE_CONNECTED && !forceRestart) {
+        val processAlive = SereneVpnService.isTunnelProcessAlive(context)
+        if (state == SereneVpnService.STATE_CONNECTED && processAlive && !forceRestart) {
             runCatching { VpnKeepAlive.cancelQuickRestart(context) }
             return
         }

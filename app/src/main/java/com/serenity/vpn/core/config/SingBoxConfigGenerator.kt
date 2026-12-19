@@ -109,9 +109,9 @@ object SingBoxConfigGenerator {
             .distinct()
         val safeMtu = settings.tunMtu.coerceIn(1280, 1500)
         val useFakeIp = settings.fakeIpEnabled && settings.routeMode != RouteMode.DIRECT
-        val hasBlockedGeoip = localRulesDir.isNotBlank() && File(localRulesDir, "russia-blocked-geoip.srs").isFile
-        val hasAntizapret = localRulesDir.isNotBlank() && File(localRulesDir, "antizapret.srs").isFile
-        val hasRussiaDomains = localRulesDir.isNotBlank() && File(localRulesDir, "russia-domains.srs").isFile
+        val hasBlockedGeoip = localRulesDir.isNotBlank() && com.serenity.vpn.core.rules.RuleSetValidator.isValidSrsFile(File(localRulesDir, "russia-blocked-geoip.srs"))
+        val hasAntizapret = localRulesDir.isNotBlank() && com.serenity.vpn.core.rules.RuleSetValidator.isValidSrsFile(File(localRulesDir, "antizapret.srs"))
+        val hasRussiaDomains = localRulesDir.isNotBlank() && com.serenity.vpn.core.rules.RuleSetValidator.isValidSrsFile(File(localRulesDir, "russia-domains.srs"))
         val hasAnyRuleSet = hasBlockedGeoip || hasAntizapret || hasRussiaDomains
         val cleanBypassPackages = bypassPackages.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val preferredMapped = preferredDefaultTag?.let { pref ->
@@ -140,7 +140,7 @@ object SingBoxConfigGenerator {
                     put("enabled", true)
                     put("path", "cache.db")
                     put("store_fakeip", useFakeIp)
-                    put("store_rdrc", true)
+                    put("store_dns", true)
                 }
             }
 
@@ -458,15 +458,21 @@ object SingBoxConfigGenerator {
             }
             NodeProtocol.HYSTERIA2 -> {
                 if (auth.isNotBlank()) put("password", auth)
-                val obfsType = p["obfs"].orEmpty()
+                val serverPorts = parseHysteria2ServerPorts(p["mport"].orEmpty())
+                if (serverPorts.isNotEmpty()) {
+                    putJsonArray("server_ports") { serverPorts.forEach { add(it) } }
+                }
+                parseMbps(p["up"]).takeIf { it != null && it > 0 }?.let { put("up_mbps", it) }
+                parseMbps(p["down"]).takeIf { it != null && it > 0 }?.let { put("down_mbps", it) }
+                val obfsType = p["obfs"].orEmpty().trim().lowercase()
                 val obfsPass = p["obfs-password"].orEmpty()
-                if (obfsType.isNotBlank()) {
+                if (obfsType in setOf("salamander", "gecko") && obfsPass.isNotBlank()) {
                     putJsonObject("obfs") {
                         put("type", obfsType)
-                        if (obfsPass.isNotBlank()) put("password", obfsPass)
+                        put("password", obfsPass)
                     }
                 }
-                writeTlsIfNeeded(p, sni, security, forceTls = true, tlsFragment = tlsFragment)
+                writeTlsIfNeeded(p, sni, security, forceTls = true, tlsFragment = tlsFragment, isQuic = true)
             }
             NodeProtocol.TUIC -> {
                 val sep = auth.indexOf(':')
@@ -479,7 +485,11 @@ object SingBoxConfigGenerator {
                 p["congestion_control"]?.takeIf { it.isNotBlank() }?.let {
                     put("congestion_control", it)
                 }
-                writeTlsIfNeeded(p, sni, security, forceTls = true, tlsFragment = tlsFragment)
+                val relayMode = p["udp_relay_mode"].orEmpty().trim().lowercase()
+                if (relayMode in setOf("native", "quic")) {
+                    put("udp_relay_mode", relayMode)
+                }
+                writeTlsIfNeeded(p, sni, security, forceTls = true, tlsFragment = tlsFragment, isQuic = true)
             }
             NodeProtocol.WIREGUARD -> Unit
         }
@@ -491,6 +501,7 @@ object SingBoxConfigGenerator {
         security: String,
         forceTls: Boolean,
         tlsFragment: Boolean = false,
+        isQuic: Boolean = false,
     ) {
         if (!forceTls && security != "tls" && security != "reality") return
         // Never silently disable TLS certificate verification when a pin (`pcs`) is present.
@@ -502,16 +513,15 @@ object SingBoxConfigGenerator {
         val rawFp = p["fp"].orEmpty().trim().lowercase()
         // In sing-box-lx, Xray >= 26.9.8 REALITY requires the hybrid X25519MLKEM768 key share,
         // which is only emitted on chrome, firefox, and safari uTLS fingerprints (not edge/qq).
-        // Fall back to firefox to avoid TSPU fingerprint-based connection freezes on chrome/safari,
-        // and avoid leaving plain TLS empty (sing-box defaults empty uTLS fingerprint to chrome).
-        val fp = if (security == "reality") {
-            if (rawFp in setOf("chrome", "firefox", "safari")) rawFp else "firefox"
-        } else {
-            rawFp.ifBlank { "firefox" }
+        // uTLS fingerprints apply to TCP-TLS only; QUIC (Hysteria2/TUIC) ignores/rejects them.
+        val fp = when {
+            isQuic -> ""
+            security == "reality" -> if (rawFp in setOf("chrome", "firefox", "safari")) rawFp else "firefox"
+            else -> rawFp.ifBlank { "firefox" }
         }
         val alpnList = p["alpn"].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val pbk = p["pbk"].orEmpty()
-        val sid = p["sid"].orEmpty()
+        val pbk = p["pbk"].orEmpty().trim()
+        val sid = sanitizeRealityShortId(p["sid"].orEmpty())
 
         putJsonObject("tls") {
             put("enabled", true)
@@ -520,9 +530,13 @@ object SingBoxConfigGenerator {
             if (alpnList.isNotEmpty()) {
                 putJsonArray("alpn") { alpnList.forEach { add(it) } }
             }
-            if (tlsFragment && security != "reality") {
+            // In sing-box-lx, fragment and record_fragment apply to both plain TLS and REALITY.
+            if (tlsFragment && !isQuic) {
                 put("fragment", true)
                 put("fragment_fallback_delay", "500ms")
+                if (security == "reality") {
+                    put("record_fragment", true)
+                }
             }
             if (fp.isNotBlank()) {
                 putJsonObject("utls") {
@@ -538,6 +552,43 @@ object SingBoxConfigGenerator {
                 }
             }
         }
+    }
+
+    /**
+     * Validates REALITY `short_id`: must be hex up to 16 chars (8 bytes).
+     * sing-box-lx rejects longer short_ids as a configuration error.
+     */
+    private fun sanitizeRealityShortId(raw: String): String {
+        val clean = raw.trim().lowercase()
+        if (clean.isEmpty() || clean.length > 16) return ""
+        return if (clean.all { it in '0'..'9' || it in 'a'..'f' }) clean else ""
+    }
+
+    /**
+     * Converts Hysteria2 URI `mport` (`20000-40000,443`) to sing-box `server_ports` (`["20000:40000","443"]`).
+     */
+    private fun parseHysteria2ServerPorts(mport: String): List<String> {
+        if (mport.isBlank()) return emptyList()
+        return mport.split(',').mapNotNull { token ->
+            val part = token.trim()
+            if (part.isEmpty()) return@mapNotNull null
+            val range = part.split('-')
+            when (range.size) {
+                1 -> range[0].toIntOrNull()?.takeIf { it in 1..65535 }?.toString()
+                2 -> {
+                    val start = range[0].toIntOrNull()?.takeIf { it in 1..65535 }
+                    val end = range[1].toIntOrNull()?.takeIf { it in 1..65535 }
+                    if (start != null && end != null && start <= end) "$start:$end" else null
+                }
+                else -> null
+            }
+        }
+    }
+
+    private fun parseMbps(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        val digits = raw.trim().takeWhile { it.isDigit() }
+        return digits.toIntOrNull()
     }
 
     private fun JsonObjectBuilder.writeTransportIfNeeded(

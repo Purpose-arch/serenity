@@ -40,7 +40,8 @@ class SingBoxConfigGeneratorTest {
         assertTrue(json.contains("\"type\":\"https\",\"server\":\"1.1.1.1\""))
         assertTrue(json.contains("\"port\":53,\"action\":\"hijack-dns\""))
         assertTrue(json.contains("\"mtu\":1400"))
-        assertTrue(json.contains("\"store_rdrc\":true"))
+        assertTrue(json.contains("\"store_dns\":true"))
+        assertFalse(json.contains("\"store_rdrc\""))
         assertTrue(json.contains("\"store_fakeip\":true"))
         assertTrue(json.contains("\"idle_timeout\":\"30m\""))
         assertTrue(json.contains("\"tolerance\":150"))
@@ -170,7 +171,7 @@ class SingBoxConfigGeneratorTest {
     }
 
     @Test
-    fun appliesFirefoxUtlsDefaultAndFragmentOnlyToPlainTlsAndPadsXhttp() {
+    fun appliesFirefoxUtlsDefaultAndFragmentToTlsAndRealityAndPadsXhttp() {
         val nodes = listOf(
             Node(
                 nodeId = "t1",
@@ -214,16 +215,78 @@ class SingBoxConfigGeneratorTest {
 
         assertTrue(json.contains("\"fingerprint\":\"firefox\""))
         assertTrue(json.contains("\"fragment\":true,\"fragment_fallback_delay\":\"500ms\""))
+        assertTrue(json.contains("\"record_fragment\":true"))
         assertTrue(json.contains("\"x_padding_bytes\":\"100-1000\""))
-        // Only the non-REALITY TLS outbound should carry fragment
-        assertTrue(json.split("\"fragment\":true").size == 2)
+        // Both plain TLS and REALITY outbounds receive fragment in sing-box-lx
+        assertTrue(json.split("\"fragment\":true").size == 3)
+    }
+
+    @Test
+    fun emitsHysteria2ServerPortsBandwidthAndOmitsQuicUtlsAndInvalidShortId() {
+        val nodes = listOf(
+            Node(
+                nodeId = "h1",
+                subscriptionId = "s1",
+                tag = "hy_hop",
+                name = "FI HY2",
+                protocol = NodeProtocol.HYSTERIA2,
+                transport = "",
+                server = "fi.example.com",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "pass123",
+                    "mport" to "20000-40000,8443",
+                    "up" to "50 Mbps",
+                    "down" to "200",
+                    "obfs" to "salamander",
+                    "obfs-password" to "obfspw",
+                    "fp" to "chrome",
+                ),
+            ),
+            Node(
+                nodeId = "r_bad",
+                subscriptionId = "s1",
+                tag = "bad_sid",
+                name = "Bad SID",
+                protocol = NodeProtocol.VLESS,
+                transport = "reality",
+                server = "de.example.com",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "uuid-b",
+                    "security" to "reality",
+                    "pbk" to "pub123",
+                    "sid" to "0123456789abcdef00",
+                ),
+            ),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(tlsFragmentEnabled = true),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+
+        assertTrue(json.contains("\"server_ports\":[\"20000:40000\",\"8443\"]"))
+        assertTrue(json.contains("\"up_mbps\":50"))
+        assertTrue(json.contains("\"down_mbps\":200"))
+        assertTrue(json.contains("\"type\":\"salamander\""))
+        assertFalse(json.contains("0123456789abcdef00"))
+        // Only VLESS REALITY gets uTLS, not Hysteria2 QUIC
+        assertTrue(json.split("\"utls\"").size == 2)
     }
 
     @Test
     fun routesRussiaDomainsToLocalDnsBeforeFakeIp() {
         val tempDir = java.nio.file.Files.createTempDirectory("serenity_rules_test").toFile()
         try {
-            java.io.File(tempDir, "russia-domains.srs").writeText("SRS")
+            val validBytes = ByteArray(1024).apply {
+                this[0] = 'S'.code.toByte()
+                this[1] = 'R'.code.toByte()
+                this[2] = 'S'.code.toByte()
+            }
+            java.io.File(tempDir, "russia-domains.srs").writeBytes(validBytes)
             val nodes = listOf(
                 Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.example.com", 443),
             )

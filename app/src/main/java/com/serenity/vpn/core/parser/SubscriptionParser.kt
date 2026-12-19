@@ -187,18 +187,22 @@ object SubscriptionParser {
         val sanitized = sanitizeUri(expandedLine)
         val uri = runCatching { URI(sanitized) }.getOrNull()
             ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)
-        val host = uri.host ?: return ParseLineResult.Skip(SkipReason.MISSING_FIELD)
+        val host = uri.host?.trim('[', ']')?.takeIf { it.isNotBlank() }
+            ?: return ParseLineResult.Skip(SkipReason.MISSING_FIELD)
         val port = uri.port
         if (port !in 1..65535) return ParseLineResult.Skip(SkipReason.INVALID_PORT)
         val params = Base64AndUrl.parseQueryParams(uri.rawQuery)
         val auth = uri.rawUserInfo.orEmpty()
         val sni = params["sni"].orEmpty()
+            .ifBlank { params["peer"].orEmpty() }
+            .ifBlank { params["servername"].orEmpty() }
         val transport = params["security"]?.takeIf { it == "reality" } ?: params["type"].orEmpty()
         val path = params["path"].orEmpty()
         val rawName = Base64AndUrl.decodeFragment(uri.rawFragment).ifBlank { "$host:$port" }
         val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(), host, port, auth, sni, transport, path)
         val storedParams = LinkedHashMap<String, String>().apply {
             putAll(params)
+            if (sni.isNotBlank() && params["sni"].isNullOrBlank()) put("sni", sni)
             if (auth.isNotBlank()) put("auth", auth)
         }
         return ParseLineResult.Ok(
