@@ -24,6 +24,7 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class SerenitySnapshot(
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val settings: AppSettings = AppSettings(),
     val subscriptions: List<Subscription> = emptyList(),
     val nodes: List<Node> = emptyList(),
@@ -32,10 +33,16 @@ data class SerenitySnapshot(
     val globalSelectionMode: SelectionMode = SelectionMode.AUTO_URLTEST,
     val manualNodeId: String? = null,
     val pinnedGroupId: String? = null,
-)
+) {
+    companion object {
+        const val CURRENT_SCHEMA_VERSION = 1
+    }
+}
 
 /**
  * Atomic JSON-file persistence store (fsync + backup + safe rename) with zero kapt/ksp overhead.
+ * Supports optional encryption-at-rest via [CryptoCipher] (uses [AndroidKeystoreCipher] on device
+ * and [NoOpCipher] in pure JVM unit tests) with transparent migration from legacy plaintext JSON.
  *
  * UI responsiveness design:
  * - In-memory [_snapshot] updates synchronously & lock-free via [updateAndGet] so every tap,
@@ -43,7 +50,10 @@ data class SerenitySnapshot(
  * - Disk writes are coalesced through a [Channel.CONFLATED] background writer on [Dispatchers.IO]
  *   and serialized via [writeMutex] so [flush] never races against the background writer.
  */
-class SerenityStore(private val filesDir: File) {
+class SerenityStore(
+    private val filesDir: File,
+    private val cipher: CryptoCipher = NoOpCipher,
+) {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -51,6 +61,7 @@ class SerenityStore(private val filesDir: File) {
     private val storeFile = File(filesDir, "serenity_state.json")
     private val backupFile = File(filesDir, "serenity_state.json.bak")
     private val tempFile = File(filesDir, "serenity_state.json.tmp")
+    private val hasNodesFlag = File(filesDir, "has_nodes.flag")
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val persistQueue = Channel<SerenitySnapshot>(capacity = Channel.CONFLATED)
@@ -69,9 +80,21 @@ class SerenityStore(private val filesDir: File) {
                     writeMutex.withLock {
                         filesDir.mkdirs()
                         val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
-                        writeAtomic(encoded, tempFile, storeFile, backupFile)
+                        val persisted = runCatching { cipher.encryptToString(encoded) }.getOrDefault(encoded)
+                        writeAtomic(persisted, tempFile, storeFile, backupFile)
+                        updateHasNodesFlag(latest.nodes.isNotEmpty())
                     }
                 }
+            }
+        }
+    }
+
+    private fun updateHasNodesFlag(hasNodes: Boolean) {
+        runCatching {
+            if (hasNodes) {
+                if (!hasNodesFlag.exists()) hasNodesFlag.writeText("1", Charsets.UTF_8)
+            } else if (hasNodesFlag.exists()) {
+                hasNodesFlag.delete()
             }
         }
     }
@@ -79,13 +102,21 @@ class SerenityStore(private val filesDir: File) {
     private fun loadSync(): SerenitySnapshot {
         decodeFile(storeFile)?.let { return it }
         decodeFile(backupFile)?.let { return it }
+        // Preserve corrupted/incompatible state instead of silently overwriting user data.
+        if (storeFile.exists() && storeFile.length() >= 2L) {
+            runCatching {
+                storeFile.copyTo(File(filesDir, "serenity_state.json.corrupt"), overwrite = true)
+            }
+        }
         return SerenitySnapshot()
     }
 
     private fun decodeFile(file: File): SerenitySnapshot? {
         if (!file.exists() || file.length() < 2L) return null
         return runCatching {
-            json.decodeFromString(SerenitySnapshot.serializer(), file.readText(Charsets.UTF_8))
+            val raw = file.readText(Charsets.UTF_8)
+            val plaintext = cipher.decryptFromString(raw)
+            json.decodeFromString(SerenitySnapshot.serializer(), plaintext)
         }.getOrNull()
     }
 
@@ -101,7 +132,8 @@ class SerenityStore(private val filesDir: File) {
             writeMutex.withLock {
                 filesDir.mkdirs()
                 val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
-                writeAtomic(encoded, tempFile, storeFile, backupFile)
+                val persisted = runCatching { cipher.encryptToString(encoded) }.getOrDefault(encoded)
+                writeAtomic(persisted, tempFile, storeFile, backupFile)
             }
         }
     }
@@ -114,6 +146,37 @@ class SerenityStore(private val filesDir: File) {
             val tmp = File(filesDir, "last_active_config.json.tmp")
             val bak = File(filesDir, "last_active_config.json.bak")
             writeAtomic(trimmed, tmp, lastActiveConfigFile, bak)
+        }
+    }
+
+    /**
+     * Persists active tunnel metadata atomically alongside [lastActiveConfigFile]
+     * so `:bg` reads one consistent source of truth on normal start, reconnect, watchdog, and boot.
+     */
+    suspend fun saveActiveTunnelMeta(
+        activeLabel: String,
+        bypassPackages: Set<String>,
+        mtu: Int,
+        activeGroupTag: String,
+        nodeIdByTag: Map<String, String>,
+    ) {
+        withContext(Dispatchers.IO) {
+            filesDir.mkdirs()
+            val meta = ActiveTunnelMeta(
+                activeLabel = activeLabel,
+                bypassPackages = bypassPackages.toList(),
+                mtu = mtu,
+                activeGroupTag = activeGroupTag,
+                nodeIdByTag = nodeIdByTag,
+            )
+            val encoded = json.encodeToString(ActiveTunnelMeta.serializer(), meta)
+            val target = File(filesDir, ACTIVE_META_FILE)
+            val tmp = File(filesDir, "$ACTIVE_META_FILE.tmp")
+            val bak = File(filesDir, "$ACTIVE_META_FILE.bak")
+            writeAtomic(encoded, tmp, target, bak)
+            runCatching {
+                File(filesDir, "bypass_packages.txt").writeText(bypassPackages.joinToString("\n"), Charsets.UTF_8)
+            }
         }
     }
 
@@ -135,4 +198,17 @@ class SerenityStore(private val filesDir: File) {
             runCatching { tmp.delete() }
         }
     }
+
+    companion object {
+        const val ACTIVE_META_FILE = "active_tunnel_meta.json"
+    }
 }
+
+@Serializable
+data class ActiveTunnelMeta(
+    val activeLabel: String = "",
+    val bypassPackages: List<String> = emptyList(),
+    val mtu: Int = 1400,
+    val activeGroupTag: String = "auto_all",
+    val nodeIdByTag: Map<String, String> = emptyMap(),
+)

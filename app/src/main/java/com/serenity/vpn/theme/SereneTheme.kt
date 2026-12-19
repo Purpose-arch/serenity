@@ -379,11 +379,23 @@ private val SereneTypography = Typography(
         fontWeight = FontWeight.Medium,
         letterSpacing = (-0.25).sp,
     ),
+    titleSmall = TextStyle(
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.12).sp,
+    ),
     bodyLarge = TextStyle(
         fontSize = 15.sp,
         lineHeight = 20.sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = (-0.2).sp,
+    ),
+    bodyMedium = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = (-0.18).sp,
     ),
     labelLarge = TextStyle(
         fontSize = 13.5.sp,
@@ -406,6 +418,7 @@ fun SerenityTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     val systemDark = isSystemInDarkTheme()
     val useDark = when (themePreset) {
         ThemePreset.GRAPHITE, ThemePreset.OLED_PURE -> true
@@ -413,6 +426,16 @@ fun SerenityTheme(
             ThemeMode.AUTO -> systemDark
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false
+        }
+    }
+    androidx.compose.runtime.SideEffect {
+        if (!view.isInEditMode) {
+            val window = (context as? android.app.Activity)?.window
+            if (window != null) {
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !useDark
+                controller.isAppearanceLightNavigationBars = !useDark
+            }
         }
     }
     val palette = remember(context, themePreset, useDark) {

@@ -174,12 +174,12 @@ fun SereneBottomBar(
     val restingPlatterColor = if (palette.isDark) {
         Color.White.copy(alpha = 0.13f)
     } else {
-        Color.Black.copy(alpha = 0.08f)
+        Color.Black.copy(alpha = 0.055f)
     }
     val glassShadowColor = if (palette.isDark) {
         Color.Black.copy(alpha = 0.44f)
     } else {
-        Color.Black.copy(alpha = 0.12f)
+        Color.Black.copy(alpha = 0.14f)
     }
 
     Box(
@@ -393,9 +393,9 @@ fun SereneBottomBar(
                     if (liftedClamped > 0.01f) {
                         drawRoundRect(
                             color = if (palette.isDark) {
-                                Color.White.copy(alpha = 0.08f * liftedClamped)
+                                Color.White.copy(alpha = 0.09f * liftedClamped)
                             } else {
-                                Color.White.copy(alpha = 0.70f * liftedClamped)
+                                Color.White.copy(alpha = 0.88f * liftedClamped)
                             },
                             topLeft = topLeft,
                             size = pillSize,
@@ -416,8 +416,8 @@ fun SereneBottomBar(
                         drawRoundRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = (if (palette.isDark) 0.42f else 0.90f) * liftedClamped),
-                                    Color.White.copy(alpha = (if (palette.isDark) 0.12f else 0.32f) * liftedClamped),
+                                    if (palette.isDark) Color.White.copy(alpha = 0.42f * liftedClamped) else Color.White.copy(alpha = 0.96f * liftedClamped),
+                                    if (palette.isDark) Color.White.copy(alpha = 0.12f * liftedClamped) else Color.Black.copy(alpha = 0.14f * liftedClamped),
                                 ),
                                 startY = top,
                                 endY = top + lensH,

@@ -94,6 +94,21 @@ if [[ -n "$BAD" ]]; then
   exit 1
 fi
 
+# 3.1. Проверка, что keystore случайно не попал в индекс git
+TRACKED_KS=$(git ls-files '*.jks' '*.keystore' 'keystore.properties')
+if [[ -n "$TRACKED_KS" ]]; then
+  echo "Ошибка: секретный файл ключей отслеживается в git:"
+  echo "$TRACKED_KS"
+  exit 1
+fi
+
+# 3.2. Обязательный прогон unit-тестов перед релизом
+if [[ -z "${JAVA_HOME:-}" && -d "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home" ]]; then
+  export JAVA_HOME="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
+fi
+echo "Запускаю unit-тесты..."
+./gradlew :app:testDebugUnitTest --no-daemon
+
 # 4. Коммит, тег и push
 git add -A
 git commit -m "${MESSAGE} (${TAG})"

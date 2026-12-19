@@ -89,8 +89,17 @@ object SingBoxConfigGenerator {
         preferredDefaultTag: String? = null,
         urlTestIntervalMinutes: Int = 5,
         urlTestToleranceMs: Int = DEFAULT_URL_TEST_TOLERANCE_MS,
+        includeOnlyActiveGroup: Boolean = false,
     ): String {
-        val uniqueNodes = allNodes
+        val sourceNodes = if (includeOnlyActiveGroup && activeGroupNodes.isNotEmpty()) {
+            val manualMatch = preferredDefaultTag?.let { pref ->
+                allNodes.firstOrNull { it.tag == pref || it.nodeId == pref }
+            }
+            (activeGroupNodes + listOfNotNull(manualMatch)).distinctBy { it.nodeId }
+        } else {
+            allNodes
+        }
+        val uniqueNodes = sourceNodes
             .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
             .distinctBy { it.nodeId }
         val tagMap = resolveOutboundTags(uniqueNodes, activeGroupTag)
@@ -104,6 +113,7 @@ object SingBoxConfigGenerator {
         val hasAntizapret = localRulesDir.isNotBlank() && File(localRulesDir, "antizapret.srs").isFile
         val hasRussiaDomains = localRulesDir.isNotBlank() && File(localRulesDir, "russia-domains.srs").isFile
         val hasAnyRuleSet = hasBlockedGeoip || hasAntizapret || hasRussiaDomains
+        val cleanBypassPackages = bypassPackages.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val preferredMapped = preferredDefaultTag?.let { pref ->
             uniqueNodes.firstOrNull { it.tag == pref || it.nodeId == pref }?.let { tagMap[it.nodeId] }
         }
@@ -146,6 +156,14 @@ object SingBoxConfigGenerator {
                         put("detour", "proxy")
                     }
                     addJsonObject {
+                        put("tag", "remote-dns-backup")
+                        put("type", "https")
+                        put("server", "8.8.8.8")
+                        put("server_port", 443)
+                        put("path", "/dns-query")
+                        put("detour", "proxy")
+                    }
+                    addJsonObject {
                         put("tag", "local-dns")
                         put("type", "local")
                     }
@@ -170,12 +188,23 @@ object SingBoxConfigGenerator {
                         }
                         put("server", "local-dns")
                     }
-                    if (settings.routeMode == RouteMode.RULE && hasRussiaDomains) {
-                        addJsonObject {
-                            putJsonArray("rule_set") {
-                                add("russia-domains")
+                    if (settings.routeMode == RouteMode.RULE) {
+                        if (hasRussiaDomains) {
+                            addJsonObject {
+                                putJsonArray("rule_set") {
+                                    add("russia-domains")
+                                }
+                                put("server", "local-dns")
                             }
-                            put("server", "local-dns")
+                        } else {
+                            addJsonObject {
+                                putJsonArray("domain_suffix") {
+                                    add(".ru")
+                                    add(".su")
+                                    add(".xn--p1ai")
+                                }
+                                put("server", "local-dns")
+                            }
                         }
                     }
                     if (useFakeIp) {
@@ -310,10 +339,10 @@ object SingBoxConfigGenerator {
                         put("ip_is_private", true)
                         put("outbound", "direct")
                     }
-                    if (bypassPackages.isNotEmpty()) {
+                    if (cleanBypassPackages.isNotEmpty()) {
                         addJsonObject {
                             putJsonArray("package_name") {
-                                bypassPackages.distinct().forEach { add(JsonPrimitive(it)) }
+                                cleanBypassPackages.forEach { add(it) }
                             }
                             put("outbound", "direct")
                         }
@@ -338,6 +367,15 @@ object SingBoxConfigGenerator {
                             addJsonObject {
                                 putJsonArray("rule_set") {
                                     add("russia-domains")
+                                }
+                                put("outbound", "direct")
+                            }
+                        } else {
+                            addJsonObject {
+                                putJsonArray("domain_suffix") {
+                                    add(".ru")
+                                    add(".su")
+                                    add(".xn--p1ai")
                                 }
                                 put("outbound", "direct")
                             }
@@ -455,10 +493,12 @@ object SingBoxConfigGenerator {
         tlsFragment: Boolean = false,
     ) {
         if (!forceTls && security != "tls" && security != "reality") return
-        val hasCertPin = p["pcs"].orEmpty().isNotBlank()
-        val insecure = hasCertPin ||
+        // Never silently disable TLS certificate verification when a pin (`pcs`) is present.
+        val hasPin = !p["pcs"].isNullOrBlank()
+        val insecure = !hasPin && (
             p["insecure"] == "1" || p["insecure"].equals("true", true) ||
-            p["allowInsecure"] == "1" || p["allowInsecure"].equals("true", true)
+                p["allowInsecure"] == "1" || p["allowInsecure"].equals("true", true)
+            )
         val rawFp = p["fp"].orEmpty().trim().lowercase()
         // In sing-box-lx, Xray >= 26.9.8 REALITY requires the hybrid X25519MLKEM768 key share,
         // which is only emitted on chrome, firefox, and safari uTLS fingerprints (not edge/qq).

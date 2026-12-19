@@ -21,7 +21,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -73,16 +78,40 @@ class MainActivity : ComponentActivity() {
 
     private val vpnStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val raw = intent?.getStringExtra(SereneVpnService.EXTRA_STATE) ?: return
-            val since = intent.getLongExtra(SereneVpnService.EXTRA_CONNECTED_SINCE, 0L)
-                .takeIf { it > 0L }
-            val err = intent.getStringExtra(SereneVpnService.EXTRA_ERROR)
-            val next = when (raw) {
-                SereneVpnService.STATE_CONNECTED -> VpnState.CONNECTED
-                SereneVpnService.STATE_ERROR -> VpnState.ERROR
-                else -> VpnState.DISCONNECTED
+            when (intent?.action) {
+                SereneVpnService.ACTION_DELAYS_UPDATED -> {
+                    val selectedNodeId = intent.getStringExtra(SereneVpnService.EXTRA_SELECTED_NODE_ID)
+                    val delaysJson = intent.getStringExtra(SereneVpnService.EXTRA_DELAYS_JSON)
+                    val parsedDelays = if (!delaysJson.isNullOrBlank()) {
+                        runCatching {
+                            val obj = org.json.JSONObject(delaysJson)
+                            val map = LinkedHashMap<String, Int>(obj.length())
+                            val keys = obj.keys()
+                            while (keys.hasNext()) {
+                                val k = keys.next()
+                                val v = obj.optInt(k, -1)
+                                if (v > 0) map[k] = v
+                            }
+                            map
+                        }.getOrDefault(emptyMap())
+                    } else {
+                        emptyMap()
+                    }
+                    stateHolder.applyLibboxOutboundStatus(selectedNodeId, parsedDelays)
+                }
+                else -> {
+                    val raw = intent?.getStringExtra(SereneVpnService.EXTRA_STATE) ?: return
+                    val since = intent.getLongExtra(SereneVpnService.EXTRA_CONNECTED_SINCE, 0L)
+                        .takeIf { it > 0L }
+                    val err = intent.getStringExtra(SereneVpnService.EXTRA_ERROR)
+                    val next = when (raw) {
+                        SereneVpnService.STATE_CONNECTED -> VpnState.CONNECTED
+                        SereneVpnService.STATE_ERROR -> VpnState.ERROR
+                        else -> VpnState.DISCONNECTED
+                    }
+                    stateHolder.updateVpnState(next, connectedSince = since, errorMessage = err)
+                }
             }
-            stateHolder.updateVpnState(next, connectedSince = since, errorMessage = err)
         }
     }
 
@@ -93,7 +122,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        stateHolder = SerenityStateHolder(applicationContext, lifecycleScope)
+        val app = application as SerenityApp
+        stateHolder = app.stateHolder
         networkMonitor = DefaultNetworkMonitor(applicationContext, lifecycleScope)
         stateHolder.syncPersistedVpnState()
         requestNotificationPermissionIfNeeded()
@@ -103,10 +133,16 @@ class MainActivity : ComponentActivity() {
                 stateHolder.updatePrivateDnsConflict(conflict)
             }
         }
+        lifecycleScope.launch {
+            networkMonitor.networkKind.collectLatest { kind ->
+                stateHolder.updateNetworkKind(kind)
+            }
+        }
 
-        // Honor auto-connect on launch once when permission is already granted and subs exist
+        // Honor auto-connect on launch once per process lifetime when permission is granted and subs exist
         val initialSnap = stateHolder.snapshot.value
-        if (initialSnap.settings.autoConnectOnLaunch &&
+        if (app.tryClaimAutoConnect() &&
+            initialSnap.settings.autoConnectOnLaunch &&
             initialSnap.subscriptions.isNotEmpty() &&
             stateHolder.vpnState.value == VpnState.DISCONNECTED &&
             VpnService.prepare(this) == null
@@ -137,7 +173,10 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         networkMonitor.start()
         stateHolder.syncPersistedVpnState()
-        val filter = IntentFilter(SereneVpnService.ACTION_STATE_CHANGED)
+        val filter = IntentFilter().apply {
+            addAction(SereneVpnService.ACTION_STATE_CHANGED)
+            addAction(SereneVpnService.ACTION_DELAYS_UPDATED)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(vpnStateReceiver, filter, RECEIVER_NOT_EXPORTED)
         } else {
@@ -231,6 +270,9 @@ private fun SerenityRoot(
     }
     val activeLabel = remember(snapshot, liveLatencies) {
         stateHolder.activeNodeLabel(snapshot, liveLatencies)
+    }
+    val pinnedGroupName = remember(snapshot.groups, snapshot.pinnedGroupId) {
+        snapshot.groups.firstOrNull { it.id == snapshot.pinnedGroupId }?.name
     }
 
     // Periodic background latency check scoped strictly to the currently selected group.
@@ -327,6 +369,8 @@ private fun SerenityRoot(
                                         },
                                     )
                                 },
+                                selectionMode = snapshot.globalSelectionMode,
+                                pinnedGroupName = pinnedGroupName,
                                 hasSubscriptions = snapshot.subscriptions.isNotEmpty(),
                                 isActiveTab = isSelected,
                             )
@@ -386,6 +430,22 @@ private fun SerenityRoot(
                     }
                 }
             }
+
+            // Soft bottom scrim so scrolling content dissolves gracefully behind the floating dock
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(com.serenity.vpn.theme.SereneTokens.BottomBarClearance + 24.dp)
+                    .zIndex(9f)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.45f to bgColor.copy(alpha = 0.55f),
+                            1f to bgColor.copy(alpha = 0.92f),
+                        ),
+                    ),
+            )
 
             SereneBottomBar(
                 selectedTab = selectedTab,

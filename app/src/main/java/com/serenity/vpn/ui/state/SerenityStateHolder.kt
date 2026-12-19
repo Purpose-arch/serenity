@@ -55,7 +55,9 @@ class SerenityStateHolder(
     private val coreBridge: VpnCoreBridge = LibboxBridgeLoader.createDefaultBridge(),
 ) {
     val snapshot: StateFlow<SerenitySnapshot> = store.snapshot
-    val lifecycleLog: VpnLifecycleLog = VpnLifecycleLog()
+    val lifecycleLog: VpnLifecycleLog = VpnLifecycleLog(
+        backingFile = File(context.filesDir, VpnLifecycleLog.DEFAULT_FILE_NAME),
+    )
 
     private val _vpnState = MutableStateFlow(VpnState.DISCONNECTED)
     val vpnState: StateFlow<VpnState> = _vpnState.asStateFlow()
@@ -66,6 +68,9 @@ class SerenityStateHolder(
     private val _privateDnsConflict = MutableStateFlow(false)
     val privateDnsConflict: StateFlow<Boolean> = _privateDnsConflict.asStateFlow()
 
+    private val _networkKind = MutableStateFlow(NetworkKind.OTHER)
+    val networkKind: StateFlow<NetworkKind> = _networkKind.asStateFlow()
+
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
@@ -75,10 +80,14 @@ class SerenityStateHolder(
     private val _liveLatencies = MutableStateFlow<Map<String, Int>>(emptyMap())
     val liveLatencies: StateFlow<Map<String, Int>> = _liveLatencies.asStateFlow()
 
+    private val _coreSelectedNodeId = MutableStateFlow<String?>(null)
+    val coreSelectedNodeId: StateFlow<String?> = _coreSelectedNodeId.asStateFlow()
+
     private val _pingProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     val pingProgress: StateFlow<Pair<Int, Int>?> = _pingProgress.asStateFlow()
 
     private var latencyJob: Job? = null
+    private var networkRuleSwitchJob: Job? = null
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -89,8 +98,53 @@ class SerenityStateHolder(
         _statusBanner.value = null
     }
 
+    fun reloadLogs() {
+        lifecycleLog.reloadFromDisk()
+    }
+
     fun updatePrivateDnsConflict(hasConflict: Boolean) {
         _privateDnsConflict.value = hasConflict
+    }
+
+    fun updateNetworkKind(kind: NetworkKind) {
+        val prev = _networkKind.value
+        val prevRuleId = activeRule(snapshot.value)?.id
+        _networkKind.value = kind
+        if (prev != kind && _vpnState.value == VpnState.CONNECTED) {
+            lifecycleLog.record("net_kind", "${prev.name}->${kind.name}")
+            val nextRuleId = activeRule(snapshot.value)?.id
+            if (prevRuleId != nextRuleId && snapshot.value.pinnedGroupId == null) {
+                networkRuleSwitchJob?.cancel()
+                networkRuleSwitchJob = scope.launch {
+                    kotlinx.coroutines.delay(2_500L)
+                    if (_vpnState.value == VpnState.CONNECTED && activeRule(snapshot.value)?.id == nextRuleId) {
+                        lifecycleLog.record("rule_auto_switch", "${prevRuleId ?: "all"}->${nextRuleId ?: "all"}")
+                        startVpnService()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Applies real end-to-end delays and the active selected node reported by `libbox` `CommandGroup`. */
+    fun applyLibboxOutboundStatus(
+        selectedNodeId: String?,
+        delaysByNodeId: Map<String, Int>,
+    ) {
+        if (!selectedNodeId.isNullOrBlank()) {
+            _coreSelectedNodeId.value = selectedNodeId
+        }
+        if (delaysByNodeId.isNotEmpty()) {
+            scope.launch {
+                store.update { snap ->
+                    val updatedNodes = snap.nodes.map { node ->
+                        val realMs = delaysByNodeId[node.nodeId]
+                        if (realMs != null && realMs > 0) node.copy(latencyMs = realMs) else node
+                    }
+                    snap.copy(nodes = updatedNodes)
+                }
+            }
+        }
     }
 
     fun updateVpnState(
@@ -112,20 +166,24 @@ class SerenityStateHolder(
     }
 
     fun syncPersistedVpnState() {
+        lifecycleLog.reloadFromDisk()
         val stateFile = File(context.filesDir, SereneVpnService.TILE_STATE_FILE)
         if (!stateFile.exists()) return
         val raw = runCatching { stateFile.readText(Charsets.UTF_8).trim() }.getOrDefault("")
-        when (raw) {
-            SereneVpnService.STATE_CONNECTED -> updateVpnState(VpnState.CONNECTED)
-            SereneVpnService.STATE_ERROR -> updateVpnState(VpnState.ERROR)
-            else -> updateVpnState(VpnState.DISCONNECTED)
+        when {
+            raw == SereneVpnService.STATE_CONNECTED && SereneVpnService.isTunnelProcessAlive(context) ->
+                updateVpnState(VpnState.CONNECTED)
+            raw == SereneVpnService.STATE_ERROR ->
+                updateVpnState(VpnState.ERROR)
+            else ->
+                updateVpnState(VpnState.DISCONNECTED)
         }
     }
 
     fun activeRule(snap: SerenitySnapshot = snapshot.value): NodeGroupRule? =
         NodeGroupEngine.selectActiveRule(
             rules = snap.groups,
-            networkKind = NetworkKind.OTHER,
+            networkKind = _networkKind.value,
             pinnedRuleId = snap.pinnedGroupId,
         )
 
@@ -164,22 +222,31 @@ class SerenityStateHolder(
         }
     }
 
-    fun setRouteMode(mode: RouteMode) = updateSettings { it.copy(routeMode = mode) }
+    fun setRouteMode(mode: RouteMode) = updateTunnelSetting { it.copy(routeMode = mode) }
     fun setThemeMode(mode: ThemeMode) = updateSettings { it.copy(themeMode = mode) }
     fun setThemePreset(preset: com.serenity.vpn.core.model.ThemePreset) = updateSettings { it.copy(themePreset = preset) }
     fun setLanguage(lang: AppLanguage) {
         persistAppLanguage(context, lang)
         updateSettings { it.copy(language = lang) }
     }
-    fun setIpv6Mode(mode: Ipv6Mode) = updateSettings { it.copy(ipv6Mode = mode) }
-    fun setTunMtu(mtu: Int) = updateSettings { it.copy(tunMtu = mtu) }
-    fun toggleFakeIp() = updateSettings { it.copy(fakeIpEnabled = !it.fakeIpEnabled) }
-    fun toggleAntiQuic() = updateSettings { it.copy(antiQuicEnabled = !it.antiQuicEnabled) }
-    fun toggleTlsFragment() = updateSettings { it.copy(tlsFragmentEnabled = !it.tlsFragmentEnabled) }
+    fun setIpv6Mode(mode: Ipv6Mode) = updateTunnelSetting { it.copy(ipv6Mode = mode) }
+    fun setTunMtu(mtu: Int) = updateTunnelSetting { it.copy(tunMtu = mtu) }
+    fun toggleFakeIp() = updateTunnelSetting { it.copy(fakeIpEnabled = !it.fakeIpEnabled) }
+    fun toggleAntiQuic() = updateTunnelSetting { it.copy(antiQuicEnabled = !it.antiQuicEnabled) }
+    fun toggleTlsFragment() = updateTunnelSetting { it.copy(tlsFragmentEnabled = !it.tlsFragmentEnabled) }
     fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }
     fun setAutoLatencyCheckMinutes(minutes: Int) = updateSettings { it.copy(autoLatencyCheckMinutes = minutes.coerceAtLeast(0)) }
     fun updateDisplaySettings(display: com.serenity.vpn.core.model.NodeDisplaySettings) =
         updateSettings { it.copy(display = display) }
+
+    private fun updateTunnelSetting(transform: (AppSettings) -> AppSettings) {
+        scope.launch {
+            store.update { it.copy(settings = transform(it.settings)) }
+            if (_vpnState.value == VpnState.CONNECTED) {
+                startVpnService()
+            }
+        }
+    }
 
     fun setSelectionMode(mode: SelectionMode) {
         scope.launch {
@@ -211,14 +278,23 @@ class SerenityStateHolder(
             store.update { it.copy(globalSelectionMode = SelectionMode.MANUAL, manualNodeId = nodeId) }
             if (_vpnState.value == VpnState.CONNECTED && !safeTag.isNullOrBlank()) {
                 launch(Dispatchers.IO) {
-                    coreBridge.selectOutbound("proxy", safeTag)
+                    val ok = coreBridge.selectOutbound("proxy", safeTag).isSuccess
+                    if (!ok) {
+                        lifecycleLog.record("select_fallback", "restart_for:$safeTag")
+                        startVpnService()
+                    }
                 }
             }
         }
     }
 
     fun pinGroup(groupId: String?) {
-        scope.launch { store.update { it.copy(pinnedGroupId = groupId) } }
+        scope.launch {
+            store.update { it.copy(pinnedGroupId = groupId) }
+            if (_vpnState.value == VpnState.CONNECTED) {
+                startVpnService()
+            }
+        }
     }
 
     fun saveGroup(rule: NodeGroupRule) {
@@ -253,6 +329,9 @@ class SerenityStateHolder(
                 if (!next.add(pkg)) next.remove(pkg)
                 snap.copy(bypassPackages = next)
             }
+            if (_vpnState.value == VpnState.CONNECTED) {
+                startVpnService()
+            }
         }
     }
 
@@ -262,6 +341,9 @@ class SerenityStateHolder(
                 snap.copy(bypassPackages = snap.bypassPackages + RussianBypassPresets.DEFAULT_PACKAGES)
             }
             _statusBanner.value = loc().getString(R.string.banner_preset_added)
+            if (_vpnState.value == VpnState.CONNECTED) {
+                startVpnService()
+            }
         }
     }
 
@@ -403,7 +485,8 @@ class SerenityStateHolder(
                 // Tier 2: When tunnel is active, also trigger real in-tunnel urlTest via libbox
                 if (_vpnState.value == VpnState.CONNECTED) {
                     val activeTag = activeRule(snapshot.value)?.id ?: "auto_all"
-                    com.serenity.vpn.data.LibboxRealDelayTester.testActiveGroupIfConnected(activeTag)
+                    val ok = com.serenity.vpn.data.LibboxRealDelayTester.testActiveGroupIfConnected(activeTag)
+                    lifecycleLog.record("urltest", "$activeTag:${if (ok) "ok" else "skip"}")
                 }
                 store.update { snap ->
                     snap.copy(
@@ -569,6 +652,10 @@ class SerenityStateHolder(
             return
         }
         scope.launch {
+            // Refresh local `.srs` rule sets in the background without blocking tunnel start.
+            launch(Dispatchers.IO) {
+                runCatching { com.serenity.vpn.data.RuleSetUpdater.ensureUpdated(context.filesDir) }
+            }
             val snap = snapshot.value
             val rule = activeRule(snap)
             val evalNodes = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
@@ -579,6 +666,14 @@ class SerenityStateHolder(
             } else {
                 null
             }
+            val configNodes = if (evalNodes.isNotEmpty()) {
+                val manualMatch = snap.manualNodeId?.let { id -> snap.nodes.firstOrNull { it.nodeId == id } }
+                (evalNodes + listOfNotNull(manualMatch)).distinctBy { it.nodeId }
+            } else {
+                snap.nodes
+            }
+            val tagByNodeId = SingBoxConfigGenerator.resolveOutboundTags(configNodes, activeTag)
+            val nodeIdByTag = tagByNodeId.entries.associate { (id, tag) -> tag to id }
             val configJson = SingBoxConfigGenerator.generate(
                 settings = snap.settings,
                 activeGroupTag = activeTag,
@@ -589,19 +684,22 @@ class SerenityStateHolder(
                 preferredDefaultTag = chosenManualTag,
                 urlTestIntervalMinutes = rule?.urlTestIntervalMinutes ?: 5,
                 urlTestToleranceMs = rule?.urlTestToleranceMs ?: SingBoxConfigGenerator.DEFAULT_URL_TEST_TOLERANCE_MS,
+                includeOnlyActiveGroup = true,
             )
+            val label = activeNodeLabel(snap)
             store.saveActiveConfig(configJson)
-            kotlinx.coroutines.withContext(Dispatchers.IO) {
-                runCatching {
-                    val bypassFile = File(context.filesDir, SereneVpnService.BYPASS_PACKAGES_FILE)
-                    bypassFile.writeText(snap.bypassPackages.joinToString("\n"), Charsets.UTF_8)
-                }
-            }
+            store.saveActiveTunnelMeta(
+                activeLabel = label,
+                bypassPackages = snap.bypassPackages,
+                mtu = snap.settings.tunMtu,
+                activeGroupTag = activeTag,
+                nodeIdByTag = nodeIdByTag,
+            )
 
             _vpnState.value = VpnState.CONNECTING
             val intent = Intent(context, SereneVpnService::class.java).apply {
                 putExtra(SereneVpnService.EXTRA_MTU, snap.settings.tunMtu)
-                putExtra(SereneVpnService.EXTRA_ACTIVE_LABEL, activeNodeLabel(snap))
+                putExtra(SereneVpnService.EXTRA_ACTIVE_LABEL, label)
                 putStringArrayListExtra(
                     SereneVpnService.EXTRA_BYPASS_PACKAGES,
                     ArrayList(snap.bypassPackages),

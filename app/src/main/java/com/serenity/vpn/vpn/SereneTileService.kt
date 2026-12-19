@@ -20,7 +20,8 @@ class SereneTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         val hasSubs = hasValidSubscription()
-        val isActive = readPersistedState() == SereneVpnService.STATE_CONNECTED
+        val isActive = readPersistedState() == SereneVpnService.STATE_CONNECTED &&
+            SereneVpnService.isTunnelProcessAlive(this)
         updateTile(isActive = isActive && hasSubs, subtitleText = null, hasSubscriptions = hasSubs)
     }
 
@@ -36,20 +37,15 @@ class SereneTileService : TileService() {
     private fun hasValidSubscription(): Boolean {
         val configFile = File(filesDir, "last_active_config.json")
         if (configFile.exists() && configFile.length() > 10L) {
-            val startsWithBrace = runCatching {
+            return runCatching {
                 configFile.inputStream().use { input ->
                     val buf = ByteArray(32)
                     val n = input.read(buf)
                     n > 0 && String(buf, 0, n, Charsets.UTF_8).trimStart().startsWith("{")
                 }
             }.getOrDefault(false)
-            if (startsWithBrace) return true
         }
-        val stateFile = File(filesDir, "serenity_state.json")
-        if (!stateFile.exists()) return false
-        return runCatching {
-            stateFile.readText(Charsets.UTF_8).contains("\"nodeId\"")
-        }.getOrDefault(false)
+        return File(filesDir, "has_nodes.flag").exists()
     }
 
     override fun onClick() {

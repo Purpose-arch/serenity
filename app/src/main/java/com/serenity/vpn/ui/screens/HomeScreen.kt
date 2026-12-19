@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
+import com.serenity.vpn.core.model.SelectionMode
 import com.serenity.vpn.core.model.VpnState
 import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.theme.LocalSerenePalette
@@ -64,7 +66,6 @@ import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.localizedCountryName
 import com.serenity.vpn.ui.components.sereneRowSurface
-import com.serenity.vpn.ui.components.sereneStaggerEnter
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 import java.util.Locale
@@ -82,6 +83,8 @@ fun HomeScreen(
     connectedSinceMs: Long?,
     onToggleConnection: () -> Unit,
     onCardClick: () -> Unit = {},
+    selectionMode: SelectionMode = SelectionMode.AUTO_URLTEST,
+    pinnedGroupName: String? = null,
     hasSubscriptions: Boolean = true,
     modifier: Modifier = Modifier,
     isActiveTab: Boolean = true,
@@ -125,14 +128,12 @@ fun HomeScreen(
             .fillMaxSize()
             .padding(horizontal = SereneTokens.ScreenPaddingH, vertical = SereneTokens.ScreenPaddingTop),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SereneTokens.HeaderHeight)
-                .padding(horizontal = SereneTokens.HeaderTitleInset)
-                .sereneStaggerEnter(0, active = isActiveTab, offsetYPx = 14f),
+                .padding(horizontal = SereneTokens.HeaderTitleInset),
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -143,10 +144,11 @@ fun HomeScreen(
             )
         }
 
+        Spacer(modifier = Modifier.weight(0.85f))
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(SereneTokens.Space20),
-            modifier = Modifier.sereneStaggerEnter(1, active = isActiveTab, offsetYPx = 24f),
         ) {
             com.serenity.vpn.ui.components.SereneVpnOrb(
                 vpnState = vpnState,
@@ -214,11 +216,12 @@ fun HomeScreen(
             }
         }
 
+        Spacer(modifier = Modifier.weight(1f))
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = SereneTokens.BottomBarClearance)
-                .sereneStaggerEnter(2, active = isActiveTab, offsetYPx = 28f)
                 .sereneTactileCapsule(
                     shape = SereneShapes.Outer,
                     pressScale = 1.022f,
@@ -302,21 +305,22 @@ fun HomeScreen(
                             )
                         }
                     }
-                    if (isConnected && isActiveTab) {
-                        LiveStatusDot(color = palette.connected)
-                    }
-                    Icon(
-                        imageVector = SereneIcons.Shield,
-                        contentDescription = null,
-                        tint = if (isConnected) palette.connected else palette.textSecondary,
-                        modifier = Modifier.size(SereneTokens.IconRow),
-                    )
                 }
+            }
+            val modeTag = buildString {
+                val baseMode = stringResource(
+                    if (selectionMode == SelectionMode.MANUAL) R.string.mode_manual else R.string.mode_auto,
+                ).lowercase()
+                if (!pinnedGroupName.isNullOrBlank()) {
+                    append(pinnedGroupName.lowercase())
+                    append(" · ")
+                }
+                append(baseMode)
             }
             val cardSubtitle = when {
                 !hasSubscriptions -> stringResource(R.string.home_add_sub_hint)
-                trafficSummary != null -> trafficSummary
-                else -> stringResource(R.string.status_ready)
+                trafficSummary != null -> "$modeTag · $trafficSummary"
+                else -> modeTag
             }.lowercase()
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -360,31 +364,6 @@ fun HomeScreen(
             }
         }
     }
-}
-
-@Composable
-private fun LiveStatusDot(color: Color) {
-    val transition = rememberInfiniteTransition(label = "LiveDot")
-    val pulse by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1300, easing = SereneMotion.ButterEase),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "LiveDotAlpha",
-    )
-    Box(
-        modifier = Modifier
-            .size(8.dp)
-            .graphicsLayer {
-                alpha = pulse
-                val s = 0.88f + 0.16f * pulse
-                scaleX = s
-                scaleY = s
-            }
-            .background(color, SereneShapes.Capsule),
-    )
 }
 
 @Composable

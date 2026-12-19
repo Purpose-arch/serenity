@@ -79,7 +79,6 @@ import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.sereneRowSurface
-import com.serenity.vpn.ui.components.sereneStaggerEnter
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 
@@ -157,8 +156,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SereneTokens.HeaderHeight)
-                .padding(horizontal = SereneTokens.HeaderTitleInset)
-                .sereneStaggerEnter(0),
+                .padding(horizontal = SereneTokens.HeaderTitleInset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -168,10 +166,10 @@ fun SettingsScreen(
             )
         }
 
-        // Theme brightness
+        // Theme brightness (locked to dark for OLED Pure & Graphite)
+        val brightnessLocked = settings.themePreset == ThemePreset.GRAPHITE || settings.themePreset == ThemePreset.OLED_PURE
         SettingsCard(
             title = stringResource(R.string.settings_theme),
-            modifier = Modifier.sereneStaggerEnter(1),
         ) {
             SereneLiquidSegmentedControl(
                 items = listOf(
@@ -179,9 +177,10 @@ fun SettingsScreen(
                     ThemeMode.DARK to stringResource(R.string.settings_theme_dark).lowercase(),
                     ThemeMode.LIGHT to stringResource(R.string.settings_theme_light).lowercase(),
                 ),
-                selected = settings.themeMode,
+                selected = if (brightnessLocked) ThemeMode.DARK else settings.themeMode,
                 onSelect = onSelectThemeMode,
                 height = SereneTokens.SegmentedHeight,
+                enabled = !brightnessLocked,
             )
         }
 
@@ -192,7 +191,6 @@ fun SettingsScreen(
             }
         }
         Column(
-            modifier = Modifier.sereneStaggerEnter(2),
             verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
         ) {
             val presets = ThemePreset.entries
@@ -273,7 +271,6 @@ fun SettingsScreen(
         // Language
         SettingsCard(
             title = stringResource(R.string.settings_language),
-            modifier = Modifier.sereneStaggerEnter(3),
         ) {
             SereneLiquidSegmentedControl(
                 items = listOf(
@@ -290,7 +287,6 @@ fun SettingsScreen(
         // Routing
         SettingsCard(
             title = stringResource(R.string.settings_routing),
-            modifier = Modifier.sereneStaggerEnter(4),
         ) {
             SereneLiquidSegmentedControl(
                 items = listOf(
@@ -318,7 +314,6 @@ fun SettingsScreen(
         // Network & DNS
         SettingsCard(
             title = stringResource(R.string.settings_network_dns),
-            modifier = Modifier.sereneStaggerEnter(5),
         ) {
             ToggleRow(stringResource(R.string.settings_fakeip), settings.fakeIpEnabled) { onToggleFakeIp() }
             ToggleRow(stringResource(R.string.settings_anti_quic), settings.antiQuicEnabled) { onToggleAntiQuic() }
@@ -368,8 +363,14 @@ fun SettingsScreen(
                 onSelect = onSelectMtu,
                 height = SereneTokens.SegmentedCompactHeight,
             )
+            val installedRuleCount = remember(context) {
+                val rulesDir = java.io.File(context.filesDir, "rules")
+                RuleSetValidator.BUNDLED_RULE_SETS.count { name ->
+                    RuleSetValidator.isValidSrsFile(java.io.File(rulesDir, name))
+                }
+            }
             Text(
-                text = stringResource(R.string.settings_rules_info, RuleSetValidator.BUNDLED_RULE_SETS.size).lowercase(),
+                text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(),
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.textSecondary,
             )
@@ -377,7 +378,6 @@ fun SettingsScreen(
 
         // Bypass & keep-alive
         Column(
-            modifier = Modifier.sereneStaggerEnter(6),
             verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
         ) {
             val groupCount = if (isBatteryUnrestricted) 2 else 3
@@ -565,7 +565,6 @@ fun SettingsScreen(
 
         // Diagnostics & About
         Column(
-            modifier = Modifier.sereneStaggerEnter(7),
             verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
         ) {
             val logsShape = SereneShapes.expressiveGroupShape(0, 2)
@@ -706,8 +705,8 @@ private fun SettingsCard(
     ) {
         Text(
             text = title.lowercase(),
-            style = MaterialTheme.typography.titleMedium,
-            color = palette.textPrimary,
+            style = MaterialTheme.typography.titleSmall,
+            color = palette.textSecondary,
         )
         content()
     }
@@ -724,6 +723,13 @@ private fun ToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 36.dp)
+            .sereneTactileCapsule(
+                shape = SereneShapes.Small,
+                pressScale = 1.015f,
+                maxDragDp = 2f,
+                glowColor = palette.accent,
+                glowAlpha = 0.08f,
+            )
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,

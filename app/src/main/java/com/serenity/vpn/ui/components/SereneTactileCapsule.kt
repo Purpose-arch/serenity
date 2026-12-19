@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlin.math.abs
 import kotlin.math.tanh
 import kotlinx.coroutines.launch
@@ -87,6 +88,7 @@ fun Modifier.sereneTactileCapsule(
 
     val pointerPos = remember { mutableStateOf(Offset.Unspecified) }
     val sizePx = remember { mutableStateOf(IntSize.Zero) }
+    val isPressed = remember { mutableStateOf(false) }
 
     val animTx = remember { Animatable(0f) }
     val animTy = remember { Animatable(0f) }
@@ -95,6 +97,7 @@ fun Modifier.sereneTactileCapsule(
     val animGlow = remember { Animatable(0f) }
 
     this
+        .zIndex(if (isPressed.value) 1f else 0f)
         .onSizeChanged { sizePx.value = it }
         .graphicsLayer {
             translationX = animTx.value
@@ -107,6 +110,7 @@ fun Modifier.sereneTactileCapsule(
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val startPos = down.position
                 pointerPos.value = startPos
+                isPressed.value = true
 
                 val glowJob = scope.launch {
                     animGlow.animateTo(glowAlpha, SereneMotion.EffectsFast)
@@ -156,6 +160,7 @@ fun Modifier.sereneTactileCapsule(
                         }
                     }
                 } finally {
+                    isPressed.value = false
                     pressSxJob?.cancel()
                     pressSyJob?.cancel()
                     dragSnapJob?.cancel()

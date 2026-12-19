@@ -77,16 +77,29 @@ object VpnKeepAlive {
         }
     }
 
-    fun startServiceCompat(context: Context, action: String? = null) {
+    fun startServiceCompat(context: Context, action: String? = null): Boolean {
         val intent = Intent(context, SereneVpnService::class.java).apply {
             if (action != null) this.action = action
         }
-        runCatching {
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
                 context.startService(intent)
             }
+            true
+        } catch (err: Exception) {
+            val isBgBlocked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                err is android.app.ForegroundServiceStartNotAllowedException
+            android.util.Log.w(
+                "SerenityKeepAlive",
+                if (isBgBlocked) {
+                    "startForegroundService blocked by Android 12+ background restrictions"
+                } else {
+                    "startServiceCompat failed: ${err.javaClass.simpleName}: ${err.message}"
+                },
+            )
+            false
         }
     }
 

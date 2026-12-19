@@ -21,7 +21,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,7 +81,6 @@ import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.SubgroupEditorDialog
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
-import com.serenity.vpn.ui.components.sereneStaggerEnter
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 
@@ -222,8 +220,7 @@ fun ServersScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SereneTokens.HeaderHeight)
-                .padding(horizontal = SereneTokens.HeaderTitleInset)
-                .sereneStaggerEnter(0),
+                .padding(horizontal = SereneTokens.HeaderTitleInset),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -306,7 +303,7 @@ fun ServersScreen(
             }
         }
 
-        Box(modifier = Modifier.sereneStaggerEnter(1)) {
+        Box {
             SereneLiquidSegmentedControl(
                 items = listOf(
                     SelectionMode.AUTO_URLTEST to stringResource(R.string.mode_auto).lowercase(),
@@ -344,14 +341,13 @@ fun ServersScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .sereneStaggerEnter(2)
                         .graphicsLayer {
                             scaleX = heroPulse.value
                             scaleY = heroPulse.value
                         }
                         .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
                         .sereneRowSurface(
-                            shape = SereneShapes.Inner,
+                            shape = SereneShapes.Outer,
                             fillColor = palette.accentSoft,
                             borderColor = palette.accent.copy(alpha = 0.42f),
                             borderWidth = 0.75.dp,
@@ -450,7 +446,6 @@ fun ServersScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .sereneStaggerEnter(3)
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
         ) {
@@ -532,12 +527,6 @@ fun ServersScreen(
                                 ?: CountryDictionary.detectCountryCode(node.name)
                         }
                         val rowInteraction = remember { MutableInteractionSource() }
-                        val rowPressed by rowInteraction.collectIsPressedAsState()
-                        val rowScale by animateFloatAsState(
-                            targetValue = if (rowPressed) 0.988f else 1f,
-                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
-                            label = "ServerRowScale_${node.nodeId}",
-                        )
                         val flagScale by animateFloatAsState(
                             targetValue = if (isSelected) 1.02f else 1f,
                             animationSpec = spring(dampingRatio = 0.62f, stiffness = 440f),
@@ -568,10 +557,13 @@ fun ServersScreen(
                                 )
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                                .graphicsLayer {
-                                    scaleX = rowScale
-                                    scaleY = rowScale
-                                }
+                                .sereneTactileCapsule(
+                                    shape = itemShape,
+                                    pressScale = 1.015f,
+                                    maxDragDp = 3f,
+                                    glowColor = if (isSelected) palette.accent else palette.glow,
+                                    glowAlpha = 0.12f,
+                                )
                                 .sereneRowSurface(
                                     shape = itemShape,
                                     fillColor = rowBg,

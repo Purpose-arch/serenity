@@ -44,8 +44,8 @@ import com.serenity.vpn.theme.SereneShapes
  * Outer dialog = `28.dp` -> section card = `18.dp` -> inner control/field = `12.dp`.
  */
 internal object SereneDialogTokens {
-    val SectionRadius = 18.dp
-    val FieldRadius = 12.dp
+    val SectionRadius = com.serenity.vpn.theme.SereneShapes.InnerRadius
+    val FieldRadius = com.serenity.vpn.theme.SereneShapes.SmallRadius
     val SectionShape = RoundedCornerShape(SectionRadius)
     val FieldShape = RoundedCornerShape(FieldRadius)
     val SectionPadding = 14.dp

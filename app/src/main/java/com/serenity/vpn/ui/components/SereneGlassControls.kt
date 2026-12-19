@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,6 +75,7 @@ fun <T> SereneLiquidSegmentedControl(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     height: Dp = SereneTokens.SegmentedHeight,
+    enabled: Boolean = true,
 ) {
     val palette = LocalSerenePalette.current
     val haptics = LocalHapticFeedback.current
@@ -115,7 +118,8 @@ fun <T> SereneLiquidSegmentedControl(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .heightIn(min = height)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .sereneRowSurface(
                 shape = SereneShapes.Capsule,
                 fillColor = palette.surfaceSubtle,
@@ -129,9 +133,11 @@ fun <T> SereneLiquidSegmentedControl(
 
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .height((height - 8.dp).coerceAtLeast(32.dp))
                 .onSizeChanged { innerWidthPx = it.width }
-                .pointerInput(count) {
+                .pointerInput(count, enabled) {
+                    if (!enabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val width = size.width.toFloat().coerceAtLeast(1f)
@@ -204,11 +210,17 @@ fun <T> SereneLiquidSegmentedControl(
                             scaleX = pressScale + velocityStretch * 0.35f
                             scaleY = pressScale - velocityStretch * 0.10f
                         }
+                        .shadow(
+                            elevation = if (palette.isDark) 0.dp else 2.dp,
+                            shape = SereneShapes.Capsule,
+                            ambientColor = Color.Black.copy(alpha = 0.10f),
+                            spotColor = Color.Black.copy(alpha = 0.10f),
+                        )
                         .sereneGlass(
                             shape = SereneShapes.Capsule,
-                            fillColor = if (palette.isDark) Color(0x36FFFFFF) else Color(0xFFFFFFFF),
-                            rimTop = if (palette.isDark) Color(0x38FFFFFF) else Color(0x18000000),
-                            rimBottom = if (palette.isDark) Color(0x10FFFFFF) else Color(0x10000000),
+                            fillColor = if (palette.isDark) Color(0x3DFFFFFF) else Color(0xFFFFFFFF),
+                            rimTop = if (palette.isDark) Color(0x42FFFFFF) else Color(0x18000000),
+                            rimBottom = if (palette.isDark) Color(0x14FFFFFF) else Color(0x14000000),
                             rimWidth = 0.7.dp,
                             specularTopAlpha = if (palette.isDark) 0.10f else 0.04f,
                         ),
@@ -325,6 +337,12 @@ fun SereneGlassSwitch(
             modifier = Modifier
                 .offset(x = effectiveOffset)
                 .size(width = thumbWidth, height = 24.dp)
+                .shadow(
+                    elevation = if (palette.isDark) 2.dp else 3.dp,
+                    shape = SereneShapes.Capsule,
+                    ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.35f else 0.18f),
+                    spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.35f else 0.18f),
+                )
                 .sereneGlass(
                     shape = SereneShapes.Capsule,
                     fillColor = Color.White,

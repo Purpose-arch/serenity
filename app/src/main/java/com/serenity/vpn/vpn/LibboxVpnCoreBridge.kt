@@ -82,6 +82,7 @@ class LibboxAvailabilityBridge : VpnCoreBridge {
 class LibboxVpnCoreBridge(
     private val vpnService: VpnService,
     private val bypassPackagesProvider: () -> List<String> = { emptyList() },
+    private val onOutboundStatusUpdated: (selectedTag: String?, delaysByTag: Map<String, Int>) -> Unit = { _, _ -> },
 ) : VpnCoreBridge, PlatformInterface, CommandServerHandler {
 
     override val isAvailable: Boolean = true
@@ -196,6 +197,7 @@ class LibboxVpnCoreBridge(
         stopLogStreamLocked()
         val options = CommandClientOptions().apply {
             addCommand(Libbox.CommandLog)
+            addCommand(Libbox.CommandGroup)
         }
         val client = Libbox.newCommandClient(logClientHandler, options)
         logClient = client
@@ -239,8 +241,17 @@ class LibboxVpnCoreBridge(
         val pfd = tunPfd
         tunPfd = null
         try {
-            runCatching { server?.closeService() }
-            runCatching { server?.close() }
+            if (server != null) {
+                val closeThread = Thread(
+                    {
+                        runCatching { server.closeService() }
+                        runCatching { server.close() }
+                    },
+                    "serenity-libbox-close",
+                ).apply { isDaemon = true }
+                closeThread.start()
+                runCatching { closeThread.join(1_500L) }
+            }
         } finally {
             // Close TUN fd immediately so Android removes the VPN interface without lingering.
             runCatching { pfd?.close() }
@@ -622,7 +633,34 @@ class LibboxVpnCoreBridge(
         override fun updateClashMode(newMode: String) = Unit
         override fun writeConnectionEvents(events: ConnectionEvents) = Unit
         override fun writeDNSQuery(query: DnsQuery) = Unit
-        override fun writeGroups(groups: OutboundGroupIterator) = Unit
+        override fun writeGroups(groups: OutboundGroupIterator) {
+            runCatching {
+                var selectedTag: String? = null
+                val delays = LinkedHashMap<String, Int>()
+                while (groups.hasNext()) {
+                    val group = groups.next()
+                    val groupTag = group.tag.orEmpty()
+                    val sel = group.selected.orEmpty()
+                    if (groupTag == "proxy" && sel.isNotBlank()) {
+                        selectedTag = sel
+                    } else if (selectedTag == null && group.type == "urltest" && sel.isNotBlank()) {
+                        selectedTag = sel
+                    }
+                    val items = group.items
+                    while (items != null && items.hasNext()) {
+                        val item = items.next()
+                        val tag = item.tag.orEmpty()
+                        val delay = item.urlTestDelay
+                        if (tag.isNotBlank() && delay > 0) {
+                            delays[tag] = delay
+                        }
+                    }
+                }
+                if (selectedTag != null || delays.isNotEmpty()) {
+                    onOutboundStatusUpdated(selectedTag, delays)
+                }
+            }
+        }
         override fun writeLogs(messageList: LogIterator) {
             while (messageList.hasNext()) {
                 val entry = messageList.next()

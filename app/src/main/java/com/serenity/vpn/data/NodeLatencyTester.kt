@@ -234,11 +234,17 @@ object NodeLatencyTester {
             .trim()
             .ifBlank { host }
         val path = p["path"].orEmpty().trim().ifBlank { "/" }
+        val allowInsecure = p["insecure"] == "1" ||
+            p["insecure"].equals("true", true) ||
+            p["allowInsecure"] == "1" ||
+            p["allowInsecure"].equals("true", true)
 
         val expectsTls = security == "tls" ||
             security == "reality" ||
             node.protocol == NodeProtocol.TROJAN ||
             (node.port == 443 && node.protocol != NodeProtocol.SHADOWSOCKS)
+
+        val strictCertVerify = expectsTls && security != "reality" && !allowInsecure && !isLiteralIp(sniHost)
 
         val checkHttpOrigin = expectsTls &&
             security != "reality" &&
@@ -253,6 +259,7 @@ object NodeLatencyTester {
             physicalNetwork = physicalNetwork,
             timeoutMs = timeoutMs,
             alwaysVerifyTls = expectsTls,
+            strictCertVerify = strictCertVerify,
             checkHttpOrigin = checkHttpOrigin,
         )
     }
@@ -284,6 +291,7 @@ object NodeLatencyTester {
         physicalNetwork: Network?,
         timeoutMs: Int,
         alwaysVerifyTls: Boolean,
+        strictCertVerify: Boolean,
         checkHttpOrigin: Boolean,
     ): Int? {
         val job = currentCoroutineContext().job
@@ -314,7 +322,11 @@ object NodeLatencyTester {
                 val tcpMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
 
                 val shouldVerifyTls = (alwaysVerifyTls || tcpMs <= SUSPICIOUS_FAST_TCP_MS) && !isPrivateLan(address)
-                val sslFactory = timingSslFactory
+                val sslFactory = if (strictCertVerify) {
+                    (SSLSocketFactory.getDefault() as? SSLSocketFactory) ?: timingSslFactory
+                } else {
+                    timingSslFactory
+                }
                 if (!shouldVerifyTls || sslFactory == null) {
                     return tcpMs
                 }

@@ -166,7 +166,7 @@ class SingBoxConfigGeneratorTest {
 
         assertTrue(json.contains("\"fingerprint\":\"firefox\""))
         assertFalse(json.contains("\"fingerprint\":\"edge\""))
-        assertTrue(json.contains("\"insecure\":true"))
+        assertFalse(json.contains("\"insecure\":true"))
     }
 
     @Test

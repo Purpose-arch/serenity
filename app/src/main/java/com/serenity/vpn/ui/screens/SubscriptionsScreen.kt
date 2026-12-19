@@ -65,7 +65,6 @@ import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
-import com.serenity.vpn.ui.components.sereneStaggerEnter
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 import kotlinx.coroutines.delay
@@ -116,8 +115,7 @@ fun SubscriptionsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SereneTokens.HeaderHeight)
-                .padding(horizontal = SereneTokens.HeaderTitleInset)
-                .sereneStaggerEnter(0),
+                .padding(horizontal = SereneTokens.HeaderTitleInset),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -373,26 +371,15 @@ fun SubscriptionsScreen(
                             )
                         }
 
-                        if (sub.requestsHwid || sub.hasProviderRouting) {
+                        if (sub.requestsHwid) {
                             Row(horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8)) {
-                                if (sub.requestsHwid) {
-                                    SereneGlassPillChip(
-                                        label = stringResource(
-                                            if (sub.sendHwidEnabled) R.string.subs_hwid_on else R.string.subs_hwid_off,
-                                        ).lowercase(),
-                                        selected = sub.sendHwidEnabled,
-                                        onClick = { onToggleHwid(sub.id) },
-                                    )
-                                }
-                                if (sub.hasProviderRouting) {
-                                    SereneGlassPillChip(
-                                        label = stringResource(
-                                            if (sub.useProviderRouting) R.string.subs_routing_on else R.string.subs_routing_off,
-                                        ).lowercase(),
-                                        selected = sub.useProviderRouting,
-                                        onClick = { onToggleRouting(sub.id) },
-                                    )
-                                }
+                                SereneGlassPillChip(
+                                    label = stringResource(
+                                        if (sub.sendHwidEnabled) R.string.subs_hwid_on else R.string.subs_hwid_off,
+                                    ).lowercase(),
+                                    selected = sub.sendHwidEnabled,
+                                    onClick = { onToggleHwid(sub.id) },
+                                )
                             }
                         }
 

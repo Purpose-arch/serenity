@@ -15,8 +15,9 @@ data class SubscriptionFetchResponse(
 
 /**
  * Fetches remote subscription links with strict timeouts (6s connect / 12s read),
- * bounded body size (4 MiB), explicit 301-308 redirect handling, and UTF-8 BOM stripping.
- * Never silently attaches HWID; only sends it when user explicitly enables it per subscription.
+ * bounded body size (4 MiB), explicit 301-308 redirect handling (blocking HTTPS->HTTP downgrade),
+ * and UTF-8 BOM stripping.
+ * Never sends HWID over cleartext HTTP or across cross-host redirects.
  */
 object SubscriptionFetcher {
     private const val CONNECT_TIMEOUT_MS = 6_000
@@ -39,6 +40,7 @@ object SubscriptionFetcher {
 
             var redirects = 0
             while (true) {
+                val isHttps = currentUrl.protocol.equals("https", ignoreCase = true)
                 val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = CONNECT_TIMEOUT_MS
@@ -46,7 +48,9 @@ object SubscriptionFetcher {
                     instanceFollowRedirects = false
                     setRequestProperty("User-Agent", "Serenity/${BuildConfig.VERSION_NAME} (Android)")
                     setRequestProperty("Accept-Encoding", "identity")
-                    if (sendHwid && !deviceHwid.isNullOrBlank() && currentUrl.host.equals(initialHost, ignoreCase = true)) {
+                    if (isHttps && sendHwid && !deviceHwid.isNullOrBlank() &&
+                        currentUrl.host.equals(initialHost, ignoreCase = true)
+                    ) {
                         setRequestProperty("X-HWID", deviceHwid)
                     }
                 }
@@ -56,10 +60,14 @@ object SubscriptionFetcher {
                         val location = conn.getHeaderField("Location")
                             ?: error("HTTP $code missing location")
                         require(redirects < MAX_REDIRECTS) { "too many redirects" }
-                        currentUrl = URL(currentUrl, location)
-                        require(currentUrl.protocol == "https" || currentUrl.protocol == "http") {
-                            "unsupported redirect scheme: ${currentUrl.protocol}"
+                        val nextUrl = URL(currentUrl, location)
+                        require(nextUrl.protocol == "https" || nextUrl.protocol == "http") {
+                            "unsupported redirect scheme: ${nextUrl.protocol}"
                         }
+                        if (isHttps && nextUrl.protocol.equals("http", ignoreCase = true)) {
+                            error("insecure HTTPS to HTTP redirect blocked")
+                        }
+                        currentUrl = nextUrl
                         redirects++
                         continue
                     }

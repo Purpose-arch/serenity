@@ -21,8 +21,9 @@ object LibboxBridgeLoader {
     fun createServiceBridge(
         vpnService: VpnService,
         bypassPackagesProvider: () -> List<String> = { emptyList() },
+        onOutboundStatusUpdated: (selectedTag: String?, delaysByTag: Map<String, Int>) -> Unit = { _, _ -> },
     ): VpnCoreBridge = if (isLibboxPresent()) {
-        LibboxVpnCoreBridge(vpnService, bypassPackagesProvider)
+        LibboxVpnCoreBridge(vpnService, bypassPackagesProvider, onOutboundStatusUpdated)
     } else {
         StubVpnCoreBridge()
     }

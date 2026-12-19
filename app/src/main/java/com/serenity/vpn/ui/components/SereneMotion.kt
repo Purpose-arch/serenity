@@ -187,16 +187,3 @@ fun rememberPrefersReducedMotion(): Boolean {
         value
     }
 }
-
-/**
- * Kept as a clean no-op so screens slide together as one solid cohesive sheet
- * inside the horizontal tab carousel (no delayed waterfall pops).
- */
-@Suppress("UNUSED_PARAMETER")
-fun Modifier.sereneStaggerEnter(
-    index: Int,
-    active: Boolean = true,
-    stepDelayMs: Long = 0L,
-    maxStaggerSteps: Int = 0,
-    offsetYPx: Float = 0f,
-): Modifier = this

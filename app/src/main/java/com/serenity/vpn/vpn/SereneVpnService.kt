@@ -1,5 +1,6 @@
 package com.serenity.vpn.vpn
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -36,14 +37,25 @@ import java.util.concurrent.atomic.AtomicInteger
  * - [CrashLoopBreaker] (3 failures / 60s) and [VpnLifecycleLog] ring buffer
  */
 class SereneVpnService : VpnService() {
-    private val lifecycleLog = VpnLifecycleLog()
-    private val crashBreaker = CrashLoopBreaker()
+    private val lifecycleLog by lazy {
+        VpnLifecycleLog(backingFile = File(filesDir, VpnLifecycleLog.DEFAULT_FILE_NAME))
+    }
+    private val crashBreaker by lazy {
+        CrashLoopBreaker(storageFile = File(filesDir, "crash_breaker.txt"))
+    }
     private val coreBridge: VpnCoreBridge by lazy {
-        LibboxBridgeLoader.createServiceBridge(this) { currentBypassPackages }
+        LibboxBridgeLoader.createServiceBridge(
+            vpnService = this,
+            bypassPackagesProvider = { currentBypassPackages },
+            onOutboundStatusUpdated = ::onLibboxOutboundStatus,
+        )
     }
 
     private val vpnExecutor = Executors.newSingleThreadExecutor()
     private val startGeneration = AtomicInteger(0)
+
+    @Volatile
+    private var lastDelaysBroadcastMs: Long = 0L
 
     @Volatile
     private var currentBypassPackages: List<String> = emptyList()
@@ -155,12 +167,12 @@ class SereneVpnService : VpnService() {
         }
 
         val gen = startGeneration.incrementAndGet()
-        val bypass = if (intent?.hasExtra(EXTRA_BYPASS_PACKAGES) == true) {
-            intent.getStringArrayListExtra(EXTRA_BYPASS_PACKAGES).orEmpty()
-        } else {
-            readPersistedBypassPackages()
+        val persistedMeta = readActiveTunnelMeta()
+        val bypass = persistedMeta?.bypassPackages?.ifEmpty { readPersistedBypassPackages() }
+            ?: intent?.getStringArrayListExtra(EXTRA_BYPASS_PACKAGES).orEmpty()
+        if (activeLabel.isBlank() && !persistedMeta?.activeLabel.isNullOrBlank()) {
+            activeLabel = persistedMeta!!.activeLabel
         }
-        val explicitMtu = intent?.getIntExtra(EXTRA_MTU, -1)?.takeIf { it > 0 }
         currentBypassPackages = bypass
 
         acquireHandshakeWakeLock()
@@ -182,7 +194,9 @@ class SereneVpnService : VpnService() {
                     }
                     return@execute
                 }
-                val mtu = explicitMtu ?: extractMtuFromConfig(configJson) ?: 1400
+                val mtu = persistedMeta?.mtu?.takeIf { it in 1280..1500 }
+                    ?: intent?.getIntExtra(EXTRA_MTU, -1)?.takeIf { it in 1280..1500 }
+                    ?: 1400
 
                 val preflight = coreBridge.checkConfig(configJson)
                 if (startGeneration.get() != gen) return@execute
@@ -210,17 +224,9 @@ class SereneVpnService : VpnService() {
                 VpnKeepAlive.setDesiredConnected(this, true)
                 VpnKeepAlive.scheduleWatchdog(this)
 
-                if (coreBridge.managesTun) {
-                    tunInterface?.close()
-                    tunInterface = null
-                    coreBridge.start(configJson, -1).getOrThrow()
-                } else {
-                    val newTun = buildTun(mtu, bypass)
-                    tunInterface?.close()
-                    tunInterface = newTun
-                    val fd = newTun?.fd ?: -1
-                    coreBridge.start(configJson, fd).getOrThrow()
-                }
+                tunInterface?.close()
+                tunInterface = null
+                coreBridge.start(configJson, -1).getOrThrow()
 
                 if (startGeneration.get() != gen) {
                     stopTunnel(broadcast = false)
@@ -363,10 +369,13 @@ class SereneVpnService : VpnService() {
         screenReceiverRegistered = false
     }
 
-    private fun extractMtuFromConfig(configJson: String): Int? {
-        val match = MTU_REGEX.find(configJson) ?: return null
-        return match.groupValues[1].toIntOrNull()?.takeIf { it in 1280..1500 }
-    }
+    private fun readActiveTunnelMeta(): com.serenity.vpn.data.ActiveTunnelMeta? = runCatching {
+        val file = File(filesDir, com.serenity.vpn.data.SerenityStore.ACTIVE_META_FILE)
+        if (!file.exists()) return@runCatching null
+        val raw = file.readText(Charsets.UTF_8)
+        kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .decodeFromString(com.serenity.vpn.data.ActiveTunnelMeta.serializer(), raw)
+    }.getOrNull()
 
     private fun readPersistedBypassPackages(): List<String> = runCatching {
         val file = File(filesDir, BYPASS_PACKAGES_FILE)
@@ -374,21 +383,28 @@ class SereneVpnService : VpnService() {
         file.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }
     }.getOrDefault(emptyList())
 
-    private fun buildTun(mtu: Int, bypassPackages: List<String>): ParcelFileDescriptor? {
-        val builder = Builder()
-            .setSession("serenity")
-            .setMtu(mtu)
-            .addAddress("172.19.0.1", 30)
-            .addRoute("0.0.0.0", 0)
-            .addDnsServer("172.19.0.2")
-
-        runCatching { builder.addDisallowedApplication(packageName) }
-        for (pkg in bypassPackages) {
-            if (pkg.isNotBlank() && pkg != packageName) {
-                runCatching { builder.addDisallowedApplication(pkg) }
-            }
+    private fun onLibboxOutboundStatus(selectedTag: String?, delaysByTag: Map<String, Int>) {
+        if (!isRunning) return
+        val now = System.currentTimeMillis()
+        if (now - lastDelaysBroadcastMs < 2_000L) return
+        lastDelaysBroadcastMs = now
+        val meta = readActiveTunnelMeta()
+        val nodeIdByTag = meta?.nodeIdByTag.orEmpty()
+        val jsonDelays = org.json.JSONObject()
+        for ((tag, ms) in delaysByTag) {
+            val key = nodeIdByTag[tag] ?: continue
+            jsonDelays.put(key, ms)
         }
-        return builder.establish()
+        val selectedNodeId = selectedTag?.let { nodeIdByTag[it] }
+        if (selectedNodeId != null || jsonDelays.length() > 0) {
+            sendBroadcast(
+                Intent(ACTION_DELAYS_UPDATED).apply {
+                    setPackage(packageName)
+                    if (selectedNodeId != null) putExtra(EXTRA_SELECTED_NODE_ID, selectedNodeId)
+                    if (jsonDelays.length() > 0) putExtra(EXTRA_DELAYS_JSON, jsonDelays.toString())
+                },
+            )
+        }
     }
 
     private fun stopTunnel(broadcast: Boolean) {
@@ -516,20 +532,37 @@ class SereneVpnService : VpnService() {
         private const val CHANNEL_ID = "serenity_vpn_status"
         private const val NOTIFICATION_ID = 1001
         private const val PING_STALE_MS = 10 * 60 * 1000L
-        private val MTU_REGEX = Regex("\"mtu\"\\s*:\\s*(\\d+)")
         const val TILE_STATE_FILE = "tile_state.txt"
         const val BYPASS_PACKAGES_FILE = "bypass_packages.txt"
         const val ACTION_STOP = "com.serenity.vpn.action.STOP"
         const val ACTION_RECONNECT = "com.serenity.vpn.action.RECONNECT"
         const val ACTION_STATE_CHANGED = "com.serenity.vpn.action.STATE_CHANGED"
+        const val ACTION_DELAYS_UPDATED = "com.serenity.vpn.action.DELAYS_UPDATED"
         const val EXTRA_STATE = "state"
         const val EXTRA_ERROR = "error"
         const val EXTRA_CONNECTED_SINCE = "connected_since"
         const val EXTRA_ACTIVE_LABEL = "active_label"
         const val EXTRA_MTU = "mtu"
         const val EXTRA_BYPASS_PACKAGES = "bypass_packages"
+        const val EXTRA_SELECTED_NODE_ID = "selected_node_id"
+        const val EXTRA_DELAYS_JSON = "delays_json"
         const val STATE_CONNECTED = "CONNECTED"
         const val STATE_DISCONNECTED = "DISCONNECTED"
         const val STATE_ERROR = "ERROR"
+
+        /** Returns true if both `:bg` is alive and Android reports an active VPN transport. */
+        @Suppress("DEPRECATION")
+        fun isTunnelProcessAlive(context: Context): Boolean = runCatching {
+            val am = context.getSystemService(ActivityManager::class.java) ?: return@runCatching false
+            val bgName = "${context.packageName}:bg"
+            val processAlive = am.runningAppProcesses?.any { it.processName == bgName } == true
+            if (!processAlive) return@runCatching false
+            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching processAlive
+            cm.allNetworks.any { net ->
+                runCatching {
+                    cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                }.getOrDefault(false)
+            }
+        }.getOrDefault(false)
     }
 }

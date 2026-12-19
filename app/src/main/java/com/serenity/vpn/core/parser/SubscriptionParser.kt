@@ -167,7 +167,8 @@ object SubscriptionParser {
             "hysteria2", "hy2" -> parseGenericUri(line, subscriptionId, NodeProtocol.HYSTERIA2)
             "tuic" -> parseGenericUri(line, subscriptionId, NodeProtocol.TUIC)
             "ss" -> parseGenericUri(line, subscriptionId, NodeProtocol.SHADOWSOCKS)
-            "wg", "wireguard" -> parseGenericUri(line, subscriptionId, NodeProtocol.WIREGUARD)
+            // WireGuard outbounds were removed in sing-box 1.14+; quarantine instead of counting as active.
+            "wg", "wireguard" -> ParseLineResult.Skip(SkipReason.UNSUPPORTED_PROTOCOL)
             "vmess" -> parseVmess(line, subscriptionId)
             else -> ParseLineResult.Skip(SkipReason.UNSUPPORTED_PROTOCOL)
         }

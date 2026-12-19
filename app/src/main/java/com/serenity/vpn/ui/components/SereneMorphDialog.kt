@@ -277,15 +277,7 @@ fun SereneMorphDialog(
                                 shape = RoundedCornerShape(clipRadiusPx.toDp())
                                 clip = true
                                 alpha = frame.contentAlpha
-                                renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && frame.contentBlurPx > 0.4f) {
-                                    RenderEffect.createBlurEffect(
-                                        frame.contentBlurPx,
-                                        frame.contentBlurPx,
-                                        Shader.TileMode.CLAMP,
-                                    ).asComposeRenderEffect()
-                                } else {
-                                    null
-                                }
+                                renderEffect = null
                             } else {
                                 alpha = 1f
                             }
