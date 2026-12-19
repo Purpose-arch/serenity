@@ -76,4 +76,34 @@ class NodeGroupEngineTest {
         assertTrue(result.matched.none { it.nodeId == "1" || it.nodeId == "2" })
         assertEquals(3, result.matched.size)
     }
+
+    @Test
+    fun dynamicTopRejectsThrottledNodesAndRanksEliteByThroughput() {
+        val pool = listOf(
+            Node("throttled", "s", "t1", "Fast But Throttled", NodeProtocol.VLESS, "reality", "1.1.1.1", 443, latencyMs = 20, stabilityPassed = false, throughputKbps = 500),
+            Node("elite_slow_rtt", "s", "e1", "Elite Fast BW", NodeProtocol.VLESS, "reality", "2.2.2.2", 443, latencyMs = 60, stabilityPassed = true, throughputKbps = 12_000),
+            Node("elite_fast_rtt", "s", "e2", "Elite Fast RTT", NodeProtocol.VLESS, "reality", "3.3.3.3", 443, latencyMs = 35, stabilityPassed = true, throughputKbps = 8_000),
+            Node("unverified", "s", "u1", "Unverified", NodeProtocol.VLESS, "reality", "4.4.4.4", 443, latencyMs = 25),
+        )
+        val picked = NodeGroupEngine.selectDynamicTop(pool, topPercent = 50)
+        assertEquals(listOf("elite_slow_rtt", "elite_fast_rtt"), picked.map { it.nodeId })
+        assertTrue(picked.none { it.nodeId == "throttled" })
+    }
+
+    @Test
+    fun dynamicTopRebuildScheduleDetectsDueInterval() {
+        val now = 1_000_000_000L
+        val freshRule = NodeGroupRule(
+            id = "dyn",
+            name = "top",
+            kind = com.serenity.vpn.core.model.GroupKind.DYNAMIC_TOP,
+            rebuildSchedule = com.serenity.vpn.core.model.DynamicRebuildSchedule.TWICE_DAILY,
+            dynamicNodeIds = listOf("n1"),
+            lastRebuiltAtMillis = now - (6L * 60L * 60L * 1000L),
+        )
+        val staleRule = freshRule.copy(lastRebuiltAtMillis = now - (13L * 60L * 60L * 1000L))
+
+        assertFalse(NodeGroupEngine.isRebuildDue(freshRule, now))
+        assertTrue(NodeGroupEngine.isRebuildDue(staleRule, now))
+    }
 }

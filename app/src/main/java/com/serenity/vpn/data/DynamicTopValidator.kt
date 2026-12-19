@@ -2,6 +2,7 @@ package com.serenity.vpn.data
 
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -29,7 +30,7 @@ object DynamicTopValidator {
 
     suspend fun probeActiveTunnelSpeed(urlString: String = PROBE_URL): SpeedVerdict? =
         withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = CONNECT_TIMEOUT_MS
@@ -89,6 +90,10 @@ object DynamicTopValidator {
                 } finally {
                     conn.disconnect()
                 }
-            }.getOrNull()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
+            }
         }
 }

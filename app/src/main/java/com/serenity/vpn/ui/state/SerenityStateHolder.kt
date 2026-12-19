@@ -706,10 +706,19 @@ class SerenityStateHolder(
                     _pingProgress.value = null
                     _liveLatencies.value = emptyMap()
                 }
+                val remainingIds = remainingNodes.map { it.nodeId }.toSet()
+                val prunedGroups = snap.groups.map { group ->
+                    if (group.kind == com.serenity.vpn.core.model.GroupKind.DYNAMIC_TOP) {
+                        group.copy(dynamicNodeIds = group.dynamicNodeIds.filter { it in remainingIds })
+                    } else {
+                        group
+                    }
+                }
                 val keepManual = snap.manualNodeId != null && remainingNodes.any { it.nodeId == snap.manualNodeId }
                 snap.copy(
                     subscriptions = snap.subscriptions.filterNot { it.id == subId },
                     nodes = remainingNodes,
+                    groups = prunedGroups,
                     manualNodeId = if (keepManual) snap.manualNodeId else null,
                     globalSelectionMode = if (keepManual) snap.globalSelectionMode else SelectionMode.AUTO_URLTEST,
                 )
