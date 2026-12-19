@@ -7,17 +7,15 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,8 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,8 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.GroupFilter
@@ -59,19 +53,18 @@ import com.serenity.vpn.core.subgroup.CountryDictionary
 import com.serenity.vpn.core.subgroup.NodeGroupEngine
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
-import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.icons.SereneIcons
 import java.util.UUID
 
 private enum class CountryRuleMode { INCLUDE, EXCLUDE }
 
 /**
- * Redesigned FlClash-inspired morphing subgroup editor:
- * - Expands smoothly out of the `+` button via [SereneMorphDialog]
- * - Header displays a live rolling match badge (`12 / 48`) using [SmoothRollingText]
- * - Uses official rounded-rectangle [CountryFlagBadge] icons (never emoji)
- * - Smooth [SereneMotion.ResizeSpring] accordions for countries and protocols
- * - Spring scale + color bounce on chip selection
+ * Redesigned from scratch: calm, fast, concentric Liquid Glass group editor.
+ * - Live odometer match count + slim animated match ratio bar pinned under header.
+ * - Sleek inset `name` field with zero Material floating-label clutter.
+ * - Collapsible concentric cards for Countries & Protocols with synchronized exits.
+ * - Color-coded include (green dot) / exclude (red dot) keyword rules.
+ * - Sticky footer with `delete`/`cancel` and `save`.
  */
 @Composable
 fun SubgroupEditorDialog(
@@ -79,6 +72,7 @@ fun SubgroupEditorDialog(
     allNodes: List<Node>,
     subscriptions: List<Subscription> = emptyList(),
     anchorBoundsInRoot: Rect? = null,
+    onDismissStart: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (NodeGroupRule) -> Unit,
     onDelete: ((String) -> Unit)? = null,
@@ -184,7 +178,7 @@ fun SubgroupEditorDialog(
     val matchRatio = if (allNodes.isNotEmpty()) preview.matched.size.toFloat() / allNodes.size else 0f
     val animRatio by animateFloatAsState(
         targetValue = matchRatio.coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 320f),
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 340f),
         label = "SubgroupMatchBar",
     )
 
@@ -199,15 +193,14 @@ fun SubgroupEditorDialog(
 
     val countryChevronRot by animateFloatAsState(
         targetValue = if (countriesExpanded) 90f else 0f,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
+        animationSpec = SereneMotion.SpatialFast,
         label = "CountryChevron",
     )
     val protoChevronRot by animateFloatAsState(
         targetValue = if (protocolsExpanded) 90f else 0f,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
+        animationSpec = SereneMotion.SpatialFast,
         label = "ProtoChevron",
     )
-
     val modeAccent by animateColorAsState(
         targetValue = if (countryMode == CountryRuleMode.EXCLUDE) palette.danger else palette.accent,
         animationSpec = SereneMotion.ColorTween,
@@ -217,84 +210,91 @@ fun SubgroupEditorDialog(
     SereneMorphDialog(
         onDismiss = onDismiss,
         anchorBoundsInRoot = anchorBoundsInRoot,
-        cardModifier = Modifier.heightIn(max = 620.dp),
-    ) { contentAlpha ->
+        onDismissStart = onDismissStart,
+        cardModifier = Modifier.heightIn(max = 640.dp),
+    ) {
         Column(
-            modifier = Modifier.graphicsLayer {
-                alpha = contentAlpha
-                translationY = (1f - contentAlpha) * 14f
-            },
-            verticalArrangement = Arrangement.spacedBy(SereneTokens.DialogGap),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Header row with rolling live match count capsule
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(
-                        if (initial == null) R.string.subgroup_new_title else R.string.subgroup_edit_title,
-                    ).lowercase(),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = palette.textPrimary,
-                    maxLines = 1,
-                )
+            // Header + live match pill + slim progress track
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (initial == null) R.string.subgroup_new_title else R.string.subgroup_edit_title,
+                        ).lowercase(),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .sereneRowSurface(
+                                shape = SereneShapes.Capsule,
+                                fillColor = palette.accentSoft,
+                                borderColor = palette.accent.copy(alpha = 0.40f),
+                                borderWidth = 0.7.dp,
+                            )
+                            .padding(horizontal = 11.dp, vertical = 4.dp),
+                    ) {
+                        SmoothOdometerText(
+                            text = "${preview.matched.size} / ${allNodes.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accent,
+                            coalesceMs = 35L,
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
-                        .sereneRowSurface(
-                            shape = SereneShapes.Capsule,
-                            fillColor = palette.accentSoft,
-                            borderColor = palette.accent.copy(alpha = 0.42f),
-                            borderWidth = 0.7.dp,
-                        )
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(SereneShapes.Capsule)
+                        .background(palette.surfaceSubtle),
                 ) {
-                    SmoothOdometerText(
-                        text = "${preview.matched.size} / ${allNodes.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.accent,
-                        coalesceMs = 40L,
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animRatio.coerceAtLeast(if (preview.matched.isEmpty()) 0f else 0.02f))
+                            .fillMaxHeight()
+                            .background(palette.accent, SereneShapes.Capsule),
                     )
                 }
             }
 
+            // Sleek inline group name field
+            DialogInsetTextField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = stringResource(R.string.subgroup_name_hint).lowercase(),
+                singleLine = true,
+                trailing = if (name.isNotEmpty()) {
+                    {
+                        DialogMiniActionPill(label = "×", onClick = { name = "" })
+                    }
+                } else {
+                    null
+                },
+            )
+
+            // Scrollable rule cards
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.subgroup_name_hint).lowercase()) },
-                    singleLine = true,
-                    shape = SereneShapes.Inner,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.rimTop,
-                        focusedContainerColor = palette.background.copy(alpha = 0.35f),
-                        unfocusedContainerColor = palette.background.copy(alpha = 0.25f),
-                        focusedTextColor = palette.textPrimary,
-                        unfocusedTextColor = palette.textPrimary,
-                        focusedLabelColor = palette.accent,
-                        unfocusedLabelColor = palette.textSecondary,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
+                // Countries card
                 if (availableCountries.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .sereneRowSurface(
-                                shape = SereneShapes.Inner,
-                                fillColor = palette.background.copy(alpha = 0.46f),
-                                borderColor = if (selectedCountries.isNotEmpty()) modeAccent.copy(alpha = 0.35f) else palette.rimTop,
-                                borderWidth = 0.7.dp,
-                            ),
+                    DialogInsetCard(
+                        borderColor = if (selectedCountries.isNotEmpty()) modeAccent.copy(alpha = 0.36f) else null,
+                        contentPadding = 12.dp,
+                        contentSpacing = 10.dp,
                     ) {
                         Row(
                             modifier = Modifier
@@ -302,16 +302,15 @@ fun SubgroupEditorDialog(
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
-                                ) { countriesExpanded = !countriesExpanded }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                ) { countriesExpanded = !countriesExpanded },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = stringResource(R.string.subgroup_mode_label).lowercase(),
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
                                 color = palette.textPrimary,
-                                maxLines = 1,
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -320,37 +319,29 @@ fun SubgroupEditorDialog(
                                 if (selectedCountries.isEmpty()) {
                                     Text(
                                         text = allText,
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = palette.textSecondary,
-                                        maxLines = 1,
                                     )
                                 } else {
                                     val sorted = selectedCountries.sorted()
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
+                                    Text(
+                                        text = if (countryMode == CountryRuleMode.EXCLUDE) excludeWord else includeWord,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = modeAccent,
+                                    )
+                                    sorted.take(3).forEach { code ->
+                                        CountryFlagBadge(
+                                            countryCode = code,
+                                            height = 12.dp,
+                                            cornerRadius = 2.5.dp,
+                                        )
+                                    }
+                                    if (sorted.size > 3) {
                                         Text(
-                                            text = if (countryMode == CountryRuleMode.EXCLUDE) excludeWord else includeWord,
+                                            text = "+${sorted.size - 3}",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = modeAccent,
-                                            maxLines = 1,
                                         )
-                                        sorted.take(3).forEach { code ->
-                                            CountryFlagBadge(
-                                                countryCode = code,
-                                                height = 12.dp,
-                                                cornerRadius = 2.5.dp,
-                                            )
-                                        }
-                                        if (sorted.size > 3) {
-                                            Text(
-                                                text = "+${sorted.size - 3}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = modeAccent,
-                                                maxLines = 1,
-                                            )
-                                        }
                                     }
                                 }
                                 Icon(
@@ -363,17 +354,13 @@ fun SubgroupEditorDialog(
                                 )
                             }
                         }
+
                         AnimatedVisibility(
                             visible = countriesExpanded,
                             enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
-                            exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(130)),
+                            exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 SereneLiquidSegmentedControl(
                                     items = listOf(
                                         CountryRuleMode.EXCLUDE to excludeWord,
@@ -384,21 +371,16 @@ fun SubgroupEditorDialog(
                                     height = 36.dp,
                                 )
                                 if (availableCountries.size > 8) {
-                                    OutlinedTextField(
+                                    DialogInsetTextField(
                                         value = countryQuery,
                                         onValueChange = { countryQuery = it },
-                                        label = { Text(stringResource(R.string.bypass_search_hint).lowercase()) },
-                                        singleLine = true,
-                                        shape = SereneShapes.Small,
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedBorderColor = palette.accent,
-                                            unfocusedBorderColor = palette.rimTop,
-                                            focusedTextColor = palette.textPrimary,
-                                            unfocusedTextColor = palette.textPrimary,
-                                            focusedLabelColor = palette.accent,
-                                            unfocusedLabelColor = palette.textSecondary,
-                                        ),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        placeholder = stringResource(R.string.bypass_search_hint).lowercase(),
+                                        minHeight = 38.dp,
+                                        trailing = if (countryQuery.isNotEmpty()) {
+                                            { DialogMiniActionPill(label = "×", onClick = { countryQuery = "" }) }
+                                        } else {
+                                            null
+                                        },
                                     )
                                 }
                                 SereneCountryChipGrid(
@@ -419,15 +401,11 @@ fun SubgroupEditorDialog(
                     }
                 }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .sereneRowSurface(
-                            shape = SereneShapes.Inner,
-                            fillColor = palette.background.copy(alpha = 0.46f),
-                            borderColor = if (selectedProtocols.isNotEmpty()) palette.accent.copy(alpha = 0.35f) else palette.rimTop,
-                            borderWidth = 0.7.dp,
-                        ),
+                // Protocols card
+                DialogInsetCard(
+                    borderColor = if (selectedProtocols.isNotEmpty()) palette.accent.copy(alpha = 0.36f) else null,
+                    contentPadding = 12.dp,
+                    contentSpacing = 10.dp,
                 ) {
                     Row(
                         modifier = Modifier
@@ -435,16 +413,15 @@ fun SubgroupEditorDialog(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                            ) { protocolsExpanded = !protocolsExpanded }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            ) { protocolsExpanded = !protocolsExpanded },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = stringResource(R.string.subgroup_protocols_label).lowercase(),
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
                             color = palette.textPrimary,
-                            maxLines = 1,
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -452,10 +429,10 @@ fun SubgroupEditorDialog(
                         ) {
                             SereneFadingText(
                                 text = protocolSummary,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = if (selectedProtocols.isEmpty()) palette.textSecondary else palette.accent,
                                 maxLines = 1,
-                                fadeWidth = 16.dp,
+                                fadeWidth = 14.dp,
                             )
                             Icon(
                                 imageVector = SereneIcons.ChevronRight,
@@ -470,155 +447,103 @@ fun SubgroupEditorDialog(
                     AnimatedVisibility(
                         visible = protocolsExpanded,
                         enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
-                        exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(130)),
+                        exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
                     ) {
-                        Box(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-                            SereneChipGrid(
-                                items = availableProtocols,
-                                columns = 3,
-                                label = { proto -> proto.name.lowercase() },
-                                isSelected = { proto -> proto in selectedProtocols },
-                                accentColor = palette.accent,
-                                onToggle = { proto ->
-                                    selectedProtocols = if (proto in selectedProtocols) {
-                                        selectedProtocols - proto
-                                    } else {
-                                        selectedProtocols + proto
-                                    }
-                                },
-                            )
-                        }
+                        SereneChipGrid(
+                            items = availableProtocols,
+                            columns = 3,
+                            label = { proto -> proto.name.lowercase() },
+                            isSelected = { proto -> proto in selectedProtocols },
+                            accentColor = palette.accent,
+                            onToggle = { proto ->
+                                selectedProtocols = if (proto in selectedProtocols) {
+                                    selectedProtocols - proto
+                                } else {
+                                    selectedProtocols + proto
+                                }
+                            },
+                        )
                     }
                 }
 
+                // Subscriptions filter card (only when >1 sub exists)
                 if (subscriptions.size > 1) {
-                    SereneChipGrid(
-                        items = subscriptions,
-                        columns = 2,
-                        label = { sub -> sub.title.lowercase() },
-                        isSelected = { sub -> sub.id in selectedSubIds },
-                        accentColor = palette.accent,
-                        onToggle = { sub ->
-                            selectedSubIds = if (sub.id in selectedSubIds) {
-                                selectedSubIds - sub.id
-                            } else {
-                                selectedSubIds + sub.id
-                            }
-                        },
-                    )
+                    DialogInsetCard(
+                        contentPadding = 12.dp,
+                        contentSpacing = 8.dp,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.subgroup_subs_label).lowercase(),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textPrimary,
+                        )
+                        SereneChipGrid(
+                            items = subscriptions,
+                            columns = 2,
+                            label = { sub -> sub.title.lowercase() },
+                            isSelected = { sub -> sub.id in selectedSubIds },
+                            accentColor = palette.accent,
+                            onToggle = { sub ->
+                                selectedSubIds = if (sub.id in selectedSubIds) {
+                                    selectedSubIds - sub.id
+                                } else {
+                                    selectedSubIds + sub.id
+                                }
+                            },
+                        )
+                    }
                 }
 
-                OutlinedTextField(
-                    value = includeKeywords,
-                    onValueChange = { includeKeywords = it },
-                    label = { Text(stringResource(R.string.subgroup_keywords_include_hint).lowercase()) },
-                    singleLine = true,
-                    shape = SereneShapes.Inner,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.rimTop,
-                        focusedContainerColor = palette.background.copy(alpha = 0.35f),
-                        unfocusedContainerColor = palette.background.copy(alpha = 0.25f),
-                        focusedTextColor = palette.textPrimary,
-                        unfocusedTextColor = palette.textPrimary,
-                        focusedLabelColor = palette.accent,
-                        unfocusedLabelColor = palette.textSecondary,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = excludeKeywords,
-                    onValueChange = { excludeKeywords = it },
-                    label = { Text(stringResource(R.string.subgroup_keywords_exclude_hint).lowercase()) },
-                    singleLine = true,
-                    shape = SereneShapes.Inner,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.danger,
-                        unfocusedBorderColor = palette.rimTop,
-                        focusedContainerColor = palette.background.copy(alpha = 0.35f),
-                        unfocusedContainerColor = palette.background.copy(alpha = 0.25f),
-                        focusedTextColor = palette.textPrimary,
-                        unfocusedTextColor = palette.textPrimary,
-                        focusedLabelColor = palette.danger,
-                        unfocusedLabelColor = palette.textSecondary,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            // Smooth animated match progress bar
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .sereneRowSurface(
-                        shape = SereneShapes.Inner,
-                        fillColor = palette.accentSoft.copy(alpha = 0.45f),
-                        borderColor = palette.accent.copy(alpha = 0.22f),
-                        borderWidth = 0.65.dp,
-                    )
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                SmoothRollingText(
-                    text = stringResource(R.string.subgroup_preview_count, preview.matched.size, allNodes.size).lowercase(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.accent,
-                    coalesceMs = 40L,
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(SereneTokens.ProgressBarHeight)
-                        .clip(SereneShapes.Capsule)
-                        .background(palette.surfaceSubtle),
+                // Keywords card (include / exclude with subtle color dots)
+                DialogInsetCard(
+                    contentPadding = 12.dp,
+                    contentSpacing = 8.dp,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(animRatio.coerceAtLeast(0.02f))
-                            .fillMaxHeight()
-                            .background(palette.accent, SereneShapes.Capsule),
+                    Text(
+                        text = stringResource(R.string.subgroup_keywords_hint).lowercase(),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.textPrimary,
+                    )
+                    DialogInsetTextField(
+                        value = includeKeywords,
+                        onValueChange = { includeKeywords = it },
+                        placeholder = stringResource(R.string.subgroup_keywords_include_hint).lowercase(),
+                        leadingDotColor = palette.connected,
+                        accentColor = palette.connected,
+                        minHeight = 40.dp,
+                    )
+                    DialogInsetTextField(
+                        value = excludeKeywords,
+                        onValueChange = { excludeKeywords = it },
+                        placeholder = stringResource(R.string.subgroup_keywords_exclude_hint).lowercase(),
+                        leadingDotColor = palette.danger,
+                        accentColor = palette.danger,
+                        minHeight = 40.dp,
                     )
                 }
             }
 
+            // Sticky footer
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val secondaryText = if (initial != null && onDelete != null) {
-                    stringResource(R.string.action_delete)
-                } else {
-                    stringResource(R.string.action_cancel)
-                }.lowercase()
-                val secondaryColor = if (initial != null && onDelete != null) {
-                    palette.danger
-                } else {
-                    palette.textSecondary
-                }
-                Text(
-                    text = secondaryText,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = secondaryColor,
-                    modifier = Modifier
-                        .sereneTactileCapsule(
-                            shape = SereneShapes.Capsule,
-                            pressScale = 1.07f,
-                            glowColor = secondaryColor,
-                            glowAlpha = 0.14f,
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            dismissWithMorph {
-                                if (initial != null && onDelete != null) onDelete(initial.id)
-                            }
+                val isEditing = initial != null && onDelete != null
+                DialogFooterGhostButton(
+                    text = stringResource(if (isEditing) R.string.action_delete else R.string.action_cancel).lowercase(),
+                    color = if (isEditing) palette.danger else palette.textSecondary,
+                    onClick = {
+                        dismissWithMorph {
+                            if (isEditing) onDelete(initial.id)
                         }
-                        .padding(horizontal = SereneTokens.Space12, vertical = SereneTokens.PillPaddingV + 2.dp),
+                    },
                 )
-                SereneGlassPrimaryButton(
+                DialogFooterPrimaryButton(
                     text = stringResource(R.string.action_save).lowercase(),
+                    enabled = true,
                     onClick = {
                         val ruleToSave = draftRule
                         dismissWithMorph { onSave(ruleToSave) }

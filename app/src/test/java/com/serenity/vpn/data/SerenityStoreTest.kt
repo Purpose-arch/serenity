@@ -30,6 +30,7 @@ class SerenityStoreTest {
                     bypassPackages = RussianBypassPresets.DEFAULT_PACKAGES,
                 )
             }
+            store1.flush()
 
             val store2 = SerenityStore(dir)
             val loaded = store2.snapshot.value

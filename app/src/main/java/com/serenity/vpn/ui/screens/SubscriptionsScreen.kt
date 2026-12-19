@@ -80,11 +80,12 @@ fun SubscriptionsScreen(
 ) {
     val palette = LocalSerenePalette.current
     var showAddDialog by remember { mutableStateOf(false) }
+    var addDialogClosing by remember { mutableStateOf(false) }
     var plusButtonBounds by remember { mutableStateOf<Rect?>(null) }
     var armedDeleteId by remember { mutableStateOf<String?>(null) }
 
     val plusRotation by animateFloatAsState(
-        targetValue = if (showAddDialog) 45f else 0f,
+        targetValue = if (showAddDialog && !addDialogClosing) 45f else 0f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
         label = "SubsPlusRotation",
     )
@@ -252,16 +253,16 @@ fun SubscriptionsScreen(
                     val isArmed = armedDeleteId == sub.id
                     val trashTint by animateColorAsState(
                         targetValue = if (isArmed) palette.danger else palette.textSecondary,
-                        animationSpec = tween(160),
+                        animationSpec = SereneMotion.ColorTween,
                         label = "TrashTint",
                     )
 
                     Column(
                         modifier = Modifier
                             .animateItem(
-                                fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
+                                fadeInSpec = tween(220, easing = SereneMotion.FluidSheetEase),
                                 placementSpec = SereneMotion.PlacementSpring,
-                                fadeOutSpec = tween(150),
+                                fadeOutSpec = tween(120, easing = SereneMotion.ButterEase),
                             )
                             .fillMaxWidth()
                             .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
@@ -388,8 +389,8 @@ fun SubscriptionsScreen(
                                 )
                                 AnimatedVisibility(
                                     visible = isArmed,
-                                    enter = androidx.compose.animation.expandHorizontally(SereneMotion.ResizeSpring) + fadeIn(tween(160)),
-                                    exit = androidx.compose.animation.shrinkHorizontally(SereneMotion.ResizeSpring) + fadeOut(tween(120)),
+                                    enter = androidx.compose.animation.expandHorizontally(SereneMotion.ResizeSpring) + fadeIn(tween(180, easing = SereneMotion.FluidSheetEase)),
+                                    exit = androidx.compose.animation.shrinkHorizontally(SereneMotion.CollapseHorizontalTween) + fadeOut(SereneMotion.ExitFadeHorizontalTween),
                                 ) {
                                     Text(
                                         text = stringResource(R.string.action_delete).lowercase(),
@@ -410,7 +411,11 @@ fun SubscriptionsScreen(
     if (showAddDialog) {
         AddSubscriptionDialog(
             anchorBoundsInRoot = plusButtonBounds,
-            onDismiss = { showAddDialog = false },
+            onDismissStart = { addDialogClosing = true },
+            onDismiss = {
+                addDialogClosing = false
+                showAddDialog = false
+            },
             onAdd = onAddSubscription,
         )
     }

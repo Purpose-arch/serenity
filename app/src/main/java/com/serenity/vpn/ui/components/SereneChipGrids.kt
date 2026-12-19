@@ -59,26 +59,26 @@ internal fun SereneCountryChipGrid(
                     val pressed by interaction.collectIsPressedAsState()
                     val scale by animateFloatAsState(
                         targetValue = when {
-                            pressed -> 0.94f
+                            pressed -> 0.95f
                             active -> 1.02f
                             else -> 1f
                         },
-                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f),
+                        animationSpec = SereneMotion.SpatialFast,
                         label = "CountryChipScale_$code",
                     )
                     val bg by animateColorAsState(
                         targetValue = if (active) accentColor.copy(alpha = 0.20f) else palette.surfaceRow,
-                        animationSpec = tween(160),
+                        animationSpec = SereneMotion.ColorTween,
                         label = "CountryChipBg_$code",
                     )
                     val fg by animateColorAsState(
                         targetValue = if (active) accentColor else palette.textPrimary.copy(alpha = 0.90f),
-                        animationSpec = tween(160),
+                        animationSpec = SereneMotion.ColorTween,
                         label = "CountryChipFg_$code",
                     )
                     val border by animateColorAsState(
                         targetValue = if (active) accentColor.copy(alpha = 0.58f) else palette.rimTop,
-                        animationSpec = tween(160),
+                        animationSpec = SereneMotion.ColorTween,
                         label = "CountryChipBorder_$code",
                     )
 
@@ -156,26 +156,26 @@ internal fun <T> SereneChipGrid(
                     val pressed by interaction.collectIsPressedAsState()
                     val scale by animateFloatAsState(
                         targetValue = when {
-                            pressed -> 0.94f
+                            pressed -> 0.95f
                             active -> 1.02f
                             else -> 1f
                         },
-                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f),
+                        animationSpec = SereneMotion.SpatialFast,
                         label = "GridChipScale",
                     )
                     val bg by animateColorAsState(
                         targetValue = if (active) accentColor.copy(alpha = 0.22f) else palette.surfaceRow,
-                        animationSpec = tween(160),
+                        animationSpec = SereneMotion.ColorTween,
                         label = "GridChipBg",
                     )
                     val fg by animateColorAsState(
                         targetValue = if (active) accentColor else palette.textPrimary.copy(alpha = 0.88f),
-                        animationSpec = tween(160),
+                        animationSpec = SereneMotion.ColorTween,
                         label = "GridChipFg",
                     )
                     val border by animateColorAsState(
                         targetValue = if (active) accentColor.copy(alpha = 0.60f) else palette.rimTop,
-                        animationSpec = tween(160),
+                        animationSpec = SereneMotion.ColorTween,
                         label = "GridChipBorder",
                     )
                     Box(

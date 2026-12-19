@@ -1,12 +1,13 @@
 package com.serenity.vpn.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,8 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,22 +43,27 @@ import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 
+private enum class DisplayRulesTab { CLEANUP, SUBTITLE, BADGES }
+
 /**
- * Morphing Liquid Glass dialog for decluttering server names & customizing subtitles.
- * Features a live-preview server card that morphs smoothly as quick toggles,
- * custom template-variable cleanup rules (`{num}`, `{word}`, `{any}`, regex),
- * and custom badge rules (`match -> label`) change.
+ * Redesigned from scratch: crisp, focused `server names` dialog.
+ * - Pinned live before → after hero preview card always visible while editing.
+ * - Clean 3-tab Liquid Glass switcher (`cleanup` / `subtitle` / `badge rules`)
+ *   replacing the long vertical stack so every option is readable in a single glance.
+ * - Sticky footer with `cancel` and `save`.
  */
 @Composable
 fun NodeDisplayRulesDialog(
     initial: NodeDisplaySettings,
     sampleNodes: List<Node> = emptyList(),
     anchorBoundsInRoot: Rect? = null,
+    onDismissStart: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (NodeDisplaySettings) -> Unit,
 ) {
     val palette = LocalSerenePalette.current
     var draft by remember { mutableStateOf(initial) }
+    var activeTab by remember { mutableStateOf(DisplayRulesTab.CLEANUP) }
 
     val previewNode = remember(sampleNodes) {
         sampleNodes.firstOrNull { n ->
@@ -88,31 +91,16 @@ fun NodeDisplayRulesDialog(
         NodeDisplayFormatter.format(previewNode, draft)
     }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = palette.accent,
-        unfocusedBorderColor = palette.rimTop,
-        errorBorderColor = palette.danger,
-        focusedContainerColor = palette.background.copy(alpha = 0.35f),
-        unfocusedContainerColor = palette.background.copy(alpha = 0.25f),
-        focusedTextColor = palette.textPrimary,
-        unfocusedTextColor = palette.textPrimary,
-        focusedLabelColor = palette.accent,
-        unfocusedLabelColor = palette.textSecondary,
-    )
-
     SereneMorphDialog(
         onDismiss = onDismiss,
         anchorBoundsInRoot = anchorBoundsInRoot,
-        cardModifier = Modifier.heightIn(max = 670.dp),
-    ) { contentAlpha ->
+        onDismissStart = onDismissStart,
+        cardModifier = Modifier.heightIn(max = 660.dp),
+    ) {
         Column(
-            modifier = Modifier.graphicsLayer {
-                alpha = contentAlpha
-                translationY = (1f - contentAlpha) * 14f
-            },
-            verticalArrangement = Arrangement.spacedBy(SereneTokens.DialogGap),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Header
+            // Header with tactile reset pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -121,51 +109,22 @@ fun NodeDisplayRulesDialog(
                 SereneFadingText(
                     text = stringResource(R.string.display_title).lowercase(),
                     style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
-                Box(
-                    modifier = Modifier
-                        .sereneTactileCapsule(
-                            shape = SereneShapes.Capsule,
-                            pressScale = 1.07f,
-                            glowColor = palette.accent,
-                            glowAlpha = 0.16f,
-                        )
-                        .sereneRowSurface(
-                            shape = SereneShapes.Capsule,
-                            fillColor = palette.surfaceSubtle,
-                            borderColor = palette.rimTop,
-                            borderWidth = 0.65.dp,
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { draft = NodeDisplaySettings() }
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.display_reset).lowercase(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary,
-                        maxLines = 1,
-                    )
-                }
+                DialogMiniActionPill(
+                    label = stringResource(R.string.display_reset).lowercase(),
+                    onClick = { draft = NodeDisplaySettings() },
+                )
             }
 
-            // Live morphing before → after preview card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
-                    .sereneRowSurface(
-                        shape = SereneShapes.Inner,
-                        fillColor = palette.accentSoft,
-                        borderColor = palette.accent.copy(alpha = 0.42f),
-                        borderWidth = 0.75.dp,
-                    )
-                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            // Pinned live before → after hero preview
+            DialogInsetCard(
+                fillColor = palette.accentSoft,
+                borderColor = palette.accent.copy(alpha = 0.38f),
+                contentPadding = 12.dp,
+                contentSpacing = 6.dp,
             ) {
                 SereneFadingText(
                     text = previewNode.name,
@@ -192,18 +151,18 @@ fun NodeDisplayRulesDialog(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.accent,
-                            coalesceMs = 30L,
+                            coalesceMs = 24L,
                         )
                         AnimatedVisibility(
                             visible = formattedPreview.subtitle.isNotEmpty(),
                             enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
-                            exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(130)),
+                            exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
                         ) {
                             SmoothRollingText(
                                 text = formattedPreview.subtitle,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.textSecondary,
-                                coalesceMs = 30L,
+                                coalesceMs = 24L,
                             )
                         }
                     }
@@ -222,137 +181,124 @@ fun NodeDisplayRulesDialog(
                 }
             }
 
-            // Scrollable configuration sections
+            // Focused 3-tab switcher
+            SereneLiquidSegmentedControl(
+                items = listOf(
+                    DisplayRulesTab.CLEANUP to stringResource(R.string.display_clean_section).lowercase(),
+                    DisplayRulesTab.SUBTITLE to stringResource(R.string.display_subtitle_section).lowercase(),
+                    DisplayRulesTab.BADGES to stringResource(R.string.display_rules_section).lowercase(),
+                ),
+                selected = activeTab,
+                onSelect = { activeTab = it },
+                height = SereneTokens.SegmentedCompactHeight,
+            )
+
+            // Active tab body
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Quick toggles section
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .sereneRowSurface(
-                            shape = SereneShapes.Inner,
-                            fillColor = palette.background.copy(alpha = 0.44f),
-                            borderColor = palette.rimTop,
-                            borderWidth = 0.7.dp,
-                        )
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.display_clean_section).lowercase(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.textSecondary,
-                    )
-                    DisplayToggleRow(
-                        label = stringResource(R.string.display_strip_emojis).lowercase(),
-                        checked = draft.stripEmojis,
-                    ) { draft = draft.copy(stripEmojis = !draft.stripEmojis) }
-                    DisplayToggleRow(
-                        label = stringResource(R.string.display_strip_numbers).lowercase(),
-                        checked = draft.stripNumbers,
-                    ) { draft = draft.copy(stripNumbers = !draft.stripNumbers) }
-                    DisplayToggleRow(
-                        label = stringResource(R.string.display_strip_multipliers).lowercase(),
-                        checked = draft.stripMultipliers,
-                    ) { draft = draft.copy(stripMultipliers = !draft.stripMultipliers) }
-                    OutlinedTextField(
-                        value = draft.removeTokens,
-                        onValueChange = { draft = draft.copy(removeTokens = it) },
-                        label = { Text(stringResource(R.string.display_remove_tokens_hint).lowercase()) },
-                        singleLine = true,
-                        shape = SereneShapes.Small,
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                AnimatedContent(
+                    targetState = activeTab,
+                    transitionSpec = {
+                        fadeIn(tween(160, easing = SereneMotion.ButterEase)) togetherWith
+                            fadeOut(tween(100, easing = SereneMotion.ButterEase))
+                    },
+                    label = "DisplayRulesTabContent",
+                ) { tab ->
+                    when (tab) {
+                        DisplayRulesTab.CLEANUP -> Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            DialogInsetCard(
+                                contentPadding = 12.dp,
+                                contentSpacing = 10.dp,
+                            ) {
+                                DisplayToggleRow(
+                                    label = stringResource(R.string.display_strip_emojis).lowercase(),
+                                    checked = draft.stripEmojis,
+                                ) { draft = draft.copy(stripEmojis = !draft.stripEmojis) }
+                                DialogHairlineDivider()
+                                DisplayToggleRow(
+                                    label = stringResource(R.string.display_strip_numbers).lowercase(),
+                                    checked = draft.stripNumbers,
+                                ) { draft = draft.copy(stripNumbers = !draft.stripNumbers) }
+                                DialogHairlineDivider()
+                                DisplayToggleRow(
+                                    label = stringResource(R.string.display_strip_multipliers).lowercase(),
+                                    checked = draft.stripMultipliers,
+                                ) { draft = draft.copy(stripMultipliers = !draft.stripMultipliers) }
+                                DialogHairlineDivider()
+                                DialogInsetTextField(
+                                    value = draft.removeTokens,
+                                    onValueChange = { draft = draft.copy(removeTokens = it) },
+                                    placeholder = stringResource(R.string.display_remove_tokens_hint).lowercase(),
+                                    minHeight = 40.dp,
+                                )
+                            }
+                            CleanupRulesSection(
+                                rules = draft.cleanupRules,
+                                onUpdateRules = { updated -> draft = draft.copy(cleanupRules = updated) },
+                            )
+                        }
 
-                // Custom variable/regex cleanup rules
-                CleanupRulesSection(
-                    rules = draft.cleanupRules,
-                    fieldColors = fieldColors,
-                    onUpdateRules = { updated -> draft = draft.copy(cleanupRules = updated) },
-                )
+                        DisplayRulesTab.SUBTITLE -> DialogInsetCard(
+                            contentPadding = 12.dp,
+                            contentSpacing = 10.dp,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.display_subtitle_section).lowercase(),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.textPrimary,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                SereneGlassPillChip(
+                                    label = stringResource(R.string.display_show_protocol).lowercase(),
+                                    selected = draft.showProtocol,
+                                    onClick = { draft = draft.copy(showProtocol = !draft.showProtocol) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                SereneGlassPillChip(
+                                    label = stringResource(R.string.display_show_transport).lowercase(),
+                                    selected = draft.showTransport,
+                                    onClick = { draft = draft.copy(showTransport = !draft.showTransport) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                SereneGlassPillChip(
+                                    label = stringResource(R.string.display_show_security).lowercase(),
+                                    selected = draft.showSecurity,
+                                    onClick = { draft = draft.copy(showSecurity = !draft.showSecurity) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
 
-                // Subtitle toggles section
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .sereneRowSurface(
-                            shape = SereneShapes.Inner,
-                            fillColor = palette.background.copy(alpha = 0.44f),
-                            borderColor = palette.rimTop,
-                            borderWidth = 0.7.dp,
-                        )
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.display_subtitle_section).lowercase(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.textSecondary,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        SereneGlassPillChip(
-                            label = stringResource(R.string.display_show_protocol).lowercase(),
-                            selected = draft.showProtocol,
-                            onClick = { draft = draft.copy(showProtocol = !draft.showProtocol) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        SereneGlassPillChip(
-                            label = stringResource(R.string.display_show_transport).lowercase(),
-                            selected = draft.showTransport,
-                            onClick = { draft = draft.copy(showTransport = !draft.showTransport) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        SereneGlassPillChip(
-                            label = stringResource(R.string.display_show_security).lowercase(),
-                            selected = draft.showSecurity,
-                            onClick = { draft = draft.copy(showSecurity = !draft.showSecurity) },
-                            modifier = Modifier.weight(1f),
+                        DisplayRulesTab.BADGES -> BadgeRulesSection(
+                            rules = draft.badgeRules,
+                            onUpdateRules = { updated -> draft = draft.copy(badgeRules = updated) },
                         )
                     }
                 }
-
-                // Custom badge rules section
-                BadgeRulesSection(
-                    rules = draft.badgeRules,
-                    fieldColors = fieldColors,
-                    onUpdateRules = { updated -> draft = draft.copy(badgeRules = updated) },
-                )
             }
 
-            // Footer buttons
+            // Sticky footer
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                DialogFooterGhostButton(
                     text = stringResource(R.string.action_cancel).lowercase(),
-                    style = MaterialTheme.typography.labelLarge,
                     color = palette.textSecondary,
-                    modifier = Modifier
-                        .sereneTactileCapsule(
-                            shape = SereneShapes.Capsule,
-                            pressScale = 1.07f,
-                            glowColor = palette.accent,
-                            glowAlpha = 0.14f,
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { dismissWithMorph {} }
-                        .padding(horizontal = SereneTokens.Space12, vertical = SereneTokens.PillPaddingV + 2.dp),
+                    onClick = { dismissWithMorph() },
                 )
-                SereneGlassPrimaryButton(
+                DialogFooterPrimaryButton(
                     text = stringResource(R.string.action_save).lowercase(),
+                    enabled = true,
                     onClick = {
                         val toSave = draft
                         dismissWithMorph { onSave(toSave) }
@@ -373,13 +319,6 @@ private fun DisplayToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .sereneTactileCapsule(
-                shape = SereneShapes.Small,
-                pressScale = 1.015f,
-                maxDragDp = 2f,
-                glowColor = palette.accent,
-                glowAlpha = 0.10f,
-            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -390,7 +329,7 @@ private fun DisplayToggleRow(
     ) {
         SereneFadingText(
             text = label,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = palette.textPrimary,
             modifier = Modifier
                 .weight(1f)

@@ -1,7 +1,5 @@
 package com.serenity.vpn.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -10,7 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -25,8 +23,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Smoothly dissolves overflowing content into transparency at the trailing (right) edge.
- * Uses an offscreen layer with [BlendMode.DstIn] so it looks native on any background
- * (glass, solid, tinted active rows, OLED black) without fake color overlays.
+ * Uses [drawWithCache] to avoid per-frame gradient allocations, and only enables the
+ * offscreen [BlendMode.DstIn] layer when [strength] > 0.
  */
 fun Modifier.fadingEdgeEnd(
     width: Dp = 22.dp,
@@ -35,31 +33,31 @@ fun Modifier.fadingEdgeEnd(
     if (strength <= 0.001f) return this
     return this
         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-        .drawWithContent {
-            drawContent()
+        .drawWithCache {
             val fadePx = width.toPx().coerceAtMost(size.width * 0.6f)
-            if (fadePx > 0f && size.width > 0f) {
-                val startX = (size.width - fadePx).coerceAtLeast(0f)
-                val endAlpha = (1f - strength.coerceIn(0f, 1f))
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color.Black,
-                            Color.Black.copy(alpha = endAlpha),
-                        ),
-                        startX = startX,
-                        endX = size.width,
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
+            val startX = (size.width - fadePx).coerceAtLeast(0f)
+            val endAlpha = (1f - strength.coerceIn(0f, 1f))
+            val brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color.Black,
+                    Color.Black.copy(alpha = endAlpha),
+                ),
+                startX = startX,
+                endX = size.width,
+            )
+            onDrawWithContent {
+                drawContent()
+                if (fadePx > 0f && size.width > 0f) {
+                    drawRect(brush = brush, blendMode = BlendMode.DstIn)
+                }
             }
         }
 }
 
 /**
- * Drop-in replacement for single- or multi-line [Text] that never shows `...` ellipsis.
- * When the text fits cleanly it renders crisp with zero dimming; when it overflows,
- * a smooth horizontal transparency fade glides onto the trailing edge.
+ * Lightweight drop-in replacement for single- or multi-line [Text] that never shows `...`.
+ * Zero animation coroutines allocated per row; offscreen GPU layer activates strictly
+ * when text actually overflows its layout width.
  */
 @Composable
 fun SereneFadingText(
@@ -72,12 +70,7 @@ fun SereneFadingText(
     maxLines: Int = 1,
     fadeWidth: Dp = 22.dp,
 ) {
-    var isOverflowing by remember { mutableStateOf(false) }
-    val fadeStrength by animateFloatAsState(
-        targetValue = if (isOverflowing) 1f else 0f,
-        animationSpec = tween(180, easing = SereneMotion.ButterEase),
-        label = "TextFadeStrength",
-    )
+    var isOverflowing by remember(text) { mutableStateOf(false) }
 
     Text(
         text = text,
@@ -89,8 +82,13 @@ fun SereneFadingText(
         softWrap = maxLines > 1,
         overflow = TextOverflow.Clip,
         onTextLayout = { result ->
-            isOverflowing = result.hasVisualOverflow || result.didOverflowWidth
+            val next = result.hasVisualOverflow || result.didOverflowWidth
+            if (next != isOverflowing) isOverflowing = next
         },
-        modifier = modifier.fadingEdgeEnd(width = fadeWidth, strength = fadeStrength),
+        modifier = if (isOverflowing) {
+            modifier.fadingEdgeEnd(width = fadeWidth, strength = 1f)
+        } else {
+            modifier
+        },
     )
 }

@@ -6,12 +6,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -24,7 +19,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -66,7 +60,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.Node
@@ -78,7 +71,6 @@ import com.serenity.vpn.core.subgroup.CompiledNodeGroupRule
 import com.serenity.vpn.core.subgroup.CountryDictionary
 import com.serenity.vpn.core.subgroup.NodeDisplayFormatter
 import com.serenity.vpn.core.subgroup.NodeGroupEngine
-import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
@@ -86,7 +78,6 @@ import com.serenity.vpn.ui.components.CountryFlagBadge
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
-import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.SubgroupEditorDialog
 import com.serenity.vpn.ui.components.sereneGlass
@@ -119,20 +110,24 @@ fun ServersScreen(
     val palette = LocalSerenePalette.current
     val haptics = LocalHapticFeedback.current
     var showEditor by remember { mutableStateOf(false) }
+    var editorClosing by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<NodeGroupRule?>(null) }
     var plusButtonBounds by remember { mutableStateOf<Rect?>(null) }
+    val groupPillBounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
     var autoPingedNodeCount by rememberSaveable { mutableStateOf(0) }
     val listState = rememberLazyListState()
 
-    // Smoothly scroll back to the top whenever a latency scan starts
+    var wasTestingLatency by remember { mutableStateOf(false) }
     LaunchedEffect(isTestingLatency) {
-        if (isTestingLatency) {
+        if (isTestingLatency || wasTestingLatency) {
+            if (!isTestingLatency) kotlinx.coroutines.delay(80L)
             listState.animateScrollToItem(0)
         }
+        wasTestingLatency = isTestingLatency
     }
 
     val plusRotation by animateFloatAsState(
-        targetValue = if (showEditor && editingGroup == null) 45f else 0f,
+        targetValue = if (showEditor && !editorClosing && editingGroup == null) 45f else 0f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
         label = "ServersPlusRotation",
     )
@@ -326,7 +321,7 @@ fun ServersScreen(
         AnimatedVisibility(
             visible = selectedNode != null,
             enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(200)),
-            exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(150)),
+            exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
         ) {
             if (selectedNode != null) {
                 val activeMs = liveLatencies[selectedNode.nodeId] ?: selectedNode.latencyMs
@@ -431,7 +426,7 @@ fun ServersScreen(
                     AnimatedVisibility(
                         visible = isTestingLatency && pingProgress != null,
                         enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
-                        exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(140)),
+                        exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
                     ) {
                         Box(
                             modifier = Modifier
@@ -472,6 +467,9 @@ fun ServersScreen(
                     selected = pinnedGroupId == group.id,
                     onClick = { onPinGroup(group.id) },
                     onLongClick = { editingGroup = group; showEditor = true },
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        groupPillBounds[group.id] = coords.boundsInRoot()
+                    },
                 )
             }
         }
@@ -634,7 +632,7 @@ fun ServersScreen(
                                 AnimatedVisibility(
                                     visible = isSelected,
                                     enter = scaleIn(spring(dampingRatio = 0.68f, stiffness = 460f)) + fadeIn(tween(160)),
-                                    exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+                                    exit = scaleOut(SereneMotion.ExitPopScaleTween, targetScale = 0.68f) + fadeOut(SereneMotion.ExitPopFadeTween),
                                 ) {
                                     Icon(
                                         imageVector = SereneIcons.Check,
@@ -656,141 +654,19 @@ fun ServersScreen(
             initial = editingGroup,
             allNodes = uniqueNodes,
             subscriptions = subscriptions,
-            anchorBoundsInRoot = if (editingGroup == null) plusButtonBounds else null,
-            onDismiss = { showEditor = false },
+            anchorBoundsInRoot = if (editingGroup == null) {
+                plusButtonBounds
+            } else {
+                groupPillBounds[editingGroup?.id]
+            },
+            onDismissStart = { editorClosing = true },
+            onDismiss = {
+                editorClosing = false
+                showEditor = false
+            },
             onSave = onSaveGroup,
             onDelete = onDeleteGroup,
         )
     }
 }
 
-private fun latencyColor(ms: Int?, palette: com.serenity.vpn.theme.SerenePalette): Color = when {
-    ms == null -> palette.textSecondary
-    ms == NodeLatencyTester.TIMEOUT_MS || ms <= 0 -> palette.danger
-    ms < 130 -> palette.connected
-    ms < 280 -> palette.warning
-    else -> palette.danger
-}
-
-@Composable
-private fun LatencyBadge(
-    latencyMs: Int?,
-    color: Color,
-    useOdometer: Boolean = false,
-) {
-    if (latencyMs == null) return
-    val text = if (latencyMs == NodeLatencyTester.TIMEOUT_MS || latencyMs <= 0) {
-        stringResource(R.string.servers_ms_timeout).lowercase()
-    } else {
-        stringResource(R.string.servers_ms, latencyMs).lowercase()
-    }
-    val animColor by animateColorAsState(
-        targetValue = color,
-        animationSpec = SereneMotion.ColorTween,
-        label = "LatencyBadgeColor",
-    )
-    Box(
-        modifier = Modifier
-            .background(animColor.copy(alpha = 0.12f), SereneShapes.Capsule)
-            .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
-    ) {
-        if (useOdometer) {
-            SmoothOdometerText(
-                text = text,
-                style = MaterialTheme.typography.labelMedium,
-                color = animColor,
-                coalesceMs = 80L,
-            )
-        } else {
-            SmoothRollingText(
-                text = text,
-                style = MaterialTheme.typography.labelMedium,
-                color = animColor,
-                coalesceMs = 90L,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SpinningRefreshIcon(
-    spinning: Boolean,
-    contentDescription: String?,
-    tint: Color,
-) {
-    if (spinning) {
-        val spin = rememberInfiniteTransition(label = "PingSpin")
-        val spinDeg by spin.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-            label = "PingSpinDeg",
-        )
-        Icon(
-            imageVector = SereneIcons.Refresh,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier
-                .size(SereneTokens.IconInline)
-                .graphicsLayer { rotationZ = spinDeg },
-        )
-    } else {
-        Icon(
-            imageVector = SereneIcons.Refresh,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(SereneTokens.IconInline),
-        )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SubgroupPill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    val palette = LocalSerenePalette.current
-    val bg by animateColorAsState(
-        targetValue = if (selected) palette.accentSoft else palette.surfaceRow,
-        animationSpec = SereneMotion.ColorTween,
-        label = "SubgroupPillBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (selected) palette.accent else palette.textSecondary,
-        animationSpec = SereneMotion.ColorTween,
-        label = "SubgroupPillFg",
-    )
-    val border by animateColorAsState(
-        targetValue = if (selected) palette.accent.copy(alpha = 0.45f) else palette.rimTop,
-        animationSpec = SereneMotion.ColorTween,
-        label = "SubgroupPillBorder",
-    )
-    Box(
-        modifier = Modifier
-            .sereneTactileCapsule(
-                shape = SereneShapes.Capsule,
-                pressScale = 1.055f,
-                maxDragDp = 4f,
-                glowColor = palette.accent,
-                glowAlpha = 0.16f,
-            )
-            .sereneRowSurface(
-                shape = SereneShapes.Capsule,
-                fillColor = bg,
-                borderColor = border,
-                borderWidth = 0.65.dp,
-            )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = SereneTokens.PillPaddingH, vertical = SereneTokens.PillPaddingV),
-    ) {
-        SmoothRollingText(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = fg,
-            coalesceMs = 40L,
-        )
-    }
-}

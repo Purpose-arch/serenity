@@ -1,12 +1,14 @@
 package com.serenity.vpn.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -25,6 +27,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.tanh
+import kotlinx.coroutines.launch
 
 internal data class TactileCapsuleTransform(
     val translationX: Float,
@@ -34,14 +37,12 @@ internal data class TactileCapsuleTransform(
 )
 
 /**
- * Exact 5-step Apple-style tactile button physics:
- * 1. Fully rounded capsule with subtle `#D7F0FF` 0.5dp top hairline (`sereneGlass(drawTopHairline = true)`)
+ * Tactile liquid-glass button physics:
+ * 1. Fully rounded capsule with subtle hairline rim
  * 2. Grows on press (never shrinks) so the control stays visible under the finger
- * 3. Spring-damped velocity response
- * 4. Soft radial light (`alpha = 0.25f`) tracking the finger
- * 5. Elastic `tanh` drag stretch preserving visual area:
- *    `tx = maxDrag * tanh(dx / 90)`, `long = 1 + far / (1.2 * width)`,
- *    `scaleX = grow * long`, `scaleY = grow / long`.
+ * 3. Asymmetric spring response (fast engagement down, fluid settle on release)
+ * 4. Soft radial light tracking the finger on the zero-overshoot Effects track
+ * 5. Elastic `tanh` drag stretch preserving visual area
  */
 internal fun computeTactileCapsuleTransform(
     pressed: Boolean,
@@ -68,9 +69,9 @@ internal fun computeTactileCapsuleTransform(
 }
 
 /**
- * Apple-style tactile capsule modifier with spring physics, grow-on-press,
- * moving radial specular highlight under finger, and elastic `tanh` drag stretch.
- * Defers translation/scale/glow reads to draw/layer phases so dragging stays silky smooth.
+ * Apple-style tactile capsule modifier with zero recomposition on pointer moves:
+ * pointer position, drag delta, and spring transforms are read strictly inside
+ * [graphicsLayer] and [drawWithContent] — keeping taps and drags locked at 120fps.
  */
 fun Modifier.sereneTactileCapsule(
     enabled: Boolean = true,
@@ -83,73 +84,99 @@ fun Modifier.sereneTactileCapsule(
     if (!enabled) return@composed this
 
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val reducedMotion = rememberPrefersReducedMotion()
     val maxDragPx = with(density) { maxDragDp.dp.toPx() }
     val falloffPx = with(density) { 45.dp.toPx() }
 
-    var isPressed by remember { mutableStateOf(false) }
-    var pointerPos by remember { mutableStateOf(Offset.Unspecified) }
-    var dragDelta by remember { mutableStateOf(Offset.Zero) }
-    var sizePx by remember { mutableStateOf(IntSize.Zero) }
+    val pointerPos = remember { mutableStateOf(Offset.Unspecified) }
+    val sizePx = remember { mutableStateOf(IntSize.Zero) }
+    val isPressed = remember { mutableStateOf(false) }
 
-    val target = computeTactileCapsuleTransform(
-        pressed = isPressed,
-        dragDeltaX = dragDelta.x,
-        dragDeltaY = dragDelta.y,
-        widthPx = sizePx.width.toFloat(),
-        pressScale = pressScale,
-        maxDragPx = maxDragPx,
-        dragFalloffPx = falloffPx,
-    )
-
-    val springSpec = remember { spring<Float>(dampingRatio = 0.58f, stiffness = 340f) }
-    val animTx by animateFloatAsState(target.translationX, springSpec, label = "TactileTx")
-    val animTy by animateFloatAsState(target.translationY, springSpec, label = "TactileTy")
-    val animSx by animateFloatAsState(target.scaleX, springSpec, label = "TactileSx")
-    val animSy by animateFloatAsState(target.scaleY, springSpec, label = "TactileSy")
-    val animGlow by animateFloatAsState(
-        targetValue = if (isPressed && pointerPos != Offset.Unspecified) glowAlpha else 0f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
-        label = "TactileGlow",
-    )
+    val animTx = remember { Animatable(0f) }
+    val animTy = remember { Animatable(0f) }
+    val animSx = remember { Animatable(1f) }
+    val animSy = remember { Animatable(1f) }
+    val animGlow = remember { Animatable(0f) }
 
     this
-        .onSizeChanged { sizePx = it }
+        .onSizeChanged { sizePx.value = it }
         .graphicsLayer {
-            translationX = animTx
-            translationY = animTy
-            scaleX = animSx
-            scaleY = animSy
+            translationX = animTx.value
+            translationY = animTy.value
+            scaleX = animSx.value
+            scaleY = animSy.value
         }
-        .pointerInput(enabled) {
+        .pointerInput(enabled, reducedMotion, pressScale, maxDragPx, falloffPx) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val startPos = down.position
-                isPressed = true
-                pointerPos = startPos
-                dragDelta = Offset.Zero
+                isPressed.value = true
+                pointerPos.value = startPos
+
+                val glowJob = scope.launch {
+                    animGlow.animateTo(glowAlpha, SereneMotion.EffectsFast)
+                }
+                if (!reducedMotion) {
+                    val t = computeTactileCapsuleTransform(
+                        pressed = true,
+                        dragDeltaX = 0f,
+                        dragDeltaY = 0f,
+                        widthPx = sizePx.value.width.toFloat(),
+                        pressScale = pressScale,
+                        maxDragPx = maxDragPx,
+                        dragFalloffPx = falloffPx,
+                    )
+                    scope.launch { animSx.animateTo(t.scaleX, SereneMotion.PressSpring) }
+                    scope.launch { animSy.animateTo(t.scaleY, SereneMotion.PressSpring) }
+                }
                 try {
                     while (true) {
                         val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
-                        pointerPos = change.position
-                        dragDelta = change.position - startPos
+                        pointerPos.value = change.position
+                        if (!reducedMotion) {
+                            val d = change.position - startPos
+                            val t = computeTactileCapsuleTransform(
+                                pressed = true,
+                                dragDeltaX = d.x,
+                                dragDeltaY = d.y,
+                                widthPx = sizePx.value.width.toFloat(),
+                                pressScale = pressScale,
+                                maxDragPx = maxDragPx,
+                                dragFalloffPx = falloffPx,
+                            )
+                            scope.launch { animTx.snapTo(t.translationX) }
+                            scope.launch { animTy.snapTo(t.translationY) }
+                            scope.launch { animSx.snapTo(t.scaleX) }
+                            scope.launch { animSy.snapTo(t.scaleY) }
+                        }
                     }
                 } finally {
-                    isPressed = false
-                    dragDelta = Offset.Zero
+                    isPressed.value = false
+                    glowJob.cancel()
+                    scope.launch { animGlow.animateTo(0f, SereneMotion.EffectsFast) }
+                    if (!reducedMotion) {
+                        scope.launch { animTx.animateTo(0f, SereneMotion.ReleaseSpring) }
+                        scope.launch { animTy.animateTo(0f, SereneMotion.ReleaseSpring) }
+                        scope.launch { animSx.animateTo(1f, SereneMotion.ReleaseSpring) }
+                        scope.launch { animSy.animateTo(1f, SereneMotion.ReleaseSpring) }
+                    }
                 }
             }
         }
         .clip(shape)
         .drawWithContent {
             drawContent()
-            if (animGlow > 0.005f && pointerPos != Offset.Unspecified) {
+            val g = animGlow.value
+            val p = pointerPos.value
+            if (g > 0.005f && p != Offset.Unspecified) {
                 val radius = (size.maxDimension * 0.78f).coerceAtLeast(64f)
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(glowColor.copy(alpha = animGlow), Color.Transparent),
-                        center = pointerPos,
+                        colors = listOf(glowColor.copy(alpha = g), Color.Transparent),
+                        center = p,
                         radius = radius,
                     ),
                 )

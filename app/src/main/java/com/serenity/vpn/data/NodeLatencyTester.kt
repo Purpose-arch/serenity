@@ -6,6 +6,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -35,23 +37,25 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
- * Real, TSPU-aware server latency probe designed for Russian network conditions:
- * - Binds sockets to the physical (non-VPN) [Network] so active tunnels don't distort results.
- * - Unlike bare TCPing (which falsely marks blocked/dead/RST'd servers as "green 50 ms"),
- *   this probe performs a REAL **TCP + TLS ClientHello with the node's actual SNI** for every
- *   TLS/REALITY/Trojan/VMess-TLS node. If TSPU/RKN drops or RSTs that SNI handshake, the node
- *   honestly reports [TIMEOUT_MS] (`-1`).
- * - Caches DNS lookups per batch so CDN-backed providers resolve each host ONCE.
- * - Uses balanced concurrency ([MAX_CONCURRENCY] = 14) so mobile/Wi-Fi routers don't drop
- *   parallel TLS handshakes and produce false timeouts.
- * - Emits live batched updates every [PROGRESS_INTERVAL_MS] for smooth UI updates.
+ * Two-stage, TSPU-aware server latency & liveness probe tuned for Russian networks:
+ * 1. Binds sockets directly to the physical (non-VPN) [Network] and prefers IPv4 to avoid
+ *    broken carrier IPv6 blackholes.
+ * 2. Performs a REAL **TCP + TLS ClientHello with the node's actual SNI** (and for WS/HTTPUpgrade/
+ *    XHTTP nodes over TLS, sends a lightweight HTTP/1.1 probe to catch dead CDN origins returning
+ *    502/503/504 or silent drops).
+ * 3. **Phase 2 reliability verification**: re-probes the fastest [TOP_VERIFY_COUNT] nodes with a
+ *    second sample. If a node fails the second probe, it is demoted to [TIMEOUT_MS] so flaky
+ *    "ghost-fast" servers never sit at the top of the list.
+ * 4. Reports honest end-to-end RTT (no artificial halving of TLS handshake time).
  */
 object NodeLatencyTester {
     const val TIMEOUT_MS = -1
-    private const val MAX_CONCURRENCY = 14
-    private const val DEFAULT_TIMEOUT_MS = 2400
+    private const val MAX_CONCURRENCY = 12
+    private const val DEFAULT_TIMEOUT_MS = 2200
+    private const val VERIFY_TIMEOUT_MS = 2000
+    private const val TOP_VERIFY_COUNT = 10
     private const val SUSPICIOUS_FAST_TCP_MS = 8
-    private const val PROGRESS_INTERVAL_MS = 550L
+    private const val PROGRESS_INTERVAL_MS = 500L
 
     private val timingSslFactory: SSLSocketFactory? by lazy {
         runCatching {
@@ -99,6 +103,7 @@ object NodeLatencyTester {
             }
         }
 
+        // Phase 1: Parallel initial sweep
         coroutineScope {
             uniqueNodes.map { node ->
                 async {
@@ -118,6 +123,41 @@ object NodeLatencyTester {
                 }
             }.awaitAll()
         }
+
+        // Phase 2: Re-verify the fastest candidates to eliminate flaky / ghost-fast nodes
+        val topCandidates = uniqueNodes
+            .mapNotNull { n ->
+                val ms = results[n.nodeId]
+                if (ms != null && ms > 0) n to ms else null
+            }
+            .sortedBy { it.second }
+            .take(TOP_VERIFY_COUNT)
+
+        if (topCandidates.isNotEmpty()) {
+            coroutineScope {
+                topCandidates.map { (node, firstMs) ->
+                    async {
+                        semaphore.withPermit {
+                            currentCoroutineContext().ensureActive()
+                            val secondMs = try {
+                                measureNodeRtt(node, physicalNetwork, VERIFY_TIMEOUT_MS, dnsCache, dnsMisses)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                                null
+                            }
+                            results[node.nodeId] = if (secondMs != null && secondMs > 0) {
+                                // Honest average weighted slightly toward the slower sample to penalize jitter
+                                (firstMs + secondMs * 2) / 3
+                            } else {
+                                TIMEOUT_MS
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+
         maybeEmit(force = true)
         HashMap(results)
     }
@@ -154,24 +194,34 @@ object NodeLatencyTester {
 
         val p = node.rawParams
         val security = p["security"].orEmpty().lowercase()
+        val transport = node.transport.trim().lowercase()
+        val httpHost = p["host"].orEmpty().trim()
         val sniHost = p["sni"].orEmpty()
             .ifBlank { p["serverName"].orEmpty() }
-            .ifBlank { p["host"].orEmpty() }
+            .ifBlank { httpHost }
             .trim()
             .ifBlank { host }
+        val path = p["path"].orEmpty().trim().ifBlank { "/" }
 
         val expectsTls = security == "tls" ||
             security == "reality" ||
             node.protocol == NodeProtocol.TROJAN ||
             (node.port == 443 && node.protocol != NodeProtocol.SHADOWSOCKS)
 
+        val checkHttpOrigin = expectsTls &&
+            security != "reality" &&
+            (transport == "ws" || transport == "httpupgrade" || transport == "xhttp")
+
         return measureSingleSample(
             sniHost = sniHost,
+            httpHost = httpHost.ifBlank { sniHost },
+            httpPath = if (path.startsWith("/")) path else "/$path",
             address = resolved,
             port = port,
             physicalNetwork = physicalNetwork,
             timeoutMs = timeoutMs,
             alwaysVerifyTls = expectsTls,
+            checkHttpOrigin = checkHttpOrigin,
         )
     }
 
@@ -195,11 +245,14 @@ object NodeLatencyTester {
 
     private suspend fun measureSingleSample(
         sniHost: String,
+        httpHost: String,
+        httpPath: String,
         address: InetAddress,
         port: Int,
         physicalNetwork: Network?,
         timeoutMs: Int,
         alwaysVerifyTls: Boolean,
+        checkHttpOrigin: Boolean,
     ): Int? {
         val job = currentCoroutineContext().job
         val activeSocket = AtomicReference<Socket?>(null)
@@ -236,7 +289,6 @@ object NodeLatencyTester {
 
                 currentCoroutineContext().ensureActive()
                 var createdSsl: SSLSocket? = null
-                val handshakeStartNs = System.nanoTime()
                 val handshakeOk = try {
                     createdSsl = sslFactory.createSocket(socket, sniHost, port, false) as? SSLSocket
                     if (createdSsl != null) {
@@ -250,7 +302,11 @@ object NodeLatencyTester {
                         }
                         createdSsl.soTimeout = timeoutMs
                         createdSsl.startHandshake()
-                        true
+                        if (checkHttpOrigin) {
+                            verifyHttpOriginAlive(createdSsl, httpHost, httpPath)
+                        } else {
+                            true
+                        }
                     } else {
                         false
                     }
@@ -266,12 +322,7 @@ object NodeLatencyTester {
                 }
 
                 if (handshakeOk) {
-                    // Report total TCP + TLS handshake RTT so REALITY/TLS nodes reflect
-                    // true connection responsiveness in Russia (never inflated fake low TCPing)
-                    val totalMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
-                    val tlsOnlyMs = ((System.nanoTime() - handshakeStartNs) / 1_000_000L).toInt().coerceAtLeast(1)
-                    // Use the tighter of total RTT vs (tcpMs + tlsOnlyMs/2) for a realistic single-hop delay
-                    if (totalMs > 0) minOf(totalMs, tcpMs + (tlsOnlyMs / 2).coerceAtLeast(1)) else tcpMs
+                    ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
                 } else {
                     null
                 }
@@ -287,6 +338,33 @@ object NodeLatencyTester {
         }
     }
 
+    /**
+     * Sends a lightweight HTTP/1.1 probe for WS/HTTPUpgrade/XHTTP nodes behind a CDN.
+     * Rejects dead origins (502/503/504) or silent connection drops.
+     */
+    private fun verifyHttpOriginAlive(
+        ssl: SSLSocket,
+        host: String,
+        path: String,
+    ): Boolean {
+        val safePath = path.replace("\r", "").replace("\n", "")
+        val safeHost = host.replace("\r", "").replace("\n", "")
+        val request = buildString {
+            append("GET ").append(safePath).append(" HTTP/1.1\r\n")
+            append("Host: ").append(safeHost).append("\r\n")
+            append("User-Agent: Mozilla/5.0\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        val out = ssl.outputStream
+        out.write(request.toByteArray(Charsets.US_ASCII))
+        out.flush()
+        val statusLine = BufferedReader(InputStreamReader(ssl.inputStream, Charsets.US_ASCII)).readLine()
+            ?: return false
+        if (!statusLine.startsWith("HTTP/")) return false
+        val code = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: return false
+        return code !in 502..504
+    }
+
     private fun resolvePublicAddress(host: String, physicalNetwork: Network?): InetAddress? {
         val addresses = runCatching {
             if (physicalNetwork != null) {
@@ -295,7 +373,8 @@ object NodeLatencyTester {
                 InetAddress.getAllByName(host)
             }
         }.getOrNull().orEmpty()
-        return addresses.firstOrNull { !isSyntheticOrLoopback(it) }
+        val valid = addresses.filter { !isSyntheticOrLoopback(it) }
+        return valid.firstOrNull { it is Inet4Address } ?: valid.firstOrNull()
     }
 
     private fun isSyntheticOrLoopback(addr: InetAddress): Boolean {

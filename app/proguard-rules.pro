@@ -9,15 +9,15 @@
 -keepclassmembers class <1> {
     static <1>$Companion Companion;
 }
--if @kotlinx.serialization.Serializable class ** {
-    static **$* *;
-}
--keepclassmembers class <2>$<3> {
+-if @kotlinx.serialization.Serializable class **
+-keepclassmembers class <1> {
     kotlinx.serialization.KSerializer serializer(...);
 }
 -if @kotlinx.serialization.Serializable class **
 -keep,includedescriptorclasses class <1>$$serializer { *; }
 
+-keep class com.serenity.vpn.core.model.** { *; }
+-keep class com.serenity.vpn.data.SerenitySnapshot { *; }
 -keep,includedescriptorclasses class com.serenity.vpn.core.model.**$$serializer { *; }
 -keep,includedescriptorclasses class com.serenity.vpn.data.**$$serializer { *; }
 -keepclassmembers class com.serenity.vpn.core.model.** {

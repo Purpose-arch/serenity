@@ -223,12 +223,12 @@ fun <T> SereneLiquidSegmentedControl(
                     val isActive = index == activeIdx
                     val textColor by animateColorAsState(
                         targetValue = if (isActive) palette.textPrimary else palette.textSecondary,
-                        animationSpec = tween(140),
+                        animationSpec = SereneMotion.ColorTween,
                         label = "SegmentText",
                     )
                     val textScale by animateFloatAsState(
                         targetValue = if (isActive) 1.03f else 0.98f,
-                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 460f),
+                        animationSpec = SereneMotion.SpatialFast,
                         label = "SegmentTextScale",
                     )
                     Box(
@@ -272,17 +272,17 @@ fun SereneGlassSwitch(
 
     val trackColor by animateColorAsState(
         targetValue = if (checked) palette.accent else palette.surfaceSubtle,
-        animationSpec = tween(220),
+        animationSpec = SereneMotion.ColorTween,
         label = "SwitchTrack",
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 22.dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 440f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
         label = "SwitchThumbOffset",
     )
     val thumbWidth by animateDpAsState(
         targetValue = if (pressed) 29.dp else 24.dp,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f),
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 520f),
         label = "SwitchThumbWidth",
     )
     val effectiveOffset = if (pressed && checked) thumbOffset - 5.dp else thumbOffset
@@ -345,17 +345,17 @@ fun SereneGlassCheckbox(
     val palette = LocalSerenePalette.current
     val fill by animateColorAsState(
         targetValue = if (checked) palette.accent else Color.Transparent,
-        animationSpec = tween(180),
+        animationSpec = SereneMotion.ColorTween,
         label = "CheckFill",
     )
     val progress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
         label = "CheckDraw",
     )
     val scale by animateFloatAsState(
-        targetValue = if (checked) 1.06f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 440f),
+        targetValue = if (checked) 1.05f else 1f,
+        animationSpec = SereneMotion.SpatialFast,
         label = "CheckScale",
     )
 
@@ -467,17 +467,17 @@ fun SereneGlassPillChip(
     val palette = LocalSerenePalette.current
     val bg by animateColorAsState(
         targetValue = if (selected) accentColor.copy(alpha = 0.22f) else palette.surfaceRow,
-        animationSpec = tween(160),
+        animationSpec = SereneMotion.ColorTween,
         label = "ChipBg",
     )
     val fg by animateColorAsState(
         targetValue = if (selected) accentColor else palette.textPrimary.copy(alpha = 0.85f),
-        animationSpec = tween(160),
+        animationSpec = SereneMotion.ColorTween,
         label = "ChipFg",
     )
     val border by animateColorAsState(
         targetValue = if (selected) accentColor.copy(alpha = 0.60f) else palette.rimTop,
-        animationSpec = tween(160),
+        animationSpec = SereneMotion.ColorTween,
         label = "ChipBorder",
     )
     Row(

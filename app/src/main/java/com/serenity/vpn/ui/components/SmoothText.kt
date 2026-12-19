@@ -5,6 +5,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -23,15 +24,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /**
  * Silky, lightweight single-container text transition:
- * - Zero ghosting or width jumping
- * - Coalesces rapid state changes cleanly when [coalesceMs] > 0
- * - Safe inside large scrolling lists (only 1 AnimatedContent per label)
+ * - Asymmetric timing: fast exit (`85ms`) clears old glyphs before new glyphs settle (`175ms`)
+ *   so old & new text never smear on top of each other.
+ * - Subtle optical scale settle (`0.96 -> 1.0`) for crisp clarity without wobble.
+ * - Respects system reduced motion (gentle crossfade without vertical travel).
+ * - Coalesces rapid state changes cleanly when [coalesceMs] > 0.
  */
 @Composable
 fun SmoothRollingText(
@@ -45,6 +47,7 @@ fun SmoothRollingText(
     slideUp: Boolean = true,
     contentAlignment: Alignment = Alignment.CenterStart,
 ) {
+    val reducedMotion = rememberPrefersReducedMotion()
     var displayed by remember { mutableStateOf(text) }
     LaunchedEffect(text) {
         if (coalesceMs > 0L && text != displayed) {
@@ -56,17 +59,24 @@ fun SmoothRollingText(
     AnimatedContent(
         targetState = displayed,
         transitionSpec = {
-            val dir = if (slideUp) 1 else -1
-            val enter = fadeIn(tween(180, easing = SereneMotion.ButterEase)) +
-                slideInVertically(tween(200, easing = SereneMotion.ButterEase)) { (dir * it * 0.28f).toInt() }
-            val exit = fadeOut(tween(95, easing = SereneMotion.ButterEase)) +
-                slideOutVertically(tween(115, easing = SereneMotion.ButterEase)) { (-dir * it * 0.28f).toInt() }
-            (enter togetherWith exit).using(
-                SizeTransform(
-                    clip = false,
-                    sizeAnimationSpec = { _, _ -> tween(160, easing = SereneMotion.ButterEase) },
-                ),
-            )
+            if (reducedMotion) {
+                (fadeIn(tween(110, easing = SereneMotion.ButterEase)) togetherWith
+                    fadeOut(tween(80, easing = SereneMotion.ButterEase)))
+                    .using(SizeTransform(clip = false))
+            } else {
+                val dir = if (slideUp) 1 else -1
+                val enter = fadeIn(tween(175, easing = SereneMotion.ButterEase)) +
+                    scaleIn(tween(175, easing = SereneMotion.ButterEase), initialScale = 0.96f) +
+                    slideInVertically(tween(190, easing = SereneMotion.FluidSheetEase)) { (dir * it * 0.28f).toInt() }
+                val exit = fadeOut(tween(85, easing = SereneMotion.ButterEase)) +
+                    slideOutVertically(tween(105, easing = SereneMotion.ButterEase)) { (-dir * it * 0.24f).toInt() }
+                (enter togetherWith exit).using(
+                    SizeTransform(
+                        clip = false,
+                        sizeAnimationSpec = { _, _ -> tween(155, easing = SereneMotion.FluidSheetEase) },
+                    ),
+                )
+            }
         },
         contentAlignment = contentAlignment,
         modifier = modifier,
@@ -97,6 +107,7 @@ fun SmoothOdometerText(
     fontWeight: FontWeight? = null,
     coalesceMs: Long = 0L,
 ) {
+    val reducedMotion = rememberPrefersReducedMotion()
     var displayed by remember { mutableStateOf(text) }
     var previous by remember { mutableStateOf(text) }
 
@@ -129,12 +140,18 @@ fun SmoothOdometerText(
                 AnimatedContent(
                     targetState = ch,
                     transitionSpec = {
-                        val dir = if (slideUp) 1 else -1
-                        val enter = fadeIn(tween(150, easing = SereneMotion.ButterEase)) +
-                            slideInVertically(tween(180, easing = SereneMotion.ButterEase)) { (dir * it * 0.42f).toInt() }
-                        val exit = fadeOut(tween(90, easing = SereneMotion.ButterEase)) +
-                            slideOutVertically(tween(110, easing = SereneMotion.ButterEase)) { (-dir * it * 0.42f).toInt() }
-                        (enter togetherWith exit).using(SizeTransform(clip = false))
+                        if (reducedMotion) {
+                            (fadeIn(tween(100, easing = SereneMotion.ButterEase)) togetherWith
+                                fadeOut(tween(75, easing = SereneMotion.ButterEase)))
+                                .using(SizeTransform(clip = false))
+                        } else {
+                            val dir = if (slideUp) 1 else -1
+                            val enter = fadeIn(tween(150, easing = SereneMotion.ButterEase)) +
+                                slideInVertically(tween(175, easing = SereneMotion.FluidSheetEase)) { (dir * it * 0.40f).toInt() }
+                            val exit = fadeOut(tween(80, easing = SereneMotion.ButterEase)) +
+                                slideOutVertically(tween(100, easing = SereneMotion.ButterEase)) { (-dir * it * 0.36f).toInt() }
+                            (enter togetherWith exit).using(SizeTransform(clip = false))
+                        }
                     },
                     label = "OdometerChar_$index",
                 ) { char ->

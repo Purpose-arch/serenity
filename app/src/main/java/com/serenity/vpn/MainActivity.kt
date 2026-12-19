@@ -222,17 +222,18 @@ private fun SerenityRoot(
         stateHolder.activeNodeLabel(snapshot, liveLatencies)
     }
 
-    // Periodic background latency check when enabled in settings (every N minutes).
+    // Periodic background latency check scoped strictly to the currently selected group.
     androidx.compose.runtime.LaunchedEffect(
         snapshot.settings.autoLatencyCheckMinutes,
         snapshot.nodes.isNotEmpty(),
+        snapshot.pinnedGroupId,
     ) {
         val minutes = snapshot.settings.autoLatencyCheckMinutes
         if (minutes > 0 && snapshot.nodes.isNotEmpty()) {
             while (true) {
                 kotlinx.coroutines.delay(minutes * 60_000L)
-                if (!stateHolder.isTestingLatency.value && stateHolder.snapshot.value.nodes.isNotEmpty()) {
-                    stateHolder.pingNodes()
+                if (!stateHolder.isTestingLatency.value && stateHolder.activeGroupNodes().isNotEmpty()) {
+                    stateHolder.pingActiveGroupNodes()
                 }
             }
         }

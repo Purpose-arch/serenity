@@ -1,9 +1,17 @@
 package com.serenity.vpn.ui.components
 
-import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +53,9 @@ private data class InstalledAppItem(
     val label: String,
 )
 
+// Process-wide cache so reopening the Apps dialog is instant with zero reload flash
+private var cachedUserApps: List<InstalledAppItem>? = null
+
 @Composable
 fun AppBypassDialog(
     selectedPackages: Set<String>,
@@ -56,14 +67,22 @@ fun AppBypassDialog(
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
     var query by remember { mutableStateOf("") }
-    var apps by remember { mutableStateOf<List<InstalledAppItem>?>(null) }
+    var apps by remember { mutableStateOf(cachedUserApps) }
 
     LaunchedEffect(context) {
+        if (cachedUserApps != null) {
+            apps = cachedUserApps
+            return@LaunchedEffect
+        }
         val loaded = withContext(Dispatchers.IO) {
             runCatching {
                 val pm = context.packageManager
-                pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                    .filter { it.packageName != context.packageName }
+                pm.getInstalledApplications(0)
+                    .filter { info ->
+                        val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                        info.packageName != context.packageName &&
+                            (!isSystem || info.packageName in selectedPackages)
+                    }
                     .map { info ->
                         val label = runCatching { pm.getApplicationLabel(info).toString() }
                             .getOrDefault(info.packageName)
@@ -72,6 +91,7 @@ fun AppBypassDialog(
                     .sortedBy { it.label.lowercase() }
             }.getOrDefault(emptyList())
         }
+        cachedUserApps = loaded
         apps = loaded
     }
 
@@ -88,14 +108,9 @@ fun AppBypassDialog(
         onDismiss = onDismiss,
         anchorBoundsInRoot = anchorBoundsInRoot,
         cardModifier = Modifier.fillMaxHeight(0.82f),
-    ) { contentAlpha ->
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha = contentAlpha
-                    translationY = (1f - contentAlpha) * 14f
-                },
+            modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(SereneTokens.DialogGap),
         ) {
             Row(
@@ -132,94 +147,106 @@ fun AppBypassDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            if (apps == null) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.status_loading).lowercase(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.textSecondary,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
-                ) {
-                    itemsIndexed(filtered, key = { _, app -> app.packageName }) { index, app ->
-                        val checked = app.packageName in selectedPackages
-                        val innerOuter = SereneTokens.concentric(SereneTokens.DialogRadius, SereneTokens.Space12)
-                        val shape = SereneShapes.expressiveGroupShape(
-                            index = index,
-                            count = filtered.size,
-                            outer = innerOuter,
-                            inner = SereneShapes.GroupInnerRadius,
+            AnimatedContent(
+                targetState = apps == null,
+                transitionSpec = {
+                    val enter = fadeIn(tween(220, easing = SereneMotion.FluidSheetEase)) +
+                        scaleIn(tween(220, easing = SereneMotion.FluidSheetEase), initialScale = 0.97f)
+                    val exit = fadeOut(tween(110, easing = SereneMotion.ButterEase))
+                    (enter togetherWith exit).using(SizeTransform(clip = false))
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                label = "BypassAppsContent",
+            ) { isLoading ->
+                if (isLoading) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.status_loading).lowercase(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.textSecondary,
                         )
-                        val rowBg by animateColorAsState(
-                            targetValue = if (checked) palette.accentSoft else palette.surfaceRow,
-                            animationSpec = SereneMotion.ColorTween,
-                            label = "BypassRowBg_${app.packageName}",
-                        )
-                        val rowBorder by animateColorAsState(
-                            targetValue = if (checked) palette.accent.copy(alpha = 0.4f) else Color.Transparent,
-                            animationSpec = SereneMotion.ColorTween,
-                            label = "BypassRowBorder_${app.packageName}",
-                        )
-                        val rowInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                        val rowPressed by rowInteraction.collectIsPressedAsState()
-                        val rowScale by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (rowPressed) 0.985f else 1f,
-                            animationSpec = SereneMotion.AnchorMorphSpring,
-                            label = "BypassRowScale_${app.packageName}",
-                        )
-                        Row(
-                            modifier = Modifier
-                                .animateItem(
-                                    fadeInSpec = tween(180, easing = SereneMotion.ButterEase),
-                                    placementSpec = SereneMotion.PlacementSpring,
-                                    fadeOutSpec = tween(120),
-                                )
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                                .graphicsLayer {
-                                    scaleX = rowScale
-                                    scaleY = rowScale
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
+                    ) {
+                        itemsIndexed(filtered, key = { _, app -> app.packageName }) { index, app ->
+                            val checked = app.packageName in selectedPackages
+                            val innerOuter = SereneTokens.concentric(SereneTokens.DialogRadius, SereneTokens.Space12)
+                            val shape = SereneShapes.expressiveGroupShape(
+                                index = index,
+                                count = filtered.size,
+                                outer = innerOuter,
+                                inner = SereneShapes.GroupInnerRadius,
+                            )
+                            val rowBg by animateColorAsState(
+                                targetValue = if (checked) palette.accentSoft else palette.surfaceRow,
+                                animationSpec = SereneMotion.ColorTween,
+                                label = "BypassRowBg_${app.packageName}",
+                            )
+                            val rowBorder by animateColorAsState(
+                                targetValue = if (checked) palette.accent.copy(alpha = 0.4f) else Color.Transparent,
+                                animationSpec = SereneMotion.ColorTween,
+                                label = "BypassRowBorder_${app.packageName}",
+                            )
+                            val rowInteraction = remember { MutableInteractionSource() }
+                            val rowPressed by rowInteraction.collectIsPressedAsState()
+                            val rowScale by animateFloatAsState(
+                                targetValue = if (rowPressed) 0.985f else 1f,
+                                animationSpec = SereneMotion.AnchorMorphSpring,
+                                label = "BypassRowScale_${app.packageName}",
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .animateItem(
+                                        fadeInSpec = tween(200, easing = SereneMotion.FluidSheetEase),
+                                        placementSpec = SereneMotion.PlacementSpring,
+                                        fadeOutSpec = tween(120),
+                                    )
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                                    .graphicsLayer {
+                                        scaleX = rowScale
+                                        scaleY = rowScale
+                                    }
+                                    .sereneRowSurface(
+                                        shape = shape,
+                                        fillColor = rowBg,
+                                        borderColor = rowBorder,
+                                    )
+                                    .clickable(
+                                        interactionSource = rowInteraction,
+                                        indication = null,
+                                    ) { onTogglePackage(app.packageName) }
+                                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    SereneFadingText(
+                                        text = app.label.lowercase(),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = palette.textPrimary,
+                                        maxLines = 1,
+                                    )
+                                    SereneFadingText(
+                                        text = app.packageName.lowercase(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                    )
                                 }
-                                .sereneRowSurface(
-                                    shape = shape,
-                                    fillColor = rowBg,
-                                    borderColor = rowBorder,
-                                )
-                                .clickable(
-                                    interactionSource = rowInteraction,
-                                    indication = null,
-                                ) { onTogglePackage(app.packageName) }
-                                .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                SereneFadingText(
-                                    text = app.label.lowercase(),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                )
-                                SereneFadingText(
-                                    text = app.packageName.lowercase(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = palette.textSecondary,
-                                    maxLines = 1,
+                                SereneGlassCheckbox(
+                                    checked = checked,
+                                    onCheckedChange = { onTogglePackage(app.packageName) },
                                 )
                             }
-                            SereneGlassCheckbox(
-                                checked = checked,
-                                onCheckedChange = { onTogglePackage(app.packageName) },
-                            )
                         }
                     }
                 }

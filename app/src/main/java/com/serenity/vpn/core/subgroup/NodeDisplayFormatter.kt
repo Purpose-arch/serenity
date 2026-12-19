@@ -28,12 +28,9 @@ object NodeDisplayFormatter {
     private val NUMBER_PATTERN = Regex("""(?:№|#)\s*\d+""")
     private val MULTIPLIER_SUFFIX_PATTERN = Regex("""\b\d+(?:[.,]\d+)?\s*[xXхХ]\b""")
     private val MULTIPLIER_PREFIX_PATTERN = Regex("""(?:^|\s)[xXхХ]\d+(?:[.,]\d+)?\b""")
-    private val EMPTY_BRACKETS_PATTERN = Regex("""\(\s*\)|\[\s*]|\{\s*}""")
+    private val EMPTY_BRACKETS_PATTERN = Regex("""\(\s*\)|\[\s*\]|\{\s*\}""")
     private val MULTI_SPACE_PATTERN = Regex("""\s{2,}""")
     private val EDGE_NOISE_CHARS = charArrayOf(' ', '\t', '-', '|', '·', '—', '–', '•', ':', ',', ';', '/')
-
-    private val FLAG_PAIR_PATTERN = Regex("""[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF]""")
-    private val TAG_CHARS_PATTERN = Regex("""[\uDB40][\uDC20-\uDC7F]""")
 
     private val VAR_REPLACEMENTS: Map<String, String> = mapOf(
         "{num}" to """\d+(?:[.,]\d+)?""",
@@ -178,15 +175,21 @@ object NodeDisplayFormatter {
     }
 
     private fun stripFlags(input: String): String {
-        var out = FLAG_PAIR_PATTERN.replace(input, "")
-        out = TAG_CHARS_PATTERN.replace(out, "")
-        out = out
-            .replace("\uD83C\uDFF3", "")
-            .replace("\uD83C\uDFF4", "")
-            .replace("\u200D", "")
-            .replace("\uFE0F", "")
-            .replace("\uFE0E", "")
-        return out
+        val sb = StringBuilder(input.length)
+        var i = 0
+        while (i < input.length) {
+            val cp = input.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            val isRegionalIndicator = cp in 0x1F1E6..0x1F1FF
+            val isTagChar = cp in 0xE0020..0xE007F
+            val isFlagEmoji = cp == 0x1F3F3 || cp == 0x1F3F4
+            val isJoinerOrSelector = cp == 0x200D || cp == 0xFE0F || cp == 0xFE0E
+            if (!isRegionalIndicator && !isTagChar && !isFlagEmoji && !isJoinerOrSelector) {
+                sb.appendCodePoint(cp)
+            }
+            i += charCount
+        }
+        return sb.toString()
     }
 
     private fun stripNonTextSymbols(input: String): String {

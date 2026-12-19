@@ -249,9 +249,9 @@ fun SettingsScreen(
                     AnimatedVisibility(
                         visible = active,
                         enter = scaleIn(
-                            spring(dampingRatio = 0.72f, stiffness = 460f),
-                        ) + fadeIn(tween(150)),
-                        exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+                            SereneMotion.SpatialFast,
+                        ) + fadeIn(tween(160, easing = SereneMotion.FluidSheetEase)),
+                        exit = scaleOut(SereneMotion.ExitPopScaleTween, targetScale = 0.72f) + fadeOut(SereneMotion.ExitPopFadeTween),
                     ) {
                         Icon(
                             imageVector = SereneIcons.Check,
@@ -298,8 +298,8 @@ fun SettingsScreen(
             )
             AnimatedVisibility(
                 visible = privateDnsConflict,
-                enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
-                exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(130)),
+                enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180, easing = SereneMotion.FluidSheetEase)),
+                exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
             ) {
                 Text(
                     text = stringResource(R.string.settings_private_dns_conflict).lowercase(),

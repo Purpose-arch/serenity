@@ -2,9 +2,6 @@ package com.serenity.vpn.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -23,9 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,45 +55,22 @@ internal fun VariableChipsRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         NodeDisplayFormatter.TEMPLATE_VARIABLES.forEach { variable ->
-            Box(
-                modifier = Modifier
-                    .sereneTactileCapsule(
-                        shape = SereneShapes.Capsule,
-                        pressScale = 1.08f,
-                        glowColor = palette.accent,
-                        glowAlpha = 0.22f,
-                    )
-                    .sereneRowSurface(
-                        shape = SereneShapes.Capsule,
-                        fillColor = palette.accentSoft.copy(alpha = 0.72f),
-                        borderColor = palette.accent.copy(alpha = 0.36f),
-                        borderWidth = 0.65.dp,
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onInsert(variable) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                Text(
-                    text = variable,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.accent,
-                    maxLines = 1,
-                )
-            }
+            DialogMiniActionPill(
+                label = variable,
+                onClick = { onInsert(variable) },
+                accent = palette.accent,
+                active = true,
+            )
         }
     }
 }
 
 /**
- * User-defined cleanup rules section supporting `{num}`, `{word}`, `{any}`, `{space}`, `{emoji}`,
- * optional custom replacement text, enable/disable toggle per rule, and raw regex mode.
+ * Redesigned user-defined cleanup rules card with inset fields, variable strip, and regex mode.
  */
 @Composable
 internal fun CleanupRulesSection(
     rules: List<NodeCleanupRule>,
-    fieldColors: TextFieldColors,
     onUpdateRules: (List<NodeCleanupRule>) -> Unit,
 ) {
     val palette = LocalSerenePalette.current
@@ -111,18 +83,9 @@ internal fun CleanupRulesSection(
     val canAdd = hasInput && isValid
     val removeLabel = stringResource(R.string.display_remove_label).lowercase()
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
-            .sereneRowSurface(
-                shape = SereneShapes.Inner,
-                fillColor = palette.background.copy(alpha = 0.44f),
-                borderColor = palette.rimTop,
-                borderWidth = 0.7.dp,
-            )
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    DialogInsetCard(
+        contentPadding = 12.dp,
+        contentSpacing = 8.dp,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -131,61 +94,71 @@ internal fun CleanupRulesSection(
         ) {
             SereneFadingText(
                 text = stringResource(R.string.display_cleanup_rules_section).lowercase(),
-                style = MaterialTheme.typography.labelLarge,
-                color = palette.textSecondary,
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.textPrimary,
                 modifier = Modifier.weight(1f),
             )
-            SereneGlassPillChip(
+            DialogMiniActionPill(
                 label = stringResource(R.string.display_regex_chip).lowercase(),
-                selected = isRegex,
                 onClick = { isRegex = !isRegex },
+                accent = palette.accent,
+                active = isRegex,
             )
         }
 
-        rules.forEachIndexed { idx, rule ->
-            val summary = buildString {
-                append(rule.pattern)
-                append("  →  ")
-                append(rule.replacement.ifEmpty { removeLabel })
-                if (rule.isRegex) append("  · regex")
-            }
-            RuleItemRow(
-                text = summary,
-                enabled = rule.enabled,
-                onToggle = {
-                    onUpdateRules(
-                        rules.mapIndexed { i, r -> if (i == idx) r.copy(enabled = !r.enabled) else r },
+        if (rules.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                rules.forEachIndexed { idx, rule ->
+                    val summary = buildString {
+                        append(rule.pattern)
+                        append(" → ")
+                        append(rule.replacement.ifEmpty { removeLabel })
+                        if (rule.isRegex) append(" · regex")
+                    }
+                    RuleItemRow(
+                        text = summary,
+                        enabled = rule.enabled,
+                        onToggle = {
+                            onUpdateRules(
+                                rules.mapIndexed { i, r -> if (i == idx) r.copy(enabled = !r.enabled) else r },
+                            )
+                        },
+                        onDelete = {
+                            onUpdateRules(rules.filterIndexed { i, _ -> i != idx })
+                        },
                     )
-                },
-                onDelete = {
-                    onUpdateRules(rules.filterIndexed { i, _ -> i != idx })
-                },
-            )
+                }
+            }
+            DialogHairlineDivider()
         }
 
         AnimatedVisibility(
             visible = !isRegex,
-            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(160)),
-            exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(120)),
+            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180, easing = SereneMotion.FluidSheetEase)),
+            exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
         ) {
-            VariableChipsRow(onInsert = { variable -> pattern += variable })
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.display_vars_hint).lowercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                )
+                VariableChipsRow(onInsert = { variable -> pattern += variable })
+            }
         }
 
-        OutlinedTextField(
+        DialogInsetTextField(
             value = pattern,
             onValueChange = { pattern = it },
-            label = { Text(stringResource(R.string.display_cleanup_pattern_hint).lowercase()) },
+            placeholder = stringResource(R.string.display_cleanup_pattern_hint).lowercase(),
             isError = !isValid,
-            singleLine = true,
-            shape = SereneShapes.Small,
-            colors = fieldColors,
-            modifier = Modifier.fillMaxWidth(),
+            minHeight = 40.dp,
         )
 
         AnimatedVisibility(
             visible = !isValid,
-            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(150)),
-            exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(100)),
+            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(160, easing = SereneMotion.FluidSheetEase)),
+            exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
         ) {
             Text(
                 text = stringResource(R.string.display_invalid_pattern).lowercase(),
@@ -196,16 +169,14 @@ internal fun CleanupRulesSection(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
+            DialogInsetTextField(
                 value = replacement,
                 onValueChange = { replacement = it },
-                label = { Text(stringResource(R.string.display_cleanup_replace_hint).lowercase()) },
-                singleLine = true,
-                shape = SereneShapes.Small,
-                colors = fieldColors,
+                placeholder = stringResource(R.string.display_cleanup_replace_hint).lowercase(),
+                minHeight = 40.dp,
                 modifier = Modifier.weight(1f),
             )
             AddRuleCircleButton(enabled = canAdd) {
@@ -225,12 +196,11 @@ internal fun CleanupRulesSection(
 }
 
 /**
- * User-defined badge rules section (`match -> subtitle label`) with variables, regex mode, and per-rule toggle.
+ * Redesigned user-defined badge rules card (`match -> subtitle label`).
  */
 @Composable
 internal fun BadgeRulesSection(
     rules: List<NodeBadgeRule>,
-    fieldColors: TextFieldColors,
     onUpdateRules: (List<NodeBadgeRule>) -> Unit,
 ) {
     val palette = LocalSerenePalette.current
@@ -242,18 +212,9 @@ internal fun BadgeRulesSection(
     val isValid = !hasMatch || NodeDisplayFormatter.isValidPattern(newMatch, isRegex)
     val canAdd = hasMatch && newLabel.trim().isNotEmpty() && isValid
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
-            .sereneRowSurface(
-                shape = SereneShapes.Inner,
-                fillColor = palette.background.copy(alpha = 0.44f),
-                borderColor = palette.rimTop,
-                borderWidth = 0.7.dp,
-            )
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    DialogInsetCard(
+        contentPadding = 12.dp,
+        contentSpacing = 8.dp,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -262,68 +223,89 @@ internal fun BadgeRulesSection(
         ) {
             SereneFadingText(
                 text = stringResource(R.string.display_rules_section).lowercase(),
-                style = MaterialTheme.typography.labelLarge,
-                color = palette.textSecondary,
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.textPrimary,
                 modifier = Modifier.weight(1f),
             )
-            SereneGlassPillChip(
+            DialogMiniActionPill(
                 label = stringResource(R.string.display_regex_chip).lowercase(),
-                selected = isRegex,
                 onClick = { isRegex = !isRegex },
+                accent = palette.accent,
+                active = isRegex,
             )
         }
 
-        rules.forEachIndexed { idx, rule ->
-            val summary = buildString {
-                append(rule.match.lowercase())
-                append("  →  ")
-                append(rule.label.lowercase())
-                if (rule.isRegex) append("  · regex")
-            }
-            RuleItemRow(
-                text = summary,
-                enabled = rule.enabled,
-                onToggle = {
-                    onUpdateRules(
-                        rules.mapIndexed { i, r -> if (i == idx) r.copy(enabled = !r.enabled) else r },
+        if (rules.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                rules.forEachIndexed { idx, rule ->
+                    val summary = buildString {
+                        append(rule.match.lowercase())
+                        append(" → ")
+                        append(rule.label.lowercase())
+                        if (rule.isRegex) append(" · regex")
+                    }
+                    RuleItemRow(
+                        text = summary,
+                        enabled = rule.enabled,
+                        onToggle = {
+                            onUpdateRules(
+                                rules.mapIndexed { i, r -> if (i == idx) r.copy(enabled = !r.enabled) else r },
+                            )
+                        },
+                        onDelete = {
+                            onUpdateRules(rules.filterIndexed { i, _ -> i != idx })
+                        },
                     )
-                },
-                onDelete = {
-                    onUpdateRules(rules.filterIndexed { i, _ -> i != idx })
-                },
-            )
+                }
+            }
+            DialogHairlineDivider()
         }
 
         AnimatedVisibility(
             visible = !isRegex,
-            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(160)),
-            exit = shrinkVertically(SereneMotion.ResizeSpring) + fadeOut(tween(120)),
+            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180, easing = SereneMotion.FluidSheetEase)),
+            exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
         ) {
-            VariableChipsRow(onInsert = { variable -> newMatch += variable })
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.display_vars_hint).lowercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                )
+                VariableChipsRow(onInsert = { variable -> newMatch += variable })
+            }
+        }
+
+        DialogInsetTextField(
+            value = newMatch,
+            onValueChange = { newMatch = it },
+            placeholder = stringResource(R.string.display_rule_match_hint).lowercase(),
+            isError = !isValid,
+            minHeight = 40.dp,
+        )
+
+        AnimatedVisibility(
+            visible = !isValid,
+            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(160, easing = SereneMotion.FluidSheetEase)),
+            exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
+        ) {
+            Text(
+                text = stringResource(R.string.display_invalid_pattern).lowercase(),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.danger,
+            )
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
-                value = newMatch,
-                onValueChange = { newMatch = it },
-                label = { Text(stringResource(R.string.display_rule_match_hint).lowercase()) },
-                isError = !isValid,
-                singleLine = true,
-                shape = SereneShapes.Small,
-                colors = fieldColors,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
+            DialogInsetTextField(
                 value = newLabel,
                 onValueChange = { newLabel = it },
-                label = { Text(stringResource(R.string.display_rule_label_hint).lowercase()) },
-                singleLine = true,
-                shape = SereneShapes.Small,
-                colors = fieldColors,
+                placeholder = stringResource(R.string.display_rule_label_hint).lowercase(),
+                minHeight = 40.dp,
                 modifier = Modifier.weight(1f),
             )
             AddRuleCircleButton(enabled = canAdd) {
@@ -351,7 +333,7 @@ private fun RuleItemRow(
 ) {
     val palette = LocalSerenePalette.current
     val bg by animateColorAsState(
-        targetValue = if (enabled) palette.surfaceRow else palette.surfaceSubtle.copy(alpha = 0.45f),
+        targetValue = if (enabled) palette.surfaceRow else palette.background.copy(alpha = 0.25f),
         animationSpec = SereneMotion.ColorTween,
         label = "RuleRowBg",
     )
@@ -363,16 +345,10 @@ private fun RuleItemRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .sereneTactileCapsule(
-                shape = SereneShapes.Capsule,
-                pressScale = 1.02f,
-                glowColor = palette.accent,
-                glowAlpha = 0.12f,
-            )
             .sereneRowSurface(
-                shape = SereneShapes.Capsule,
+                shape = SereneDialogTokens.FieldShape,
                 fillColor = bg,
-                borderColor = if (enabled) palette.rimTop else Color.Transparent,
+                borderColor = if (enabled) palette.rimTop.copy(alpha = 0.65f) else Color.Transparent,
                 borderWidth = 0.65.dp,
             )
             .clickable(
@@ -380,7 +356,7 @@ private fun RuleItemRow(
                 indication = null,
                 onClick = onToggle,
             )
-            .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -424,39 +400,32 @@ private fun AddRuleCircleButton(
 ) {
     val palette = LocalSerenePalette.current
     val bg by animateColorAsState(
-        targetValue = if (enabled) palette.accent else palette.surfaceSubtle,
+        targetValue = if (enabled) palette.accent else palette.surfaceRow,
         animationSpec = SereneMotion.ColorTween,
         label = "AddRuleBg",
     )
     val tint by animateColorAsState(
-        targetValue = if (enabled) Color.White else palette.textSecondary,
+        targetValue = if (enabled) Color.White else palette.textSecondary.copy(alpha = 0.65f),
         animationSpec = SereneMotion.ColorTween,
         label = "AddRuleTint",
     )
-    val scale by animateFloatAsState(
-        targetValue = if (enabled) 1f else 0.92f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-        label = "AddRuleScale",
-    )
     Box(
         modifier = Modifier
-            .size(44.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .size(40.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.65f }
             .sereneTactileCapsule(
+                enabled = enabled,
                 shape = SereneShapes.Capsule,
-                pressScale = 1.10f,
+                pressScale = 1.09f,
                 glowColor = palette.accent,
-                glowAlpha = 0.26f,
+                glowAlpha = 0.24f,
             )
             .sereneGlass(
                 shape = SereneShapes.Capsule,
                 fillColor = bg,
                 rimTop = if (enabled) Color(0x66FFFFFF) else palette.rimTop,
                 rimBottom = palette.rimBottom,
-                specularTopAlpha = 0.14f,
+                specularTopAlpha = if (enabled) 0.14f else 0f,
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

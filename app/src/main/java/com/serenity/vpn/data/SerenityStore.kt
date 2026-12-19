@@ -7,12 +7,15 @@ import com.serenity.vpn.core.model.SelectionMode
 import com.serenity.vpn.core.model.Subscription
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -31,7 +34,12 @@ data class SerenitySnapshot(
 
 /**
  * Atomic JSON-file persistence store (fsync + backup + safe rename) with zero kapt/ksp overhead.
- * Stores settings, subscriptions, nodes, custom subgroups, and per-app bypass list.
+ *
+ * UI responsiveness design:
+ * - In-memory [_snapshot] updates synchronously & lock-free via [updateAndGet] so every tap,
+ *   toggle, and selection reflects in the very next frame with zero wait on disk I/O.
+ * - Disk writes are coalesced through a [Channel.CONFLATED] background writer on [Dispatchers.IO]
+ *   so slow flash `fsync()` calls never stall taps or queue up behind each other.
  */
 class SerenityStore(private val filesDir: File) {
     private val json = Json {
@@ -41,13 +49,27 @@ class SerenityStore(private val filesDir: File) {
     private val storeFile = File(filesDir, "serenity_state.json")
     private val backupFile = File(filesDir, "serenity_state.json.bak")
     private val tempFile = File(filesDir, "serenity_state.json.tmp")
-    private val mutex = Mutex()
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val persistQueue = Channel<SerenitySnapshot>(capacity = Channel.CONFLATED)
 
     private val _snapshot = MutableStateFlow(loadSync())
     val snapshot: StateFlow<SerenitySnapshot> = _snapshot.asStateFlow()
 
     val lastActiveConfigFile: File
         get() = File(filesDir, "last_active_config.json")
+
+    init {
+        ioScope.launch {
+            for (latest in persistQueue) {
+                runCatching {
+                    filesDir.mkdirs()
+                    val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
+                    writeAtomic(encoded, tempFile, storeFile, backupFile)
+                }
+            }
+        }
+    }
 
     private fun loadSync(): SerenitySnapshot {
         decodeFile(storeFile)?.let { return it }
@@ -62,15 +84,18 @@ class SerenityStore(private val filesDir: File) {
         }.getOrNull()
     }
 
-    suspend fun update(transform: (SerenitySnapshot) -> SerenitySnapshot) {
-        mutex.withLock {
-            val next = transform(_snapshot.value)
-            _snapshot.value = next
-            withContext(Dispatchers.IO) {
-                filesDir.mkdirs()
-                val encoded = json.encodeToString(SerenitySnapshot.serializer(), next)
-                writeAtomic(encoded, tempFile, storeFile, backupFile)
-            }
+    fun update(transform: (SerenitySnapshot) -> SerenitySnapshot) {
+        val next = _snapshot.updateAndGet(transform)
+        persistQueue.trySend(next)
+    }
+
+    /** Synchronously writes the current in-memory snapshot to disk (useful in tests or shutdown). */
+    suspend fun flush() {
+        val latest = _snapshot.value
+        withContext(Dispatchers.IO) {
+            filesDir.mkdirs()
+            val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
+            writeAtomic(encoded, tempFile, storeFile, backupFile)
         }
     }
 

@@ -125,28 +125,30 @@ class SerenityStateHolder(
     fun evaluateRule(rule: NodeGroupRule, snap: SerenitySnapshot = snapshot.value): GroupEvaluationResult =
         NodeGroupEngine.evaluate(CompiledNodeGroupRule(rule), snap.nodes, enableFallback = true)
 
+    fun activeGroupNodes(snap: SerenitySnapshot = snapshot.value): List<Node> {
+        val rule = activeRule(snap)
+        return if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
+    }
+
     fun effectiveLatency(node: Node, live: Map<String, Int> = _liveLatencies.value): Int? =
         live[node.nodeId] ?: node.latencyMs
 
     fun activeNode(
         snap: SerenitySnapshot = snapshot.value,
         live: Map<String, Int> = _liveLatencies.value,
+        currentNodeId: String? = null,
     ): Node? {
         if (snap.nodes.isEmpty()) return null
         if (snap.globalSelectionMode == SelectionMode.MANUAL && snap.manualNodeId != null) {
             snap.nodes.firstOrNull { it.nodeId == snap.manualNodeId }?.let { return it }
         }
-        val rule = activeRule(snap)
-        val pool = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
+        val pool = activeGroupNodes(snap)
         if (pool.isEmpty()) return null
-        val fastest = pool
-            .mapNotNull { n ->
-                val ms = effectiveLatency(n, live)
-                if (ms != null && ms > 0) n to ms else null
-            }
-            .minByOrNull { it.second }
-            ?.first
-        return fastest ?: pool.firstOrNull()
+        return com.serenity.vpn.data.LibboxRealDelayTester.selectWithTolerance(
+            currentNodeId = currentNodeId,
+            candidates = pool,
+            latencyProvider = { effectiveLatency(it, live) },
+        )
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
@@ -340,8 +342,12 @@ class SerenityStateHolder(
         }
     }
 
+    fun pingActiveGroupNodes() {
+        pingNodes(activeGroupNodes(snapshot.value))
+    }
+
     fun pingNodes(targetNodes: List<Node>? = null) {
-        val currentNodes = (targetNodes ?: snapshot.value.nodes).distinctBy { it.nodeId }
+        val currentNodes = (targetNodes ?: activeGroupNodes(snapshot.value)).distinctBy { it.nodeId }
         if (currentNodes.isEmpty()) return
         latencyJob?.cancel()
         val total = currentNodes.size
@@ -361,6 +367,11 @@ class SerenityStateHolder(
                         }
                     },
                 )
+                // Tier 2: When tunnel is active, also trigger real in-tunnel urlTest via libbox
+                if (_vpnState.value == VpnState.CONNECTED) {
+                    val activeTag = activeRule(snapshot.value)?.id ?: "auto_all"
+                    com.serenity.vpn.data.LibboxRealDelayTester.testActiveGroupIfConnected(activeTag)
+                }
                 store.update { snap ->
                     snap.copy(
                         nodes = snap.nodes.map { node ->
