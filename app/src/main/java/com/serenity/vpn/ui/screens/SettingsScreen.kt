@@ -131,9 +131,11 @@ fun SettingsScreen(
             }.getOrDefault(false),
         )
     }
+    var resumeTick by remember { mutableStateOf(0) }
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                resumeTick++
                 isBatteryUnrestricted = runCatching {
                     val pm = context.getSystemService(PowerManager::class.java)
                     pm?.isIgnoringBatteryOptimizations(context.packageName) == true
@@ -363,7 +365,7 @@ fun SettingsScreen(
                 onSelect = onSelectMtu,
                 height = SereneTokens.SegmentedCompactHeight,
             )
-            val installedRuleCount = remember(context) {
+            val installedRuleCount = remember(context, resumeTick) {
                 val rulesDir = java.io.File(context.filesDir, "rules")
                 RuleSetValidator.BUNDLED_RULE_SETS.count { name ->
                     RuleSetValidator.isValidSrsFile(java.io.File(rulesDir, name))

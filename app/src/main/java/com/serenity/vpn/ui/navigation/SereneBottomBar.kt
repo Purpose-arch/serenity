@@ -216,12 +216,13 @@ fun SereneBottomBar(
                 val g = glow.value
                 if (g > 0.004f) {
                     val reach = glowReachPx * (1f + SereneDockPhysics.GlowSpreadGrowth * glowSpread.value)
+                    val glowTint = if (palette.isDark) Color.White else palette.accent
                     val peak = SereneDockPhysics.GlowPeakAlpha * g * g
                     drawRect(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = peak),
-                                Color.White.copy(alpha = peak * SereneDockPhysics.GlowWashShare),
+                                glowTint.copy(alpha = peak),
+                                glowTint.copy(alpha = peak * SereneDockPhysics.GlowWashShare),
                                 Color.Transparent,
                             ),
                             center = glowCenter,
@@ -342,7 +343,6 @@ fun SereneBottomBar(
                             if (releasedNormally) {
                                 val targetTab = tabs[targetIdx]
                                 if (targetTab != currentTab) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     currentOnSelect(targetTab)
                                 }
                             }

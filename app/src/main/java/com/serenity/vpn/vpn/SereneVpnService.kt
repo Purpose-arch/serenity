@@ -59,6 +59,9 @@ class SereneVpnService : VpnService() {
 
     @Volatile
     private var currentBypassPackages: List<String> = emptyList()
+
+    @Volatile
+    private var cachedNodeIdByTag: Map<String, String> = emptyMap()
     private var tunInterface: ParcelFileDescriptor? = null
 
     @Volatile
@@ -168,6 +171,7 @@ class SereneVpnService : VpnService() {
 
         val gen = startGeneration.incrementAndGet()
         val persistedMeta = readActiveTunnelMeta()
+        cachedNodeIdByTag = persistedMeta?.nodeIdByTag.orEmpty()
         val bypass = persistedMeta?.bypassPackages?.ifEmpty { readPersistedBypassPackages() }
             ?: intent?.getStringArrayListExtra(EXTRA_BYPASS_PACKAGES).orEmpty()
         if (activeLabel.isBlank() && !persistedMeta?.activeLabel.isNullOrBlank()) {
@@ -301,7 +305,9 @@ class SereneVpnService : VpnService() {
         unregisterNetworkCallback()
         releaseHandshakeWakeLock()
         val shouldRestart = VpnKeepAlive.isDesiredConnected(this) && !crashBreaker.isTripped()
-        stopTunnel(broadcast = true)
+        if (isRunning) {
+            stopTunnel(broadcast = true)
+        }
         vpnExecutor.shutdownNow()
         if (shouldRestart) {
             VpnKeepAlive.scheduleQuickRestart(this, delayMs = 2_000L)
@@ -388,8 +394,8 @@ class SereneVpnService : VpnService() {
         val now = System.currentTimeMillis()
         if (now - lastDelaysBroadcastMs < 2_000L) return
         lastDelaysBroadcastMs = now
-        val meta = readActiveTunnelMeta()
-        val nodeIdByTag = meta?.nodeIdByTag.orEmpty()
+        val nodeIdByTag = cachedNodeIdByTag
+        if (nodeIdByTag.isEmpty()) return
         val jsonDelays = org.json.JSONObject()
         for ((tag, ms) in delaysByTag) {
             val key = nodeIdByTag[tag] ?: continue

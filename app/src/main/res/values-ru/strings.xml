@@ -92,7 +92,7 @@
     <string name="settings_ipv6_auto">авто</string>
     <string name="settings_ipv6_on">вкл</string>
     <string name="settings_tun_mtu">mtu</string>
-    <string name="settings_rules_info">.srs: %1$d (12ч)</string>
+    <string name="settings_rules_info">.srs: %1$d (24ч)</string>
     <string name="settings_bypass_section">обход</string>
     <string name="settings_app_exclusions">приложения</string>
     <string name="settings_battery_disable">без ограничений батареи</string>

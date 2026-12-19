@@ -140,10 +140,10 @@ fun ServersScreen(
         }
     }
     val groupNodes = evaluation?.matched ?: uniqueNodes
-    val visibleNodes = remember(groupNodes, isTestingLatency) {
+    val visibleNodes = remember(groupNodes, isTestingLatency, manualNodeId) {
         val healthy = groupNodes.filter { node ->
             val ms = node.latencyMs
-            isTestingLatency || ms == null || ms > 0
+            isTestingLatency || ms == null || ms > 0 || node.nodeId == manualNodeId
         }
         val source = if (healthy.isNotEmpty() || groupNodes.isEmpty()) healthy else groupNodes
         source.sortedBy { node ->

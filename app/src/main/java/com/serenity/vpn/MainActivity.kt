@@ -232,6 +232,7 @@ private fun SerenityRoot(
     val liveLatencies by stateHolder.liveLatencies.collectAsState()
     val pingProgress by stateHolder.pingProgress.collectAsState()
     val statusBanner by stateHolder.statusBanner.collectAsState()
+    val networkKind by stateHolder.networkKind.collectAsState()
     val logEntries by stateHolder.lifecycleLog.entriesFlow.collectAsState()
 
     var selectedTab by remember { mutableStateOf(SereneTab.HOME) }
@@ -256,7 +257,7 @@ private fun SerenityRoot(
             (it.usedBytes!!.toFloat() / it.totalBytes!!.toFloat()).coerceIn(0f, 1f)
         }
     }
-    val activeNode = remember(snapshot, liveLatencies) {
+    val activeNode = remember(snapshot, liveLatencies, networkKind) {
         stateHolder.activeNode(snapshot, liveLatencies)
     }
     val activeCountryCode = remember(activeNode) {
@@ -268,7 +269,7 @@ private fun SerenityRoot(
     val activeLatencyMs = remember(activeNode, liveLatencies) {
         activeNode?.let { stateHolder.effectiveLatency(it, liveLatencies) }
     }
-    val activeLabel = remember(snapshot, liveLatencies) {
+    val activeLabel = remember(snapshot, liveLatencies, networkKind) {
         stateHolder.activeNodeLabel(snapshot, liveLatencies)
     }
     val pinnedGroupName = remember(snapshot.groups, snapshot.pinnedGroupId) {

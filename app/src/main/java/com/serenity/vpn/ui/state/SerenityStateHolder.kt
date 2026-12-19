@@ -135,11 +135,28 @@ class SerenityStateHolder(
             _coreSelectedNodeId.value = selectedNodeId
         }
         if (delaysByNodeId.isNotEmpty()) {
+            val currentNodes = snapshot.value.nodes
+            val hasMeaningfulChange = currentNodes.any { node ->
+                val realMs = delaysByNodeId[node.nodeId] ?: return@any false
+                if (realMs <= 0) return@any false
+                val prev = node.latencyMs
+                prev == null || prev <= 0 || kotlin.math.abs(realMs - prev) >= maxOf(15, prev / 10)
+            }
+            if (!hasMeaningfulChange) return
             scope.launch {
                 store.update { snap ->
                     val updatedNodes = snap.nodes.map { node ->
                         val realMs = delaysByNodeId[node.nodeId]
-                        if (realMs != null && realMs > 0) node.copy(latencyMs = realMs) else node
+                        if (realMs != null && realMs > 0) {
+                            val prev = node.latencyMs
+                            if (prev == null || prev <= 0 || kotlin.math.abs(realMs - prev) >= maxOf(15, prev / 10)) {
+                                node.copy(latencyMs = realMs)
+                            } else {
+                                node
+                            }
+                        } else {
+                            node
+                        }
                     }
                     snap.copy(nodes = updatedNodes)
                 }
@@ -248,23 +265,31 @@ class SerenityStateHolder(
         }
     }
 
+    private fun buildConfigNodes(snap: SerenitySnapshot, evalNodes: List<Node>): List<Node> =
+        if (evalNodes.isNotEmpty()) {
+            val manualMatch = snap.manualNodeId?.let { id -> snap.nodes.firstOrNull { it.nodeId == id } }
+            (evalNodes + listOfNotNull(manualMatch)).distinctBy { it.nodeId }
+        } else {
+            snap.nodes
+        }
+
     fun setSelectionMode(mode: SelectionMode) {
         scope.launch {
             store.update { it.copy(globalSelectionMode = mode) }
             if (_vpnState.value == VpnState.CONNECTED) {
                 val snap = snapshot.value
-                val activeTag = activeRule(snap)?.id ?: "auto_all"
+                val rule = activeRule(snap)
+                val activeTag = rule?.id ?: "auto_all"
+                val evalNodes = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
                 val targetTag = if (mode == SelectionMode.MANUAL) {
                     snap.manualNodeId?.let { id ->
-                        SingBoxConfigGenerator.resolveOutboundTags(snap.nodes, activeTag)[id]
+                        SingBoxConfigGenerator.resolveOutboundTags(buildConfigNodes(snap, evalNodes), activeTag)[id]
                     }
                 } else {
                     activeTag
                 }
                 if (!targetTag.isNullOrBlank()) {
-                    launch(Dispatchers.IO) {
-                        coreBridge.selectOutbound("proxy", targetTag)
-                    }
+                    launch(Dispatchers.IO) { coreBridge.selectOutbound("proxy", targetTag) }
                 }
             }
         }
@@ -273,13 +298,14 @@ class SerenityStateHolder(
     fun selectManualNode(nodeId: String) {
         scope.launch {
             val snap = snapshot.value
-            val activeTag = activeRule(snap)?.id ?: "auto_all"
-            val safeTag = SingBoxConfigGenerator.resolveOutboundTags(snap.nodes, activeTag)[nodeId]
+            val rule = activeRule(snap)
+            val activeTag = rule?.id ?: "auto_all"
+            val evalNodes = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
+            val safeTag = SingBoxConfigGenerator.resolveOutboundTags(buildConfigNodes(snap, evalNodes), activeTag)[nodeId]
             store.update { it.copy(globalSelectionMode = SelectionMode.MANUAL, manualNodeId = nodeId) }
             if (_vpnState.value == VpnState.CONNECTED && !safeTag.isNullOrBlank()) {
                 launch(Dispatchers.IO) {
-                    val ok = coreBridge.selectOutbound("proxy", safeTag).isSuccess
-                    if (!ok) {
+                    if (coreBridge.selectOutbound("proxy", safeTag).isFailure) {
                         lifecycleLog.record("select_fallback", "restart_for:$safeTag")
                         startVpnService()
                     }
@@ -662,16 +688,11 @@ class SerenityStateHolder(
             val activeTag = rule?.id ?: "auto_all"
             val rulesDir = File(context.filesDir, "rules").absolutePath
             val chosenManualTag = if (snap.globalSelectionMode == SelectionMode.MANUAL) {
-                snap.nodes.firstOrNull { it.nodeId == snap.manualNodeId }?.tag
+                snap.manualNodeId
             } else {
                 null
             }
-            val configNodes = if (evalNodes.isNotEmpty()) {
-                val manualMatch = snap.manualNodeId?.let { id -> snap.nodes.firstOrNull { it.nodeId == id } }
-                (evalNodes + listOfNotNull(manualMatch)).distinctBy { it.nodeId }
-            } else {
-                snap.nodes
-            }
+            val configNodes = buildConfigNodes(snap, evalNodes)
             val tagByNodeId = SingBoxConfigGenerator.resolveOutboundTags(configNodes, activeTag)
             val nodeIdByTag = tagByNodeId.entries.associate { (id, tag) -> tag to id }
             val configJson = SingBoxConfigGenerator.generate(

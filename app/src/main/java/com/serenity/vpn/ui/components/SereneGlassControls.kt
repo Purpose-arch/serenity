@@ -287,6 +287,11 @@ fun SereneGlassSwitch(
         animationSpec = SereneMotion.ColorTween,
         label = "SwitchTrack",
     )
+    val checkedProgress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+        label = "SwitchCheckedProgress",
+    )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 22.dp else 0.dp,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
@@ -297,7 +302,7 @@ fun SereneGlassSwitch(
         animationSpec = spring(dampingRatio = 0.80f, stiffness = 520f),
         label = "SwitchThumbWidth",
     )
-    val effectiveOffset = if (pressed && checked) thumbOffset - 5.dp else thumbOffset
+    val effectiveOffset = (thumbOffset - (thumbWidth - 24.dp) * checkedProgress).coerceIn(0.dp, 22.dp)
 
     Box(
         modifier = modifier

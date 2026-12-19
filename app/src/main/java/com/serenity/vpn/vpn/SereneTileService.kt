@@ -9,6 +9,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.serenity.vpn.MainActivity
 import com.serenity.vpn.R
+import com.serenity.vpn.ui.i18n.localizedFor
 import java.io.File
 
 /**
@@ -112,7 +113,8 @@ class SereneTileService : TileService() {
         hasSubscriptions: Boolean,
     ) {
         val tile = qsTile ?: return
-        tile.label = getString(R.string.app_name)
+        val locCtx = localizedFor()
+        tile.label = locCtx.getString(R.string.app_name)
         tile.state = when {
             !hasSubscriptions -> Tile.STATE_UNAVAILABLE
             isActive -> Tile.STATE_ACTIVE
@@ -120,9 +122,9 @@ class SereneTileService : TileService() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = subtitleText ?: when (tile.state) {
-                Tile.STATE_ACTIVE -> getString(R.string.status_connected)
-                Tile.STATE_UNAVAILABLE -> getString(R.string.status_no_subs)
-                else -> getString(R.string.status_disconnected)
+                Tile.STATE_ACTIVE -> locCtx.getString(R.string.status_connected)
+                Tile.STATE_UNAVAILABLE -> locCtx.getString(R.string.status_no_subs)
+                else -> locCtx.getString(R.string.status_disconnected)
             }
         }
         tile.updateTile()

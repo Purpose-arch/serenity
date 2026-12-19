@@ -134,6 +134,7 @@ class SerenityStore(
                 val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
                 val persisted = runCatching { cipher.encryptToString(encoded) }.getOrDefault(encoded)
                 writeAtomic(persisted, tempFile, storeFile, backupFile)
+                updateHasNodesFlag(latest.nodes.isNotEmpty())
             }
         }
     }
