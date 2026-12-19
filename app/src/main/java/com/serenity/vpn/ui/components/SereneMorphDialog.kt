@@ -1,14 +1,12 @@
 package com.serenity.vpn.ui.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -42,19 +40,19 @@ import kotlinx.coroutines.launch
 
 /**
  * Scope provided to [SereneMorphDialog] content so action buttons (cancel/save/delete/import)
- * can trigger the reverse morph collapse back into the anchor button before invoking callbacks.
+ * can trigger the reverse collapse before invoking callbacks.
  */
 interface SereneMorphDialogScope {
     fun dismissWithMorph(afterClose: (() -> Unit)? = null)
 }
 
 /**
- * Reusable FlClash-inspired OpenContainer-style morph dialog:
- * - Expands smoothly out of [anchorBoundsInRoot] (e.g. a top-right `+` capsule button)
- * - Morphs corner radius smoothly from capsule (`42.dp`) to modal (`28.dp`)
- * - Fades the dimmed scrim in sync with expansion
- * - Fades and rises inner content slightly after the frame expands
- * - Collapses cleanly back into the anchor on scrim tap, back press, or action button
+ * Crisp, zero-wobble FlClash v0.9.4 anchored morph dialog:
+ * - Unfolds cleanly from [anchorBoundsInRoot]'s top-right corner (`TransformOrigin(1f, 0f)`)
+ *   with critically-damped [SereneMotion.AnchorMorphSpring] (zero rubbery overshoot)
+ * - Morphs corner radius smoothly (`22.dp -> 28.dp`)
+ * - Smoothly fades scrim & content in sync
+ * - Folds cleanly back into the corner on close
  */
 @Composable
 fun SereneMorphDialog(
@@ -76,10 +74,7 @@ fun SereneMorphDialog(
     LaunchedEffect(Unit) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = 0.80f,
-                stiffness = 340f,
-            ),
+            animationSpec = SereneMotion.AnchorMorphSpring,
         )
     }
 
@@ -92,7 +87,7 @@ fun SereneMorphDialog(
                     progress.animateTo(
                         targetValue = 0f,
                         animationSpec = tween(
-                            durationMillis = 210,
+                            durationMillis = 175,
                             easing = SereneMotion.ButterEase,
                         ),
                     )
@@ -103,30 +98,16 @@ fun SereneMorphDialog(
         }
     }
 
-    val p = progress.value.coerceIn(0f, 1.15f)
-    val clamped = p.coerceIn(0f, 1f)
-    val contentAlpha = ((clamped - 0.20f) / 0.65f).coerceIn(0f, 1f)
-    val cornerRadius = lerp(42.dp, 28.dp, clamped)
+    val p = progress.value.coerceIn(0f, 1f)
+    val contentAlpha = ((p - 0.12f) / 0.72f).coerceIn(0f, 1f)
+    val cornerRadius = lerp(22.dp, 28.dp, p)
 
-    val deltaX = if (anchorBoundsInRoot != null && cardSize.width > 0) {
-        val cardCenterX = cardTopLeftX + cardSize.width / 2f
-        anchorBoundsInRoot.center.x - cardCenterX
+    val shiftY = if (anchorBoundsInRoot != null && cardSize.height > 0) {
+        (anchorBoundsInRoot.bottom - cardTopLeftY).coerceIn(-220f, 0f)
     } else {
-        0f
+        -48f
     }
-    val deltaY = if (anchorBoundsInRoot != null && cardSize.height > 0) {
-        val cardCenterY = cardTopLeftY + cardSize.height / 2f
-        anchorBoundsInRoot.center.y - cardCenterY
-    } else {
-        -110f
-    }
-
-    val cardScale = if (anchorBoundsInRoot != null && cardSize.width > 0) {
-        val startScale = (anchorBoundsInRoot.width / cardSize.width).coerceIn(0.14f, 0.35f)
-        startScale + (1f - startScale) * p
-    } else {
-        0.22f + 0.78f * p
-    }
+    val cardScale = 0.86f + 0.14f * p
 
     Dialog(
         onDismissRequest = { morphScope.dismissWithMorph() },
@@ -138,7 +119,7 @@ fun SereneMorphDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.44f * clamped))
+                .background(Color.Black.copy(alpha = 0.42f * p))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -160,15 +141,14 @@ fun SereneMorphDialog(
                     }
                     .graphicsLayer {
                         transformOrigin = if (anchorBoundsInRoot != null) {
-                            TransformOrigin(0.5f, 0.5f)
+                            TransformOrigin(0.92f, 0.0f)
                         } else {
-                            TransformOrigin(0.88f, 0.12f)
+                            TransformOrigin(0.5f, 0.5f)
                         }
-                        translationX = deltaX * (1f - clamped)
-                        translationY = deltaY * (1f - clamped)
+                        translationY = shiftY * (1f - p) * 0.25f
                         scaleX = cardScale
                         scaleY = cardScale
-                        alpha = (clamped * 1.45f).coerceIn(0f, 1f)
+                        alpha = (p * 1.35f).coerceIn(0f, 1f)
                     }
                     .sereneRowSurface(
                         shape = RoundedCornerShape(cornerRadius),
@@ -178,7 +158,7 @@ fun SereneMorphDialog(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {}, // Consume taps inside card so scrim doesn't close it
+                        onClick = {},
                     )
                     .padding(padding),
             ) {

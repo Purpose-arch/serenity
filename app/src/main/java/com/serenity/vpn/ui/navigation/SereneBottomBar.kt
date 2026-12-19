@@ -2,7 +2,6 @@ package com.serenity.vpn.ui.navigation
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -43,16 +42,19 @@ import androidx.compose.ui.unit.dp
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
+import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.sereneGlass
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.tanh
 import kotlinx.coroutines.launch
 
 /**
- * Floating icons-only Liquid Glass bottom navigation capsule.
- * Uses [onSizeChanged] (zero subcomposition unlike BoxWithConstraints) and defers
- * all spring/drag reads into [offset] and [graphicsLayer] for locked 120fps transitions.
+ * Floating Liquid Glass bottom navigation capsule matching FlClash v0.9.4:
+ * Uses dual-edge asymmetric springs (`leftEdge` & `rightEdge`) so the active pill
+ * physically elongates across the bar during tab switches (leading edge rushes ahead,
+ * trailing edge catches up cleanly) — locked 120fps via deferred layout reads.
  */
 @Composable
 fun SereneBottomBar(
@@ -76,34 +78,35 @@ fun SereneBottomBar(
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
     var hoveredIndex by remember { mutableIntStateOf(selectedIndex) }
-    var barPullX by remember { mutableFloatStateOf(0f) }
 
-    val animFraction = remember { Animatable(selectedIndex.toFloat()) }
-    val pillSpring = remember { spring<Float>(dampingRatio = 0.80f, stiffness = 480f) }
+    val leftEdge = remember { Animatable(selectedIndex.toFloat()) }
+    val rightEdge = remember { Animatable(selectedIndex.toFloat() + 1f) }
+
+    val leadSpring = remember { spring<Float>(dampingRatio = 0.88f, stiffness = 540f) }
+    val trailSpring = remember { spring<Float>(dampingRatio = 0.86f, stiffness = 270f) }
 
     LaunchedEffect(selectedIndex, isDragging) {
         if (!isDragging) {
             hoveredIndex = selectedIndex
-            animFraction.animateTo(
-                targetValue = selectedIndex.toFloat(),
-                animationSpec = pillSpring,
-            )
+            val targetLeft = selectedIndex.toFloat()
+            val targetRight = targetLeft + 1f
+            val movingRight = targetLeft >= leftEdge.value
+            launch {
+                leftEdge.animateTo(
+                    targetValue = targetLeft,
+                    animationSpec = if (movingRight) trailSpring else leadSpring,
+                )
+            }
+            launch {
+                rightEdge.animateTo(
+                    targetValue = targetRight,
+                    animationSpec = if (movingRight) leadSpring else trailSpring,
+                )
+            }
         }
     }
 
     val activeIdx = if (isDragging) hoveredIndex else selectedIndex
-    val pillScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.07f else 1f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 480f),
-        label = "BarPillScale",
-    )
-    val animatedBarPull by animateFloatAsState(
-        targetValue = if (isDragging) barPullX else 0f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 440f),
-        label = "BarPull",
-    )
-
-    val maxPullPx = with(density) { 7.dp.toPx() }
     val dragSlopPx = with(density) { 6.dp.toPx() }
 
     Box(
@@ -113,9 +116,6 @@ fun SereneBottomBar(
                 horizontal = SereneTokens.BottomBarMarginH,
                 vertical = SereneTokens.BottomBarMarginV,
             )
-            .graphicsLayer {
-                translationX = animatedBarPull
-            }
             .height(SereneTokens.BottomBarHeight)
             .sereneGlass(
                 shape = SereneShapes.Capsule,
@@ -130,7 +130,6 @@ fun SereneBottomBar(
             .padding(SereneTokens.BottomBarPadding),
     ) {
         val slotWidthPx = if (innerWidthPx > 0) (innerWidthPx.toFloat() / count) else 1f
-        val slotWidthDp = with(density) { slotWidthPx.toDp() }
 
         Box(
             modifier = Modifier
@@ -146,8 +145,7 @@ fun SereneBottomBar(
                         var releasedNormally = false
                         val initIdx = (down.position.x / slot).toInt().coerceIn(0, count - 1)
                         hoveredIndex = initIdx
-                        dragFraction = animFraction.value
-                        barPullX = 0f
+                        dragFraction = leftEdge.value
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -162,11 +160,8 @@ fun SereneBottomBar(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                                 if (moved) {
-                                    val dx = change.position.x - startX
-                                    barPullX = maxPullPx * tanh((dx / (slot * 1.6f)).toDouble()).toFloat()
-
                                     val f = ((change.position.x / slot) - 0.5f)
-                                        .coerceIn(-0.06f, (count - 1) + 0.06f)
+                                        .coerceIn(0f, (count - 1).toFloat())
                                     dragFraction = f
                                     val nextIdx = (change.position.x / slot).toInt().coerceIn(0, count - 1)
                                     if (nextIdx != hoveredIndex) {
@@ -180,9 +175,11 @@ fun SereneBottomBar(
                             val finalIdx = hoveredIndex.coerceIn(0, count - 1)
                             val wasDragging = moved
                             val releaseFrac = dragFraction.coerceIn(0f, (count - 1).toFloat())
-                            barPullX = 0f
                             if (wasDragging) {
-                                scope.launch { animFraction.snapTo(releaseFrac) }
+                                scope.launch {
+                                    leftEdge.snapTo(releaseFrac)
+                                    rightEdge.snapTo(releaseFrac + 1f)
+                                }
                             }
                             isDragging = false
                             if (releasedNormally) {
@@ -197,22 +194,17 @@ fun SereneBottomBar(
                 },
         ) {
             if (innerWidthPx > 0) {
+                val curLeft = if (isDragging) dragFraction else leftEdge.value
+                val curRight = if (isDragging) dragFraction + 1f else rightEdge.value
+                val safeLeft = min(curLeft, curRight - 0.2f).coerceIn(0f, count.toFloat())
+                val safeRight = max(curRight, curLeft + 0.2f).coerceIn(0f, count.toFloat())
+                val pillWidthDp = with(density) { ((safeRight - safeLeft) * slotWidthPx).toDp() }
+
                 Box(
                     modifier = Modifier
-                        .offset {
-                            val frac = if (isDragging) dragFraction else animFraction.value
-                            IntOffset((frac * slotWidthPx).roundToInt(), 0)
-                        }
-                        .width(slotWidthDp)
+                        .offset { IntOffset((safeLeft * slotWidthPx).roundToInt(), 0) }
+                        .width(pillWidthDp)
                         .fillMaxHeight()
-                        .graphicsLayer {
-                            val frac = if (isDragging) dragFraction else animFraction.value
-                            val delta = abs(frac - selectedIndex.toFloat()).coerceIn(0f, 1.0f)
-                            val stretch = (if (isDragging) 0.08f + delta * 0.10f else delta * 0.12f)
-                                .coerceIn(0f, 0.22f)
-                            scaleX = pillScale + stretch * 0.40f
-                            scaleY = pillScale - stretch * 0.10f
-                        }
                         .sereneGlass(
                             shape = SereneShapes.Capsule,
                             fillColor = palette.accentSoft,
@@ -232,17 +224,8 @@ fun SereneBottomBar(
                     val isActive = index == activeIdx
                     val tint by animateColorAsState(
                         targetValue = if (isActive) palette.accent else palette.textSecondary,
-                        animationSpec = tween(140),
+                        animationSpec = tween(160, easing = SereneMotion.ButterEase),
                         label = "NavIconTint",
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = when {
-                            isActive && isDragging -> 1.18f
-                            isActive -> 1.08f
-                            else -> 0.96f
-                        },
-                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 480f),
-                        label = "NavIconScale",
                     )
                     Box(
                         modifier = Modifier
@@ -254,12 +237,7 @@ fun SereneBottomBar(
                             imageVector = tab.icon,
                             contentDescription = stringResource(tab.labelRes),
                             tint = tint,
-                            modifier = Modifier
-                                .size(SereneTokens.IconNav)
-                                .graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                },
+                            modifier = Modifier.size(SereneTokens.IconNav),
                         )
                     }
                 }

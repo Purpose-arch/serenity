@@ -193,10 +193,10 @@ fun ServersScreen(
     val heroPulse = remember { Animatable(1f) }
     LaunchedEffect(selectedNodeId) {
         if (selectedNodeId != null) {
-            heroPulse.snapTo(0.975f)
+            heroPulse.snapTo(0.992f)
             heroPulse.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.62f, stiffness = 460f),
+                animationSpec = SereneMotion.PanelSpring,
             )
         }
     }
@@ -518,12 +518,12 @@ fun ServersScreen(
                         val rowInteraction = remember { MutableInteractionSource() }
                         val rowPressed by rowInteraction.collectIsPressedAsState()
                         val rowScale by animateFloatAsState(
-                            targetValue = if (rowPressed) 0.978f else 1f,
+                            targetValue = if (rowPressed) 0.988f else 1f,
                             animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
                             label = "ServerRowScale_${node.nodeId}",
                         )
                         val flagScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.09f else 1f,
+                            targetValue = if (isSelected) 1.02f else 1f,
                             animationSpec = spring(dampingRatio = 0.62f, stiffness = 440f),
                             label = "ServerFlagScale_${node.nodeId}",
                         )

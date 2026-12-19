@@ -2,7 +2,6 @@ name: Android CI/CD
 
 on:
   push:
-    branches: [ main ]
     tags: [ "v*" ]
   pull_request:
     branches: [ main ]
@@ -93,7 +92,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'rc') }}
+          make_latest: ${{ (contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'rc')) && 'false' || 'true' }}
           generate_release_notes: true
           files: |
             dist/*.apk
             dist/SHA256SUMS.txt
+
+      - name: Delete old beta pre-releases
+        if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, 'beta')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT_TAG="${GITHUB_REF_NAME}"
+          OLD_TAGS=$(gh release list --limit 100 --json tagName,isPrerelease \
+            --jq ".[] | select(.isPrerelease == true and .tagName != \"${CURRENT_TAG}\") | .tagName")
+          for TAG in $OLD_TAGS; do
+            echo "Deleting old beta pre-release: $TAG"
+            gh release delete "$TAG" --yes --cleanup-tag || true
+          done

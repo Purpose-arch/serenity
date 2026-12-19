@@ -224,9 +224,19 @@ private fun SerenityRoot(
 
     val bgColor by animateColorAsState(
         targetValue = palette.background,
-        animationSpec = tween(280, easing = com.serenity.vpn.ui.components.SereneMotion.ButterEase),
+        animationSpec = tween(240, easing = com.serenity.vpn.ui.components.SereneMotion.ButterEase),
         label = "RootBgColor",
     )
+
+    // Exact FlClash v0.9.4 horizontal carousel tab transition:
+    // solid, full-opacity screens slide side-by-side driven by one shared spring.
+    val tabPosition = remember { androidx.compose.animation.core.Animatable(selectedTab.ordinal.toFloat()) }
+    androidx.compose.runtime.LaunchedEffect(selectedTab) {
+        tabPosition.animateTo(
+            targetValue = selectedTab.ordinal.toFloat(),
+            animationSpec = com.serenity.vpn.ui.components.SereneMotion.TabSlideSpring,
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -242,39 +252,17 @@ private fun SerenityRoot(
                 SereneTab.entries.forEach { tab ->
                     if (tab !in visitedTabs) return@forEach
                     val isSelected = selectedTab == tab
-                    val alpha by animateFloatAsState(
-                        targetValue = if (isSelected) 1f else 0f,
-                        animationSpec = tween(
-                            durationMillis = if (isSelected) 240 else 140,
-                            easing = com.serenity.vpn.ui.components.SereneMotion.ButterEase,
-                        ),
-                        label = "TabAlpha_${tab.name}",
-                    )
-                    val scale by animateFloatAsState(
-                        targetValue = if (isSelected) 1f else 0.962f,
-                        animationSpec = com.serenity.vpn.ui.components.SereneMotion.PanelSpring,
-                        label = "TabScale_${tab.name}",
-                    )
-                    val offsetSign = when {
-                        isSelected -> 0f
-                        tab.ordinal < selectedTab.ordinal -> -1f
-                        else -> 1f
-                    }
-                    val slideFraction by animateFloatAsState(
-                        targetValue = offsetSign,
-                        animationSpec = com.serenity.vpn.ui.components.SereneMotion.PanelSpring,
-                        label = "TabSlide_${tab.name}",
-                    )
 
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .zIndex(if (isSelected) 1f else 0f)
                             .graphicsLayer {
-                                this.alpha = alpha
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = slideFraction * size.width * 0.048f
+                                val delta = tab.ordinal.toFloat() - tabPosition.value
+                                val absDelta = kotlin.math.abs(delta)
+                                // Keep outgoing & incoming tabs solid (alpha = 1f) while gliding side-by-side
+                                alpha = if (absDelta >= 1.05f) 0f else 1f
+                                translationX = delta * size.width
                             }
                             .then(
                                 if (!isSelected) {
