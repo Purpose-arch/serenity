@@ -1,7 +1,6 @@
 package com.serenity.vpn.ui.navigation
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,8 +40,8 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -61,23 +61,22 @@ import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.sereneGlass
 import kotlin.math.abs
 import kotlin.math.max
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * Floating Liquid Glass bottom navigation dock with fluid spring physics
- * and optical lens refraction:
+ * Floating Liquid Glass bottom navigation dock with exact dual-clip lens rendering:
  *
- * - **Elastic press swell & rubber-band overdrag** (`_swell`, `_stretch`) across the whole dock.
- * - **Lifted Liquid Glass droplet lens** (`_lift`): even a quick tap latches the lens upward
- *   past `0.975f` before settling back down into the resting tinted platter.
- * - **Velocity-driven jelly squash & stretch** (`_jelly`): fast slides stretch the lens wide and
- *   low; braking squashes it smoothly with exact `tanh` saturation.
- * - **Interactive touch glow** (`_touchGlow`): lights the bar under the finger and spreads out
- *   on release.
- * - **Dual-layer clipped tint & magnification**: icons and labels under the moving lens are
- *   clipped to the exact capsule contour, tinted to the accent color, and magnified by `16% * lift`
- *   so destinations morph pixel-by-pixel along the glass edge.
- * - **Zero top hairline artifact**: clean curved optical rim all the way around.
+ * - **Zero double-text**: base muted icons/labels are clipped with an even-odd inverse
+ *   path *outside* the pill capsule, while accented icons/labels are clipped *inside*
+ *   the pill capsule and magnified by `1 + 0.16 * lift`. No pixel is ever drawn twice.
+ * - **Clean lift transition**: resting state shows a soft neutral platter; pressing or
+ *   dragging smoothly clears the platter into a lifted clear glass lens with a soft shadow.
+ * - **Uninterrupted spring physics**: `snapshotFlow` drives the jelly oscillator and
+ *   snap-latch lift drop without cancelling running animations.
+ * - **Immediate drag response**: tracked single-job spring updates follow the finger
+ *   across tabs with rubber-band edge overdrag and 100ms fling projection.
  */
 @Composable
 fun SereneBottomBar(
@@ -98,7 +97,7 @@ fun SereneBottomBar(
     val lastIndex = (count - 1).coerceAtLeast(0)
     val selectedIndex = tabs.indexOf(selectedTab).coerceIn(0, lastIndex)
 
-    // Core dock spring state
+    // Core spring animatables
     val lensPos = remember { Animatable(selectedIndex.toFloat()) }
     val lift = remember { Animatable(0f) }
     val swell = remember { Animatable(0f) }
@@ -114,34 +113,57 @@ fun SereneBottomBar(
     var lastLensVelocity by remember { mutableFloatStateOf(0f) }
     var dropPending by remember { mutableStateOf(false) }
 
-    // Reusable path for zero-allocation clipping inside drawWithContent
-    val lensClipPath = remember { Path() }
+    // Single-owner animation jobs so drag events never pile up competing springs
+    val lensJobRef = remember { mutableStateOf<Job?>(null) }
+    val stretchJobRef = remember { mutableStateOf<Job?>(null) }
+    val liftJobRef = remember { mutableStateOf<Job?>(null) }
+    val jellyJobRef = remember { mutableStateOf<Job?>(null) }
 
-    // Jelly oscillator driven by lens velocity & deceleration
-    LaunchedEffect(lensPos.velocity) {
-        val v = lensPos.velocity
-        val accel = (v - lastLensVelocity) * 60f
-        lastLensVelocity = v
-        val target = SereneDockPhysics.jellyTarget(v, accel)
-        if (abs(target - jelly.targetValue) > 0.008f) {
-            jelly.animateTo(target, SereneDockPhysics.JellySpring)
-        }
+    // Reusable paths for zero-allocation clipping inside drawWithContent
+    val lensClipPath = remember { Path() }
+    val outsideClipPath = remember { Path() }
+
+    // Observe lens velocity without restarting on every frame
+    LaunchedEffect(Unit) {
+        snapshotFlow { lensPos.velocity }
+            .collect { v ->
+                val accel = (v - lastLensVelocity) * 60f
+                lastLensVelocity = v
+                val target = SereneDockPhysics.jellyTarget(v, accel)
+                if (abs(target - jelly.targetValue) > 0.01f) {
+                    jellyJobRef.value?.cancel()
+                    jellyJobRef.value = scope.launch {
+                        jelly.animateTo(target, SereneDockPhysics.JellySpring)
+                    }
+                }
+            }
     }
 
     // Keep lens aligned when selectedTab changes externally (e.g. tapping Home server card)
     LaunchedEffect(selectedIndex) {
         if (!isPressed && !isDragging) {
             hoveredIndex = selectedIndex
-            lensPos.animateTo(selectedIndex.toFloat(), SereneDockPhysics.TravelSpring)
+            lensJobRef.value?.cancel()
+            lensJobRef.value = scope.launch {
+                lensPos.animateTo(selectedIndex.toFloat(), SereneDockPhysics.TravelSpring)
+            }
         }
     }
 
-    // Snap-latch: a quick tap still lifts the lens all the way before dropping
-    LaunchedEffect(lift.value, lensPos.value, dropPending, isPressed) {
-        if (dropPending && !isPressed && lift.value >= SereneDockPhysics.LiftSnapThreshold) {
-            if (abs(lensPos.targetValue - lensPos.value) <= SereneDockPhysics.LiftReleaseTolerance) {
+    // Snap-latch: a quick tap still lifts the lens all the way before dropping smoothly
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            Triple(dropPending && !isPressed, lift.value, abs(lensPos.targetValue - lensPos.value))
+        }.collectLatest { (readyToDrop, currentLift, distance) ->
+            if (readyToDrop &&
+                currentLift >= SereneDockPhysics.LiftSnapThreshold &&
+                distance <= SereneDockPhysics.LiftReleaseTolerance
+            ) {
                 dropPending = false
-                lift.animateTo(0f, SereneDockPhysics.LiftSpring)
+                liftJobRef.value?.cancel()
+                liftJobRef.value = scope.launch {
+                    lift.animateTo(0f, SereneDockPhysics.LiftSpring)
+                }
             }
         }
     }
@@ -149,16 +171,17 @@ fun SereneBottomBar(
     val dragSlopPx = with(density) { 6.dp.toPx() }
     val glowReachPx = with(density) { SereneDockPhysics.GlowReachDp.dp.toPx() }
     val lensGrowthPx = with(density) { SereneDockPhysics.LensGrowthDp.dp.toPx() }
-    val rimWidthPx = with(density) { 0.9.dp.toPx() }
-    val chromaticPx = with(density) { 1.1.dp.toPx() }
+    val rimWidthPx = with(density) { 0.8.dp.toPx() }
+    val shadowOffsetPx = with(density) { 4.dp.toPx() }
 
+    // Resting platter matches iOS/glass tab bar: subtle recessed neutral pill
     val restingPlatterColor = if (palette.isDark) {
-        Color.White.copy(alpha = 0.11f)
+        Color.White.copy(alpha = 0.13f)
     } else {
-        Color.Black.copy(alpha = 0.075f)
+        Color.Black.copy(alpha = 0.08f)
     }
     val glassShadowColor = if (palette.isDark) {
-        Color.Black.copy(alpha = 0.42f)
+        Color.Black.copy(alpha = 0.44f)
     } else {
         Color.Black.copy(alpha = 0.12f)
     }
@@ -173,10 +196,8 @@ fun SereneBottomBar(
             .graphicsLayer {
                 val growth = SereneDockPhysics.pressGrowth(size.width) * swell.value
                 val stretchPx = stretch.value
-                val scaleX = (1f + growth) * (1f + abs(stretchPx) / max(size.width, 1f) * SereneDockPhysics.PullStretchFactor)
-                val scaleY = 1f + growth * 0.92f
-                this.scaleX = scaleX
-                this.scaleY = scaleY
+                scaleX = (1f + growth) * (1f + abs(stretchPx) / max(size.width, 1f) * SereneDockPhysics.PullStretchFactor)
+                scaleY = 1f + growth * 0.92f
                 translationX = stretchPx
             }
             .shadow(
@@ -196,7 +217,6 @@ fun SereneBottomBar(
                 drawTopHairline = false,
             )
             .drawBehind {
-                // Interactive touch glow lighting the bar under the finger
                 val g = glowAlpha.value
                 if (g > 0.004f) {
                     val reach = glowReachPx * (1f + SereneDockPhysics.GlowSpreadGrowth * glowSpread.value)
@@ -239,10 +259,14 @@ fun SereneBottomBar(
                         glowCenter = down.position
 
                         scope.launch { swell.animateTo(1f, SereneDockPhysics.PressSpring) }
-                        scope.launch { lift.animateTo(1f, SereneDockPhysics.LiftSpring) }
+                        liftJobRef.value?.cancel()
+                        liftJobRef.value = scope.launch { lift.animateTo(1f, SereneDockPhysics.LiftSpring) }
                         scope.launch { glowSpread.snapTo(0f) }
                         scope.launch { glowAlpha.animateTo(1f, SereneDockPhysics.GlowInSpring) }
-                        scope.launch { lensPos.animateTo(initIdx.toFloat(), SereneDockPhysics.TravelSpring) }
+                        lensJobRef.value?.cancel()
+                        lensJobRef.value = scope.launch {
+                            lensPos.animateTo(initIdx.toFloat(), SereneDockPhysics.TravelSpring)
+                        }
 
                         try {
                             while (true) {
@@ -268,7 +292,10 @@ fun SereneBottomBar(
                                     val overshoot = change.position.x - change.position.x.coerceIn(0f, width)
                                     val maxPull = size.height * SereneDockPhysics.PullLimitRatio
                                     val rubberX = SereneDockPhysics.rubberBand(overshoot, maxPull)
-                                    scope.launch { stretch.animateTo(rubberX, SereneDockPhysics.TrackSpring) }
+                                    stretchJobRef.value?.cancel()
+                                    stretchJobRef.value = scope.launch {
+                                        stretch.animateTo(rubberX, SereneDockPhysics.TrackSpring)
+                                    }
 
                                     val rawPos = (change.position.x / slot) - 0.5f
                                     val boundedPos = when {
@@ -279,7 +306,10 @@ fun SereneBottomBar(
                                         )
                                         else -> rawPos
                                     }
-                                    scope.launch { lensPos.animateTo(boundedPos, SereneDockPhysics.FollowSpring) }
+                                    lensJobRef.value?.cancel()
+                                    lensJobRef.value = scope.launch {
+                                        lensPos.animateTo(boundedPos, SereneDockPhysics.FollowSpring)
+                                    }
 
                                     val nextIdx = (change.position.x / slot).toInt().coerceIn(0, lastIndex)
                                     if (nextIdx != hoveredIndex) {
@@ -313,9 +343,15 @@ fun SereneBottomBar(
                             isDragging = false
                             dropPending = true
 
-                            scope.launch { lensPos.animateTo(targetIdx.toFloat(), SereneDockPhysics.TravelSpring) }
+                            lensJobRef.value?.cancel()
+                            lensJobRef.value = scope.launch {
+                                lensPos.animateTo(targetIdx.toFloat(), SereneDockPhysics.TravelSpring)
+                            }
                             scope.launch { swell.animateTo(0f, SereneDockPhysics.PressSpring) }
-                            scope.launch { stretch.animateTo(0f, SereneDockPhysics.PressSpring) }
+                            stretchJobRef.value?.cancel()
+                            stretchJobRef.value = scope.launch {
+                                stretch.animateTo(0f, SereneDockPhysics.PressSpring)
+                            }
                             scope.launch { glowAlpha.animateTo(0f, SereneDockPhysics.GlowOutSpring) }
                             scope.launch { glowSpread.animateTo(1f, SereneDockPhysics.GlowOutSpring) }
 
@@ -331,7 +367,8 @@ fun SereneBottomBar(
                 }
                 .drawBehind {
                     val slotW = size.width / count
-                    val l = lift.value.coerceIn(0f, 1.25f)
+                    val l = lift.value.coerceIn(0f, 1.2f)
+                    val liftedClamped = l.coerceIn(0f, 1f)
                     val j = jelly.value
                     val pos = lensPos.value
 
@@ -345,94 +382,103 @@ fun SereneBottomBar(
                     val topLeft = Offset(left, top)
                     val pillSize = Size(lensW, lensH)
 
-                    // Soft lifted shadow beneath the glass droplet
-                    if (l > 0.02f) {
+                    // Soft drop shadow when lens lifts off the dock
+                    if (liftedClamped > 0.02f) {
                         drawRoundRect(
-                            color = Color.Black.copy(alpha = (if (palette.isDark) 0.28f else 0.12f) * l.coerceIn(0f, 1f)),
-                            topLeft = Offset(left, top + 3.dp.toPx() * l),
+                            color = Color.Black.copy(
+                                alpha = (if (palette.isDark) 0.30f else 0.11f) * liftedClamped,
+                            ),
+                            topLeft = Offset(left, top + shadowOffsetPx * liftedClamped),
                             size = pillSize,
                             cornerRadius = cr,
                         )
                     }
 
-                    // 1) Resting platter (soft neutral pill) fades cleanly into raised clear lens
-                    val platterAlpha = (1f - l.coerceIn(0f, 1f)) * 1f
-                    if (platterAlpha > 0.01f) {
+                    // 1) Resting neutral platter — clears cleanly as the lens lifts
+                    val platterAlpha = restingPlatterColor.alpha * (1f - liftedClamped)
+                    if (platterAlpha > 0.005f) {
                         drawRoundRect(
-                            color = restingPlatterColor.copy(alpha = restingPlatterColor.alpha * platterAlpha),
+                            color = restingPlatterColor.copy(alpha = platterAlpha),
                             topLeft = topLeft,
                             size = pillSize,
                             cornerRadius = cr,
                         )
                     }
 
-                    // 2) Raised Liquid Glass body fill (clearer in middle, refracting edge glow)
-                    val lensFillAlpha = (0.10f + 0.10f * l).coerceIn(0f, 0.28f)
-                    drawRoundRect(
-                        color = if (palette.isDark) {
-                            palette.accent.copy(alpha = lensFillAlpha * (1f - 0.35f * l.coerceIn(0f, 1f)))
-                        } else {
-                            Color.White.copy(alpha = 0.52f + 0.26f * l.coerceIn(0f, 1f))
-                        },
-                        topLeft = topLeft,
-                        size = pillSize,
-                        cornerRadius = cr,
-                    )
-
-                    // 3) Subtle vertical optical curvature sheen (no straight hairline stripe!)
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            0f to Color.White.copy(alpha = (if (palette.isDark) 0.16f else 0.36f) * (0.4f + 0.6f * l.coerceIn(0f, 1f))),
-                            0.38f to Color.Transparent,
-                            0.75f to Color.Transparent,
-                            1f to Color.White.copy(alpha = (if (palette.isDark) 0.08f else 0.14f) * l.coerceIn(0f, 1f)),
-                            startY = top,
-                            endY = top + lensH,
-                        ),
-                        topLeft = topLeft,
-                        size = pillSize,
-                        cornerRadius = cr,
-                    )
-
-                    // 4) Chromatic dispersion rim flash when lifted
-                    if (l > 0.05f) {
-                        val dispAlpha = 0.20f * l.coerceIn(0f, 1f)
+                    // 2) Clear lifted glass droplet fill + subtle vertical sheen
+                    if (liftedClamped > 0.01f) {
                         drawRoundRect(
-                            color = Color(0xFF4FC3F7).copy(alpha = dispAlpha),
-                            topLeft = Offset(left - chromaticPx * 0.45f, top),
+                            color = if (palette.isDark) {
+                                Color.White.copy(alpha = 0.07f * liftedClamped)
+                            } else {
+                                Color.White.copy(alpha = 0.68f * liftedClamped)
+                            },
+                            topLeft = topLeft,
                             size = pillSize,
                             cornerRadius = cr,
-                            style = Stroke(width = rimWidthPx),
                         )
                         drawRoundRect(
-                            color = Color(0xFFFF8A65).copy(alpha = dispAlpha * 0.6f),
-                            topLeft = Offset(left + chromaticPx * 0.45f, top),
+                            brush = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = (if (palette.isDark) 0.18f else 0.34f) * liftedClamped),
+                                0.42f to Color.Transparent,
+                                1f to Color.White.copy(alpha = (if (palette.isDark) 0.08f else 0.12f) * liftedClamped),
+                                startY = top,
+                                endY = top + lensH,
+                            ),
+                            topLeft = topLeft,
+                            size = pillSize,
+                            cornerRadius = cr,
+                        )
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = (if (palette.isDark) 0.42f else 0.90f) * liftedClamped),
+                                    Color.White.copy(alpha = (if (palette.isDark) 0.12f else 0.32f) * liftedClamped),
+                                ),
+                                startY = top,
+                                endY = top + lensH,
+                            ),
+                            topLeft = topLeft,
                             size = pillSize,
                             cornerRadius = cr,
                             style = Stroke(width = rimWidthPx),
                         )
                     }
-
-                    // 5) Crisp curved outer rim following the full rounded capsule
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (palette.isDark) 0.34f + 0.28f * l.coerceIn(0f, 1f) else 0.92f),
-                                palette.accent.copy(alpha = 0.22f + 0.22f * l.coerceIn(0f, 1f)),
-                            ),
-                            startY = top,
-                            endY = top + lensH,
-                        ),
-                        topLeft = topLeft,
-                        size = pillSize,
-                        cornerRadius = cr,
-                        style = Stroke(width = rimWidthPx),
-                    )
                 },
         ) {
-            // Base muted layer (all tabs rendered in textSecondary)
+            // 1) OUTSIDE layer: muted icons/labels clipped with EvenOdd *outside* the pill.
+            //    This completely prevents double-drawing / ghosted labels under the glass lens.
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        val slotW = size.width / count
+                        val l = lift.value.coerceIn(0f, 1.2f)
+                        val j = jelly.value
+                        val pos = lensPos.value
+
+                        val growth = lensGrowthPx * l * 0.55f
+                        val lensW = (slotW + growth) * (1f + j)
+                        val lensH = (size.height + growth * 0.65f) * (1f - j * SereneDockPhysics.JellyAspectRatio * 0.45f)
+                        val centerX = (pos + 0.5f) * slotW
+                        val left = centerX - lensW / 2f
+                        val top = (size.height - lensH) / 2f
+                        val cr = CornerRadius(lensH / 2f, lensH / 2f)
+
+                        outsideClipPath.reset()
+                        outsideClipPath.fillType = PathFillType.EvenOdd
+                        outsideClipPath.addRect(Rect(0f, 0f, size.width, size.height))
+                        outsideClipPath.addRoundRect(
+                            RoundRect(
+                                rect = Rect(left, top, left + lensW, top + lensH),
+                                cornerRadius = cr,
+                            ),
+                        )
+
+                        clipPath(outsideClipPath) {
+                            this@drawWithContent.drawContent()
+                        }
+                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 tabs.forEach { tab ->
@@ -447,14 +493,14 @@ fun SereneBottomBar(
                 }
             }
 
-            // Dual-layer Liquid Glass lens overlay: clipped to the exact moving capsule,
-            // magnified by 1 + 0.16 * lift, and tinted strictly in accent color.
+            // 2) INSIDE layer: accent icons/labels clipped strictly *inside* the pill contour
+            //    and magnified by `1 + 0.16 * lift`.
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
                         val slotW = size.width / count
-                        val l = lift.value.coerceIn(0f, 1.25f)
+                        val l = lift.value.coerceIn(0f, 1.2f)
                         val j = jelly.value
                         val pos = lensPos.value
 
