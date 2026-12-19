@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,12 +43,10 @@ fun EditSubscriptionDialog(
         anchorBoundsInRoot = anchorBoundsInRoot,
         onDismissStart = onDismissStart,
         onDismiss = onDismiss,
-        maxWidth = 360.dp,
-    ) { requestClose ->
+        cardModifier = Modifier.widthIn(max = 360.dp),
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(SereneDialogTokens.DialogPadding),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap),
         ) {
             Text(
@@ -98,19 +96,19 @@ fun EditSubscriptionDialog(
                 horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
             ) {
                 DialogFooterGhostButton(
-                    label = stringResource(R.string.action_cancel).lowercase(),
-                    onClick = requestClose,
+                    text = stringResource(R.string.action_cancel).lowercase(),
+                    color = palette.textSecondary,
+                    onClick = { dismissWithMorph() },
                     modifier = Modifier.weight(1f),
                 )
                 DialogFooterPrimaryButton(
-                    label = stringResource(R.string.action_save).lowercase(),
+                    text = stringResource(R.string.action_save).lowercase(),
+                    enabled = canSave,
                     onClick = {
                         if (canSave) {
-                            onSave(title.trim(), url.trim())
-                            requestClose()
+                            dismissWithMorph { onSave(title.trim(), url.trim()) }
                         }
                     },
-                    enabled = canSave,
                     modifier = Modifier.weight(1f),
                 )
             }

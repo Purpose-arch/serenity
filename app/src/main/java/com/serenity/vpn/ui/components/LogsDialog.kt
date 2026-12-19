@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -24,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -66,12 +68,10 @@ fun LogsDialog(
         anchorBoundsInRoot = anchorBoundsInRoot,
         onDismissStart = onDismissStart,
         onDismiss = onDismiss,
-        maxWidth = 380.dp,
-    ) { requestClose ->
+        cardModifier = Modifier.widthIn(max = 380.dp),
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(SereneDialogTokens.DialogPadding),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap),
         ) {
             Row(
@@ -143,13 +143,16 @@ fun LogsDialog(
                 horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
             ) {
                 DialogFooterGhostButton(
-                    label = stringResource(R.string.action_clear).lowercase(),
-                    onClick = onClear,
-                    enabled = entries.isNotEmpty(),
-                    modifier = Modifier.weight(1f),
+                    text = stringResource(R.string.action_clear).lowercase(),
+                    color = palette.danger,
+                    onClick = { if (entries.isNotEmpty()) onClear() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer { alpha = if (entries.isNotEmpty()) 1f else 0.42f },
                 )
                 DialogFooterGhostButton(
-                    label = stringResource(R.string.action_copy).lowercase(),
+                    text = stringResource(R.string.action_copy).lowercase(),
+                    color = palette.textSecondary,
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("serenity_logs", fullText))
@@ -158,8 +161,9 @@ fun LogsDialog(
                     modifier = Modifier.weight(1f),
                 )
                 DialogFooterPrimaryButton(
-                    label = stringResource(R.string.action_cancel).lowercase(),
-                    onClick = requestClose,
+                    text = stringResource(R.string.action_cancel).lowercase(),
+                    enabled = true,
+                    onClick = { dismissWithMorph() },
                     modifier = Modifier.weight(1f),
                 )
             }
