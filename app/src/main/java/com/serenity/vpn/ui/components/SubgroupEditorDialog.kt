@@ -230,7 +230,7 @@ fun SubgroupEditorDialog(
         cardModifier = Modifier.heightIn(max = 640.dp),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap),
         ) {
             // Header + live match pill + slim progress track
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -561,7 +561,9 @@ fun SubgroupEditorDialog(
 
             // Sticky footer
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = SereneDialogTokens.FooterTopGap),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {

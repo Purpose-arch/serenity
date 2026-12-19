@@ -98,7 +98,7 @@ fun NodeDisplayRulesDialog(
         cardModifier = Modifier.heightIn(max = 660.dp),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap),
         ) {
             // Header with tactile reset pill
             Row(
@@ -254,7 +254,7 @@ fun NodeDisplayRulesDialog(
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 SereneGlassPillChip(
                                     label = stringResource(R.string.display_show_protocol).lowercase(),
@@ -287,7 +287,9 @@ fun NodeDisplayRulesDialog(
 
             // Sticky footer
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = SereneDialogTokens.FooterTopGap),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {

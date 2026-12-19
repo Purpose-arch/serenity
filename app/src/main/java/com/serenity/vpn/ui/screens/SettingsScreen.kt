@@ -318,9 +318,13 @@ fun SettingsScreen(
             title = stringResource(R.string.settings_network_dns),
         ) {
             ToggleRow(stringResource(R.string.settings_fakeip), settings.fakeIpEnabled) { onToggleFakeIp() }
+            SettingsHairlineDivider()
             ToggleRow(stringResource(R.string.settings_anti_quic), settings.antiQuicEnabled) { onToggleAntiQuic() }
+            SettingsHairlineDivider()
             ToggleRow(stringResource(R.string.settings_tls_fragment), settings.tlsFragmentEnabled) { onToggleTlsFragment() }
+            SettingsHairlineDivider()
             ToggleRow(stringResource(R.string.settings_auto_connect), settings.autoConnectOnLaunch) { onToggleAutoConnect() }
+            SettingsHairlineDivider()
             Text(
                 text = stringResource(R.string.settings_auto_ping).lowercase(),
                 style = MaterialTheme.typography.labelMedium,
@@ -688,6 +692,17 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsHairlineDivider() {
+    val palette = LocalSerenePalette.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(0.6.dp)
+            .background(palette.rimTop.copy(alpha = 0.5f)),
+    )
+}
+
+@Composable
 private fun SettingsCard(
     title: String,
     modifier: Modifier = Modifier,
@@ -695,22 +710,28 @@ private fun SettingsCard(
 ) {
     val palette = LocalSerenePalette.current
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .sereneRowSurface(
-                shape = SereneShapes.Outer,
-                fillColor = palette.surfaceRow,
-                borderColor = palette.rimTop,
-            )
-            .padding(SereneTokens.CardPadding),
-        verticalArrangement = Arrangement.spacedBy(SereneTokens.CardInnerGap),
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = title.lowercase(),
             style = MaterialTheme.typography.titleSmall,
             color = palette.textSecondary,
+            modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset + 10.dp),
         )
-        content()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .sereneRowSurface(
+                    shape = SereneShapes.Outer,
+                    fillColor = palette.surfaceRow,
+                    borderColor = palette.rimTop,
+                )
+                .padding(SereneTokens.CardPadding),
+            verticalArrangement = Arrangement.spacedBy(SereneTokens.CardInnerGap),
+        ) {
+            content()
+        }
     }
 }
 

@@ -213,14 +213,14 @@ fun ServersScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = SereneTokens.ScreenPaddingH, vertical = SereneTokens.ScreenPaddingTop),
+            .padding(vertical = SereneTokens.ScreenPaddingTop),
         verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SereneTokens.HeaderHeight)
-                .padding(horizontal = SereneTokens.HeaderTitleInset),
+                .padding(horizontal = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -303,7 +303,7 @@ fun ServersScreen(
             }
         }
 
-        Box {
+        Box(modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH)) {
             SereneLiquidSegmentedControl(
                 items = listOf(
                     SelectionMode.AUTO_URLTEST to stringResource(R.string.mode_auto).lowercase(),
@@ -341,6 +341,7 @@ fun ServersScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = SereneTokens.ScreenPaddingH)
                         .graphicsLayer {
                             scaleX = heroPulse.value
                             scaleY = heroPulse.value
@@ -446,7 +447,8 @@ fun ServersScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = SereneTokens.ScreenPaddingH, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
         ) {
             SubgroupPill(
@@ -497,6 +499,7 @@ fun ServersScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = SereneTokens.ScreenPaddingH)
                         .sereneRowSurface(
                             shape = SereneShapes.Outer,
                             fillColor = palette.surfaceRow,
@@ -514,7 +517,12 @@ fun ServersScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = SereneTokens.BottomBarClearance),
+                    contentPadding = PaddingValues(
+                        start = SereneTokens.ScreenPaddingH,
+                        end = SereneTokens.ScreenPaddingH,
+                        top = 4.dp,
+                        bottom = SereneTokens.BottomBarClearance,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
                 ) {
                     itemsIndexed(visibleNodes, key = { _, node -> node.nodeId }) { index, node ->

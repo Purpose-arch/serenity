@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.Subscription
 import com.serenity.vpn.theme.LocalSerenePalette
@@ -108,14 +109,14 @@ fun SubscriptionsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = SereneTokens.ScreenPaddingH, vertical = SereneTokens.ScreenPaddingTop),
+            .padding(vertical = SereneTokens.ScreenPaddingTop),
         verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SereneTokens.HeaderHeight)
-                .padding(horizontal = SereneTokens.HeaderTitleInset),
+                .padding(horizontal = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -241,7 +242,7 @@ fun SubscriptionsScreen(
                         text = stateKey.removePrefix("banner:").lowercase(),
                         style = MaterialTheme.typography.labelLarge,
                         color = palette.textSecondary,
-                        modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),
+                        modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset),
                     )
                 }
                 else -> Unit
@@ -265,6 +266,7 @@ fun SubscriptionsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = SereneTokens.ScreenPaddingH)
                         .sereneRowSurface(
                             shape = SereneShapes.Outer,
                             fillColor = palette.surfaceRow,
@@ -281,7 +283,12 @@ fun SubscriptionsScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = SereneTokens.BottomBarClearance),
+                    contentPadding = PaddingValues(
+                        start = SereneTokens.ScreenPaddingH,
+                        end = SereneTokens.ScreenPaddingH,
+                        top = 4.dp,
+                        bottom = SereneTokens.BottomBarClearance,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
                 ) {
                 items(subscriptions, key = { it.id }) { sub ->
@@ -382,6 +389,13 @@ fun SubscriptionsScreen(
                                 )
                             }
                         }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(0.6.dp)
+                                .background(palette.rimTop.copy(alpha = 0.5f)),
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,20 +20,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
-import com.serenity.vpn.theme.SereneShapes
 
 /**
- * Redesigned from scratch: clean, fast, iOS/Craft-style morphing subscription import dialog.
+ * Clean, fast, iOS-style morphing subscription import dialog.
  * - Live source format badge (`https` / `uri` / `base64`).
  * - Grouped inset fields with zero Material floating-label lag.
- * - One-tap clipboard paste & clear actions.
  * - Dimmed primary button while payload is empty.
+ * - Apple iOS HIG modal spacing and padding.
  */
 @Composable
 fun AddSubscriptionDialog(
@@ -42,7 +41,6 @@ fun AddSubscriptionDialog(
     onDismissStart: (() -> Unit)? = null,
 ) {
     val palette = LocalSerenePalette.current
-    val clipboard = LocalClipboardManager.current
     var title by remember { mutableStateOf("") }
     var payload by remember { mutableStateOf("") }
 
@@ -65,7 +63,7 @@ fun AddSubscriptionDialog(
         onDismissStart = onDismissStart,
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap),
         ) {
             // Header with live detected source badge
             Row(
@@ -97,7 +95,7 @@ fun AddSubscriptionDialog(
 
             // Grouped inset form card
             DialogInsetCard(
-                contentSpacing = 10.dp,
+                contentSpacing = SereneDialogTokens.ItemGap,
             ) {
                 DialogInsetTextField(
                     value = title,
@@ -123,39 +121,27 @@ fun AddSubscriptionDialog(
                     onValueChange = { payload = it },
                     placeholder = stringResource(R.string.subs_dialog_payload_hint).lowercase(),
                     singleLine = false,
-                    minHeight = 96.dp,
+                    minHeight = 104.dp,
                     maxLines = 6,
+                    trailing = if (payload.isNotEmpty()) {
+                        {
+                            DialogMiniActionPill(
+                                label = "×",
+                                onClick = { payload = "" },
+                            )
+                        }
+                    } else {
+                        null
+                    },
                 )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (payload.isNotEmpty()) {
-                        DialogMiniActionPill(
-                            label = "×",
-                            onClick = { payload = "" },
-                        )
-                    }
-                    DialogMiniActionPill(
-                        label = stringResource(R.string.action_paste).lowercase(),
-                        onClick = {
-                            val clipText = clipboard.getText()?.text
-                            if (!clipText.isNullOrBlank()) {
-                                payload = clipText.trim()
-                            }
-                        },
-                        accent = palette.accent,
-                        active = payload.isEmpty(),
-                    )
-                }
             }
 
             // Footer
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = SereneDialogTokens.FooterTopGap),
+                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.FooterButtonGap, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(

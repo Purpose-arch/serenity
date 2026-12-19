@@ -68,10 +68,10 @@ object SereneTokens {
     val RowMinHeight = 52.dp
     val ProgressBarHeight = 4.dp
 
-    // Modal / dialog law (concentric: 28.dp outer - 12..16.dp inset -> 16.dp inner)
+    // Modal / dialog law — Apple iOS HIG spacing (16pt screen margin, 20pt inner padding, 16pt section gap)
     val DialogMarginH = 16.dp
     val DialogPadding = 20.dp
-    val DialogGap = 12.dp
+    val DialogGap = 16.dp
     val DialogRadius = 28.dp
 
     // Controls & icons (Apple HIG 44.dp minimum touch target)

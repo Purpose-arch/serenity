@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,8 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
@@ -106,46 +107,66 @@ fun AppBypassDialog(
     SereneMorphDialog(
         onDismiss = onDismiss,
         anchorBoundsInRoot = anchorBoundsInRoot,
-        cardModifier = Modifier.fillMaxHeight(0.82f),
+        cardModifier = Modifier.fillMaxHeight(0.84f),
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(SereneTokens.DialogGap),
+            verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap),
         ) {
+            // Header with selected count badge and preset pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = stringResource(R.string.bypass_title).lowercase(),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = palette.textPrimary,
-                )
-                SereneGlassPillChip(
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    SereneFadingText(
+                        text = stringResource(R.string.bypass_title).lowercase(),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                    )
+                    if (selectedPackages.isNotEmpty()) {
+                        DialogMiniActionPill(
+                            label = "${selectedPackages.size}",
+                            onClick = {},
+                            accent = palette.accent,
+                            active = true,
+                        )
+                    }
+                }
+                DialogMiniActionPill(
                     label = stringResource(R.string.bypass_preset_ru).lowercase(),
-                    selected = true,
                     onClick = onApplyRussianPreset,
+                    accent = palette.accent,
+                    active = true,
                 )
             }
 
-            OutlinedTextField(
+            // Sleek lag-free search input matching all other dialogs
+            DialogInsetTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text(stringResource(R.string.bypass_search_hint).lowercase()) },
+                placeholder = stringResource(R.string.bypass_search_hint).lowercase(),
                 singleLine = true,
-                shape = SereneShapes.Inner,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.accent,
-                    unfocusedBorderColor = palette.rimTop,
-                    focusedTextColor = palette.textPrimary,
-                    unfocusedTextColor = palette.textPrimary,
-                    focusedLabelColor = palette.accent,
-                    unfocusedLabelColor = palette.textSecondary,
-                ),
-                modifier = Modifier.fillMaxWidth(),
+                trailing = if (query.isNotEmpty()) {
+                    {
+                        DialogMiniActionPill(
+                            label = "×",
+                            onClick = { query = "" },
+                        )
+                    }
+                } else {
+                    null
+                },
             )
 
+            // Grouped inset app list
             AnimatedContent(
                 targetState = apps == null,
                 transitionSpec = {
@@ -173,11 +194,12 @@ fun AppBypassDialog(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
                     ) {
                         itemsIndexed(filtered, key = { _, app -> app.packageName }) { index, app ->
                             val checked = app.packageName in selectedPackages
-                            val innerOuter = SereneTokens.concentric(SereneTokens.DialogRadius, SereneTokens.Space12)
+                            val innerOuter = SereneShapes.InnerRadius
                             val shape = SereneShapes.expressiveGroupShape(
                                 index = index,
                                 count = filtered.size,
@@ -185,12 +207,16 @@ fun AppBypassDialog(
                                 inner = SereneShapes.GroupInnerRadius,
                             )
                             val rowBg by animateColorAsState(
-                                targetValue = if (checked) palette.accentSoft else palette.surfaceRow,
+                                targetValue = if (checked) {
+                                    palette.accentSoft
+                                } else {
+                                    palette.surfaceSubtle.copy(alpha = if (palette.isDark) 0.58f else 0.72f)
+                                },
                                 animationSpec = SereneMotion.ColorTween,
                                 label = "BypassRowBg_${app.packageName}",
                             )
                             val rowBorder by animateColorAsState(
-                                targetValue = if (checked) palette.accent.copy(alpha = 0.4f) else Color.Transparent,
+                                targetValue = if (checked) palette.accent.copy(alpha = 0.42f) else Color.Transparent,
                                 animationSpec = SereneMotion.ColorTween,
                                 label = "BypassRowBorder_${app.packageName}",
                             )
@@ -218,19 +244,24 @@ fun AppBypassDialog(
                                         shape = shape,
                                         fillColor = rowBg,
                                         borderColor = rowBorder,
+                                        borderWidth = 0.7.dp,
                                     )
                                     .clickable(
                                         interactionSource = rowInteraction,
                                         indication = null,
                                     ) { onTogglePackage(app.packageName) }
-                                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
+                                    .padding(horizontal = SereneDialogTokens.SectionPadding, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.ItemGap),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
                                     SereneFadingText(
                                         text = app.label.lowercase(),
                                         style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal,
                                         color = palette.textPrimary,
                                         maxLines = 1,
                                     )
@@ -251,11 +282,26 @@ fun AppBypassDialog(
                 }
             }
 
-            SereneGlassPrimaryButton(
-                text = stringResource(R.string.action_done, selectedPackages.size).lowercase(),
-                onClick = { dismissWithMorph() },
-                modifier = Modifier.align(Alignment.End),
-            )
+            // Unified Apple-style footer
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = SereneDialogTokens.FooterTopGap),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${filtered.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+                DialogFooterPrimaryButton(
+                    text = stringResource(R.string.action_done, selectedPackages.size).lowercase(),
+                    enabled = true,
+                    onClick = { dismissWithMorph() },
+                )
+            }
         }
     }
 }

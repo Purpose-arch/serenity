@@ -268,6 +268,7 @@ fun SereneMorphDialog(
                             val cb = cardBounds.value
                             if (cb.width > 0f && cb.height > 0f) {
                                 val frame = frameState.value
+                                val isAnimating = isClosing.value || frame.progress < 0.999
                                 val clipRadiusPx = (frame.radiusPx / frame.contentScale.coerceAtLeast(0.08f))
                                     .coerceAtLeast(0f)
                                 translationX = frame.platter.center.x - cb.center.x
@@ -275,14 +276,13 @@ fun SereneMorphDialog(
                                 scaleX = frame.contentScale
                                 scaleY = frame.contentScale
                                 shape = RoundedCornerShape(clipRadiusPx.toDp())
-                                clip = true
+                                clip = isAnimating
                                 alpha = frame.contentAlpha
                                 renderEffect = null
                             } else {
                                 alpha = 1f
                             }
                         }
-                        .clip(settledShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,

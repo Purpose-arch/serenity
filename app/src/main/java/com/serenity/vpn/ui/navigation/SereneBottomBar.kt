@@ -38,7 +38,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -106,6 +106,7 @@ fun SereneBottomBar(
 
     // Reusable paths for zero-allocation clipping inside drawWithContent
     val lensClipPath = remember { Path() }
+    val fullRectPath = remember { Path() }
     val outsideClipPath = remember { Path() }
 
     // Wake signal so the frame loop uses 0% CPU when all dock springs are at rest
@@ -218,7 +219,8 @@ fun SereneBottomBar(
                     val reach = glowReachPx * (1f + SereneDockPhysics.GlowSpreadGrowth * glowSpread.value)
                     val glowTint = if (palette.isDark) Color.White else palette.accent
                     val peak = SereneDockPhysics.GlowPeakAlpha * g * g
-                    drawRect(
+                    val cr = CornerRadius(size.height / 2f, size.height / 2f)
+                    drawRoundRect(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 glowTint.copy(alpha = peak),
@@ -228,10 +230,10 @@ fun SereneBottomBar(
                             center = glowCenter,
                             radius = reach,
                         ),
+                        cornerRadius = cr,
                     )
                 }
             }
-            .clip(SereneShapes.Capsule)
             .padding(SereneTokens.BottomBarPadding),
     ) {
         Box(
@@ -358,7 +360,8 @@ fun SereneBottomBar(
 
                     val growth = lensGrowthPx * l * 0.55f
                     val lensW = (slotW + growth) * (1f + j)
-                    val lensH = (size.height + growth * 0.65f) * (1f - j * SereneDockPhysics.JellyAspectRatio * 0.45f)
+                    val lensH = (size.height * (1f - abs(j) * SereneDockPhysics.JellyAspectRatio * 0.14f))
+                        .coerceIn(size.height * 0.72f, size.height)
                     val centerX = (pos + 0.5f) * slotW
                     val left = centerX - lensW / 2f
                     val top = (size.height - lensH) / 2f
@@ -389,7 +392,7 @@ fun SereneBottomBar(
                         )
                     }
 
-                    // 2) Clear lifted glass droplet fill + optical vertical sheen + curved rim
+                    // 2) Clear lifted glass droplet fill + smooth full-height optical sheen + curved rim
                     if (liftedClamped > 0.01f) {
                         drawRoundRect(
                             color = if (palette.isDark) {
@@ -403,8 +406,8 @@ fun SereneBottomBar(
                         )
                         drawRoundRect(
                             brush = Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = (if (palette.isDark) 0.18f else 0.34f) * liftedClamped),
-                                0.42f to Color.Transparent,
+                                0f to Color.White.copy(alpha = (if (palette.isDark) 0.16f else 0.28f) * liftedClamped),
+                                0.58f to Color.White.copy(alpha = (if (palette.isDark) 0.03f else 0.06f) * liftedClamped),
                                 1f to Color.White.copy(alpha = (if (palette.isDark) 0.08f else 0.12f) * liftedClamped),
                                 startY = top,
                                 endY = top + lensH,
@@ -430,7 +433,7 @@ fun SereneBottomBar(
                     }
                 },
         ) {
-            // 1) OUTSIDE layer: muted icons/labels clipped with EvenOdd *outside* the pill.
+            // 1) OUTSIDE layer: muted icons/labels clipped via exact PathOperation.Difference outside the pill.
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -442,21 +445,24 @@ fun SereneBottomBar(
 
                         val growth = lensGrowthPx * l * 0.55f
                         val lensW = (slotW + growth) * (1f + j)
-                        val lensH = (size.height + growth * 0.65f) * (1f - j * SereneDockPhysics.JellyAspectRatio * 0.45f)
+                        val lensH = (size.height * (1f - abs(j) * SereneDockPhysics.JellyAspectRatio * 0.14f))
+                            .coerceIn(size.height * 0.72f, size.height)
                         val centerX = (pos + 0.5f) * slotW
                         val left = centerX - lensW / 2f
                         val top = (size.height - lensH) / 2f
                         val cr = CornerRadius(lensH / 2f, lensH / 2f)
 
-                        outsideClipPath.reset()
-                        outsideClipPath.fillType = PathFillType.EvenOdd
-                        outsideClipPath.addRect(Rect(0f, 0f, size.width, size.height))
-                        outsideClipPath.addRoundRect(
+                        fullRectPath.reset()
+                        fullRectPath.addRect(Rect(0f, 0f, size.width, size.height))
+                        lensClipPath.reset()
+                        lensClipPath.addRoundRect(
                             RoundRect(
                                 rect = Rect(left, top, left + lensW, top + lensH),
                                 cornerRadius = cr,
                             ),
                         )
+                        outsideClipPath.reset()
+                        outsideClipPath.op(fullRectPath, lensClipPath, PathOperation.Difference)
 
                         clipPath(outsideClipPath) {
                             this@drawWithContent.drawContent()
@@ -489,7 +495,8 @@ fun SereneBottomBar(
 
                         val growth = lensGrowthPx * l * 0.55f
                         val lensW = (slotW + growth) * (1f + j)
-                        val lensH = (size.height + growth * 0.65f) * (1f - j * SereneDockPhysics.JellyAspectRatio * 0.45f)
+                        val lensH = (size.height * (1f - abs(j) * SereneDockPhysics.JellyAspectRatio * 0.14f))
+                            .coerceIn(size.height * 0.72f, size.height)
                         val centerX = (pos + 0.5f) * slotW
                         val left = centerX - lensW / 2f
                         val top = (size.height - lensH) / 2f

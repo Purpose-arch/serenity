@@ -34,12 +34,11 @@ fun Modifier.sereneGlass(
         val strokePx = rimWidth.toPx()
         val rimBrush = Brush.verticalGradient(colors = listOf(rimTop, rimBottom))
         val sheenBrush = Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = specularTopAlpha),
-                Color.Transparent,
-            ),
+            0f to Color.White.copy(alpha = specularTopAlpha),
+            0.55f to Color.White.copy(alpha = specularTopAlpha * 0.14f),
+            1f to Color.Transparent,
             startY = 0f,
-            endY = size.height * 0.44f,
+            endY = size.height,
         )
         onDrawWithContent {
             drawContent()
@@ -56,6 +55,8 @@ fun Modifier.sereneGlass(
 
 /**
  * Clean, glare-free matte card/row surface matching SereneType's grouped lists.
+ * Intentionally avoids hard `.clip(shape)` so child tactile capsules can grow and
+ * rubber-band stretch past the card boundary without getting sliced by a rectangle.
  */
 fun Modifier.sereneRowSurface(
     shape: Shape,
@@ -63,7 +64,6 @@ fun Modifier.sereneRowSurface(
     borderColor: Color = Color.Transparent,
     borderWidth: Dp = 0.65.dp,
 ): Modifier = this
-    .clip(shape)
     .background(color = fillColor, shape = shape)
     .then(
         if (borderColor != Color.Transparent) {

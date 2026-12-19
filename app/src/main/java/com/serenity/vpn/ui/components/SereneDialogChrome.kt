@@ -40,16 +40,21 @@ import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 
 /**
- * Shared concentric shapes & sleek inset surfaces for redesigned Serenity dialogs.
- * Outer dialog = `28.dp` -> section card = `18.dp` -> inner control/field = `12.dp`.
+ * Shared concentric shapes & sleek inset surfaces matching Apple iOS HIG modal spacing:
+ * Outer dialog = `28.dp` -> section card = `16.dp` -> inner control/field = `10.dp`.
+ * 20pt modal margin, 16pt section gap, 16pt card padding, 12pt control spacing,
+ * 44pt minimum touch height, and 12pt action button gap.
  */
 internal object SereneDialogTokens {
     val SectionRadius = com.serenity.vpn.theme.SereneShapes.InnerRadius
     val FieldRadius = com.serenity.vpn.theme.SereneShapes.SmallRadius
     val SectionShape = RoundedCornerShape(SectionRadius)
     val FieldShape = RoundedCornerShape(FieldRadius)
-    val SectionPadding = 14.dp
-    val SectionGap = 12.dp
+    val SectionPadding = 16.dp
+    val SectionGap = 16.dp
+    val ItemGap = 12.dp
+    val FooterTopGap = 4.dp
+    val FooterButtonGap = 12.dp
     val DividerAlpha = 0.55f
 }
 
@@ -71,7 +76,6 @@ internal fun DialogInsetCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(SereneDialogTokens.SectionShape)
             .background(resolvedFill, SereneDialogTokens.SectionShape)
             .border(0.75.dp, resolvedBorder, SereneDialogTokens.SectionShape)
             .padding(contentPadding),
@@ -152,7 +156,7 @@ internal fun DialogInsetTextField(
             .clip(SereneDialogTokens.FieldShape)
             .background(bg, SereneDialogTokens.FieldShape)
             .border(if (focused || isError) 1.dp else 0.65.dp, border, SereneDialogTokens.FieldShape)
-            .padding(horizontal = 12.dp, vertical = if (singleLine) 10.dp else 12.dp),
+            .padding(horizontal = 14.dp, vertical = if (singleLine) 11.dp else 12.dp),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -264,6 +268,7 @@ internal fun DialogFooterGhostButton(
 ) {
     Box(
         modifier = modifier
+            .heightIn(min = com.serenity.vpn.theme.SereneTokens.IconButtonSize)
             .sereneTactileCapsule(
                 shape = SereneShapes.Capsule,
                 pressScale = 1.06f,
@@ -275,7 +280,7 @@ internal fun DialogFooterGhostButton(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

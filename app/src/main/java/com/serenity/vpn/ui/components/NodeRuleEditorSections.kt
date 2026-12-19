@@ -51,8 +51,9 @@ internal fun VariableChipsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         NodeDisplayFormatter.TEMPLATE_VARIABLES.forEach { variable ->
             DialogMiniActionPill(
