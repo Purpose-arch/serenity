@@ -4,6 +4,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -14,7 +17,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -30,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
+import java.util.Locale
 
 /**
  * Symmetric country chip grid displaying official rounded-rectangle [CountryFlagBadge]
@@ -214,6 +226,147 @@ internal fun <T> SereneChipGrid(
                 repeat(columns - rowItems.size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Resolves a human-readable lowercase country name for an ISO-3166 code
+ * using the active device locale, falling back to the lowercase ISO code.
+ */
+internal fun localizedCountryName(code: String): String {
+    val iso = code.trim().uppercase(Locale.US)
+    val name = Locale("", iso).getDisplayCountry(Locale.getDefault())
+    return if (name.isBlank() || name.equals(iso, ignoreCase = true)) {
+        iso.lowercase(Locale.US)
+    } else {
+        name.lowercase(Locale.getDefault())
+    }
+}
+
+/**
+ * Calm, minimalist grouped country picker list with rounded-rectangle flag,
+ * localized country name, server count, and crisp animated circular check indicator.
+ */
+@Composable
+internal fun SereneCountryPickerList(
+    codes: List<String>,
+    counts: Map<String, Int>,
+    selected: Set<String>,
+    accentColor: Color,
+    onToggle: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalSerenePalette.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = 228.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        codes.forEachIndexed { index, code ->
+            val active = code in selected
+            val displayName = remember(code) { localizedCountryName(code) }
+            val count = counts[code] ?: 0
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+
+            val rowBg by animateColorAsState(
+                targetValue = when {
+                    active -> accentColor.copy(alpha = if (palette.isDark) 0.12f else 0.08f)
+                    pressed -> palette.surfaceRow.copy(alpha = 0.72f)
+                    else -> Color.Transparent
+                },
+                animationSpec = SereneMotion.ColorTween,
+                label = "CountryRowBg_$code",
+            )
+            val checkFill by animateColorAsState(
+                targetValue = if (active) accentColor else Color.Transparent,
+                animationSpec = SereneMotion.ColorTween,
+                label = "CountryCheckFill_$code",
+            )
+            val checkBorder by animateColorAsState(
+                targetValue = if (active) accentColor else palette.textSecondary.copy(alpha = 0.32f),
+                animationSpec = SereneMotion.ColorTween,
+                label = "CountryCheckBorder_$code",
+            )
+            val checkScale by animateFloatAsState(
+                targetValue = if (active) 1f else 0.92f,
+                animationSpec = SereneMotion.SpatialFast,
+                label = "CountryCheckScale_$code",
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .background(rowBg, SereneDialogTokens.FieldShape)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = { onToggle(code) },
+                    )
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CountryFlagBadge(
+                    countryCode = code,
+                    height = 16.dp,
+                    cornerRadius = 3.5.dp,
+                )
+                SereneFadingText(
+                    text = displayName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (active) palette.textPrimary else palette.textPrimary.copy(alpha = 0.88f),
+                    maxLines = 1,
+                    fadeWidth = 18.dp,
+                    modifier = Modifier.weight(1f),
+                )
+                if (count > 0) {
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (active) accentColor else palette.textSecondary.copy(alpha = 0.72f),
+                        maxLines = 1,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            scaleX = checkScale
+                            scaleY = checkScale
+                        }
+                        .background(checkFill, SereneShapes.Capsule)
+                        .border(1.2.dp, checkBorder, SereneShapes.Capsule),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (active) {
+                        Canvas(modifier = Modifier.size(11.dp)) {
+                            val checkPath = Path().apply {
+                                moveTo(size.width * 0.16f, size.height * 0.52f)
+                                lineTo(size.width * 0.41f, size.height * 0.78f)
+                                lineTo(size.width * 0.86f, size.height * 0.22f)
+                            }
+                            drawPath(
+                                path = checkPath,
+                                color = Color.White,
+                                style = Stroke(
+                                    width = 1.8.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (index < codes.lastIndex) {
+                DialogHairlineDivider(modifier = Modifier.padding(start = 38.dp, end = 10.dp))
             }
         }
     }

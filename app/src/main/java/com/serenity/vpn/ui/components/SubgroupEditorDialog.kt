@@ -112,15 +112,31 @@ fun SubgroupEditorDialog(
         mutableStateOf(initial?.selectedSubscriptionIds?.toSet() ?: emptySet())
     }
 
-    val availableCountries = remember(allNodes) {
-        allNodes.mapNotNull { node ->
-            node.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
-                ?: CountryDictionary.detectCountryCode(node.name)
-        }.distinct().sorted()
+    val countryCounts = remember(allNodes) {
+        buildMap<String, Int> {
+            allNodes.forEach { node ->
+                val code = node.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
+                    ?: CountryDictionary.detectCountryCode(node.name)
+                if (code != null) {
+                    put(code, (get(code) ?: 0) + 1)
+                }
+            }
+        }
+    }
+    val availableCountries = remember(countryCounts) {
+        countryCounts.keys.sortedBy { localizedCountryName(it) }
     }
     val filteredCountries = remember(availableCountries, countryQuery) {
         val q = countryQuery.trim().lowercase()
-        if (q.isEmpty()) availableCountries else availableCountries.filter { it.lowercase().contains(q) }
+        if (q.isEmpty()) {
+            availableCountries
+        } else {
+            availableCountries.filter { code ->
+                val localized = localizedCountryName(code)
+                val english = java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH).lowercase()
+                code.lowercase().contains(q) || localized.contains(q) || english.contains(q)
+            }
+        }
     }
 
     val availableProtocols = remember(allNodes) {
@@ -383,9 +399,27 @@ fun SubgroupEditorDialog(
                                         },
                                     )
                                 }
-                                SereneCountryChipGrid(
+                                if (selectedCountries.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "${selectedCountries.size} / ${availableCountries.size}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = modeAccent,
+                                        )
+                                        DialogMiniActionPill(
+                                            label = stringResource(R.string.action_clear).lowercase(),
+                                            accent = modeAccent,
+                                            onClick = { selectedCountries = emptySet() },
+                                        )
+                                    }
+                                }
+                                SereneCountryPickerList(
                                     codes = filteredCountries,
-                                    columns = 3,
+                                    counts = countryCounts,
                                     selected = selectedCountries,
                                     accentColor = modeAccent,
                                     onToggle = { code ->
