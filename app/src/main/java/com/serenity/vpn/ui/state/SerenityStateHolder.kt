@@ -169,6 +169,8 @@ class SerenityStateHolder(
     fun toggleTlsFragment() = updateSettings { it.copy(tlsFragmentEnabled = !it.tlsFragmentEnabled) }
     fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }
     fun setAutoLatencyCheckMinutes(minutes: Int) = updateSettings { it.copy(autoLatencyCheckMinutes = minutes.coerceAtLeast(0)) }
+    fun updateDisplaySettings(display: com.serenity.vpn.core.model.NodeDisplaySettings) =
+        updateSettings { it.copy(display = display) }
 
     fun setSelectionMode(mode: SelectionMode) {
         scope.launch { store.update { it.copy(globalSelectionMode = mode) } }

@@ -233,11 +233,21 @@ fun SereneBottomBar(
                             .fillMaxHeight(),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val iconScale by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (isActive) 1.12f else 0.94f,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 460f),
+                            label = "NavIconScale",
+                        )
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = stringResource(tab.labelRes),
                             tint = tint,
-                            modifier = Modifier.size(SereneTokens.IconNav),
+                            modifier = Modifier
+                                .size(SereneTokens.IconNav)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                },
                         )
                     }
                 }

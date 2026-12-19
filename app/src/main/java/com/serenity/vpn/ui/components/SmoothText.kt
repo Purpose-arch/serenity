@@ -71,14 +71,13 @@ fun SmoothRollingText(
         modifier = modifier,
         label = "SmoothRollingText",
     ) { value ->
-        Text(
+        SereneFadingText(
             text = value,
             color = color,
             style = style,
             fontWeight = fontWeight,
             maxLines = maxLines,
-            softWrap = maxLines > 1,
-            overflow = TextOverflow.Ellipsis,
+            fadeWidth = 20.dp,
         )
     }
 }

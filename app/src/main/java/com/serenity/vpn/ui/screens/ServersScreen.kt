@@ -70,18 +70,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.Node
+import com.serenity.vpn.core.model.NodeDisplaySettings
 import com.serenity.vpn.core.model.NodeGroupRule
 import com.serenity.vpn.core.model.SelectionMode
 import com.serenity.vpn.core.model.Subscription
 import com.serenity.vpn.core.subgroup.CompiledNodeGroupRule
 import com.serenity.vpn.core.subgroup.CountryDictionary
+import com.serenity.vpn.core.subgroup.NodeDisplayFormatter
 import com.serenity.vpn.core.subgroup.NodeGroupEngine
 import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.CountryFlagBadge
-import com.serenity.vpn.ui.components.stripFlagEmojis
+import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SmoothOdometerText
@@ -105,6 +107,7 @@ fun ServersScreen(
     isTestingLatency: Boolean,
     liveLatencies: Map<String, Int> = emptyMap(),
     pingProgress: Pair<Int, Int>? = null,
+    displaySettings: NodeDisplaySettings = NodeDisplaySettings(),
     onSetSelectionMode: (SelectionMode) -> Unit,
     onSelectNode: (String) -> Unit,
     onPinGroup: (String?) -> Unit,
@@ -229,12 +232,11 @@ fun ServersScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            SereneFadingText(
                 text = stringResource(R.string.tab_servers).lowercase(),
                 style = MaterialTheme.typography.headlineSmall,
                 color = palette.textPrimary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Row(
@@ -387,8 +389,11 @@ fun ServersScreen(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
+                            val heroDisplay = remember(selectedNode, displaySettings) {
+                                NodeDisplayFormatter.format(selectedNode, displaySettings)
+                            }
                             SmoothRollingText(
-                                text = stripFlagEmojis(selectedNode.name).lowercase().ifBlank { selectedNode.name.lowercase() },
+                                text = heroDisplay.title,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = palette.accent,
@@ -476,12 +481,11 @@ fun ServersScreen(
             enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f),
             exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.96f),
         ) {
-            Text(
+            SereneFadingText(
                 text = stringResource(R.string.servers_fallback_notice).lowercase(),
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.warning,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),
             )
         }
@@ -599,30 +603,28 @@ fun ServersScreen(
                                     scaleY = flagScale
                                 },
                             )
+                            val rowDisplay = remember(node, displaySettings) {
+                                NodeDisplayFormatter.format(node, displaySettings)
+                            }
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Text(
-                                    text = stripFlagEmojis(node.name).lowercase().ifBlank { node.name.lowercase() },
+                                SereneFadingText(
+                                    text = rowDisplay.title,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = titleColor,
                                     maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
-                                    text = listOfNotNull(
-                                        node.protocol.name.lowercase(),
-                                        node.transport.takeIf { it.isNotBlank() }?.lowercase(),
-                                    ).joinToString(" · "),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = palette.textSecondary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                if (rowDisplay.subtitle.isNotEmpty()) {
+                                    SereneFadingText(
+                                        text = rowDisplay.subtitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

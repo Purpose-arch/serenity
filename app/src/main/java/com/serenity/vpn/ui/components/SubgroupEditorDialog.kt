@@ -450,12 +450,12 @@ fun SubgroupEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(
+                            SereneFadingText(
                                 text = protocolSummary,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (selectedProtocols.isEmpty()) palette.textSecondary else palette.accent,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                fadeWidth = 16.dp,
                             )
                             Icon(
                                 imageVector = SereneIcons.ChevronRight,
@@ -601,6 +601,12 @@ fun SubgroupEditorDialog(
                     style = MaterialTheme.typography.labelLarge,
                     color = secondaryColor,
                     modifier = Modifier
+                        .sereneTactileCapsule(
+                            shape = SereneShapes.Capsule,
+                            pressScale = 1.07f,
+                            glowColor = secondaryColor,
+                            glowAlpha = 0.14f,
+                        )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,

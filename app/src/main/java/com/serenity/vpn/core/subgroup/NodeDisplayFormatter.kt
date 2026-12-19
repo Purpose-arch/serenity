@@ -1,0 +1,231 @@
+package com.serenity.vpn.core.subgroup
+
+import com.serenity.vpn.core.model.Node
+import com.serenity.vpn.core.model.NodeDisplaySettings
+
+data class FormattedNodeDisplay(
+    val title: String,
+    val subtitle: String,
+)
+
+/**
+ * Flexible node title cleaner & subtitle badge engine.
+ * Supports quick toggles, user-defined cleanup rules with template variables
+ * (`{num}`, `{int}`, `{word}`, `{any}`, `{space}`, `{emoji}`), custom replacements,
+ * and optional raw regex mode. Badge rules always inspect the **original raw name**
+ * so removed markers (like `✨` or `№{num}`) can still produce subtitle labels.
+ */
+object NodeDisplayFormatter {
+    val TEMPLATE_VARIABLES: List<String> = listOf(
+        "{num}",
+        "{int}",
+        "{word}",
+        "{any}",
+        "{space}",
+        "{emoji}",
+    )
+
+    private val NUMBER_PATTERN = Regex("""(?:№|#)\s*\d+""")
+    private val MULTIPLIER_SUFFIX_PATTERN = Regex("""\b\d+(?:[.,]\d+)?\s*[xXхХ]\b""")
+    private val MULTIPLIER_PREFIX_PATTERN = Regex("""(?:^|\s)[xXхХ]\d+(?:[.,]\d+)?\b""")
+    private val EMPTY_BRACKETS_PATTERN = Regex("""\(\s*\)|\[\s*]|\{\s*}""")
+    private val MULTI_SPACE_PATTERN = Regex("""\s{2,}""")
+    private val EDGE_NOISE_CHARS = charArrayOf(' ', '\t', '-', '|', '·', '—', '–', '•', ':', ',', ';', '/')
+
+    private val FLAG_PAIR_PATTERN = Regex("""[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF]""")
+    private val TAG_CHARS_PATTERN = Regex("""[\uDB40][\uDC20-\uDC7F]""")
+
+    private val VAR_REPLACEMENTS: Map<String, String> = mapOf(
+        "{num}" to """\d+(?:[.,]\d+)?""",
+        "{int}" to """\d+""",
+        "{word}" to """[\p{L}\p{N}_-]+""",
+        "{any}" to """.*?""",
+        "{space}" to """\s*""",
+        "{emoji}" to """[\p{So}\p{Sk}\u200D\uFE0F\uFE0E]+""",
+    )
+
+    private val TOKEN_SPLIT_REGEX = Regex("""(\{num\}|\{int\}|\{word\}|\{any\}|\{space\}|\{emoji\})""")
+
+    fun isValidPattern(pattern: String, isRegex: Boolean): Boolean {
+        if (pattern.isBlank()) return false
+        return compilePattern(pattern, isRegex) != null
+    }
+
+    fun compilePattern(pattern: String, isRegex: Boolean): Regex? {
+        val trimmed = pattern.trim()
+        if (trimmed.isEmpty()) return null
+        return runCatching {
+            if (isRegex) {
+                Regex(trimmed, setOf(RegexOption.IGNORE_CASE))
+            } else {
+                val sb = StringBuilder()
+                var lastEnd = 0
+                for (m in TOKEN_SPLIT_REGEX.findAll(trimmed)) {
+                    if (m.range.first > lastEnd) {
+                        sb.append(Regex.escape(trimmed.substring(lastEnd, m.range.first)))
+                    }
+                    sb.append(VAR_REPLACEMENTS[m.value] ?: Regex.escape(m.value))
+                    lastEnd = m.range.last + 1
+                }
+                if (lastEnd < trimmed.length) {
+                    sb.append(Regex.escape(trimmed.substring(lastEnd)))
+                }
+                Regex(sb.toString(), setOf(RegexOption.IGNORE_CASE))
+            }
+        }.getOrNull()
+    }
+
+    fun format(
+        node: Node,
+        settings: NodeDisplaySettings,
+    ): FormattedNodeDisplay {
+        val rawName = node.name
+        val title = cleanTitle(rawName, settings)
+        val subtitle = buildSubtitle(node, rawName, settings)
+        return FormattedNodeDisplay(title = title, subtitle = subtitle)
+    }
+
+    fun cleanTitle(
+        rawName: String,
+        settings: NodeDisplaySettings,
+    ): String {
+        var value = stripFlags(rawName)
+
+        // Apply custom user cleanup rules first so they can match exact markers/variables before emoji strip
+        for (rule in settings.cleanupRules) {
+            if (!rule.enabled || rule.pattern.isBlank()) continue
+            val regex = compilePattern(rule.pattern, rule.isRegex) ?: continue
+            val rep = rule.replacement
+            value = runCatching {
+                if (rule.isRegex) {
+                    regex.replace(value, rep)
+                } else {
+                    regex.replace(value) { rep.ifEmpty { " " } }
+                }
+            }.getOrDefault(value)
+        }
+
+        if (settings.stripEmojis) {
+            value = stripNonTextSymbols(value)
+        }
+
+        if (settings.stripNumbers) {
+            value = NUMBER_PATTERN.replace(value, " ")
+        }
+
+        if (settings.stripMultipliers) {
+            value = MULTIPLIER_SUFFIX_PATTERN.replace(value, " ")
+            value = MULTIPLIER_PREFIX_PATTERN.replace(value, " ")
+        }
+
+        val customTokens = settings.removeTokens
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        for (token in customTokens) {
+            value = value.replace(token, " ", ignoreCase = true)
+        }
+
+        value = EMPTY_BRACKETS_PATTERN.replace(value, " ")
+        value = MULTI_SPACE_PATTERN.replace(value, " ")
+        value = trimEdgeNoise(value)
+
+        return if (value.isNotEmpty()) {
+            value.lowercase()
+        } else {
+            stripFlags(rawName).trim().lowercase().ifBlank { rawName.trim().lowercase() }
+        }
+    }
+
+    fun buildSubtitle(
+        node: Node,
+        rawName: String,
+        settings: NodeDisplaySettings,
+    ): String {
+        val parts = mutableListOf<String>()
+
+        if (settings.showProtocol) {
+            parts += node.protocol.name.lowercase()
+        }
+        if (settings.showTransport) {
+            val transport = node.transport.trim().lowercase()
+            if (transport.isNotEmpty() && transport !in parts) {
+                parts += transport
+            }
+        }
+        if (settings.showSecurity) {
+            val security = node.rawParams["security"]?.trim()?.lowercase().orEmpty()
+            if (security.isNotEmpty() && security != "none" && security !in parts) {
+                parts += security
+            }
+        }
+
+        for (rule in settings.badgeRules) {
+            if (!rule.enabled) continue
+            val label = rule.label.trim().lowercase()
+            if (label.isEmpty() || rule.match.isBlank()) continue
+            val matched = if (rule.isRegex || TOKEN_SPLIT_REGEX.containsMatchIn(rule.match)) {
+                compilePattern(rule.match, rule.isRegex)?.containsMatchIn(rawName) == true
+            } else {
+                rawName.contains(rule.match.trim(), ignoreCase = true)
+            }
+            if (matched && label !in parts) {
+                parts += label
+            }
+        }
+
+        return parts.joinToString(" · ")
+    }
+
+    private fun stripFlags(input: String): String {
+        var out = FLAG_PAIR_PATTERN.replace(input, "")
+        out = TAG_CHARS_PATTERN.replace(out, "")
+        out = out
+            .replace("\uD83C\uDFF3", "")
+            .replace("\uD83C\uDFF4", "")
+            .replace("\u200D", "")
+            .replace("\uFE0F", "")
+            .replace("\uFE0E", "")
+        return out
+    }
+
+    private fun stripNonTextSymbols(input: String): String {
+        val sb = StringBuilder(input.length)
+        var i = 0
+        while (i < input.length) {
+            val cp = input.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            val type = Character.getType(cp)
+            val keep = when {
+                Character.isLetterOrDigit(cp) -> true
+                Character.isWhitespace(cp) -> true
+                cp == '#'.code || cp == '№'.code -> true
+                cp == '-'.code || cp == '_'.code || cp == '.'.code || cp == ','.code -> true
+                cp == '('.code || cp == ')'.code || cp == '['.code || cp == ']'.code -> true
+                cp == '/'.code || cp == ':'.code || cp == '·'.code -> true
+                cp == '+'.code || cp == '&'.code -> true
+                type == Character.OTHER_SYMBOL.toInt() -> false
+                type == Character.MODIFIER_SYMBOL.toInt() -> false
+                type == Character.FORMAT.toInt() -> false
+                type == Character.NON_SPACING_MARK.toInt() -> false
+                type == Character.ENCLOSING_MARK.toInt() -> false
+                else -> type != Character.SURROGATE.toInt() && cp <= 0x24FF
+            }
+            if (keep) {
+                sb.appendCodePoint(cp)
+            } else {
+                sb.append(' ')
+            }
+            i += charCount
+        }
+        return sb.toString()
+    }
+
+    private fun trimEdgeNoise(input: String): String {
+        var start = 0
+        var end = input.length
+        while (start < end && input[start] in EDGE_NOISE_CHARS) start++
+        while (end > start && input[end - 1] in EDGE_NOISE_CHARS) end--
+        return input.substring(start, end).trim()
+    }
+}

@@ -95,6 +95,29 @@
     <string name="settings_app_exclusions">apps</string>
     <string name="settings_battery_disable">ignore battery limits</string>
     <string name="settings_battery_unrestricted">battery unrestricted</string>
+    <string name="settings_display_rules">server names</string>
+
+    <string name="display_title">server names</string>
+    <string name="display_reset">reset</string>
+    <string name="display_clean_section">cleanup</string>
+    <string name="display_strip_emojis">strip emojis</string>
+    <string name="display_strip_numbers">strip numbers (№17, #3)</string>
+    <string name="display_strip_multipliers">strip multipliers (0.1x, 1x)</string>
+    <string name="display_remove_tokens_hint">remove symbols or words (comma)</string>
+    <string name="display_subtitle_section">subtitle</string>
+    <string name="display_show_protocol">protocol</string>
+    <string name="display_show_transport">transport</string>
+    <string name="display_show_security">security</string>
+    <string name="display_rules_section">badge rules</string>
+    <string name="display_rule_match_hint">if contains</string>
+    <string name="display_rule_label_hint">show label</string>
+    <string name="display_cleanup_rules_section">custom cleanup rules</string>
+    <string name="display_cleanup_pattern_hint">pattern ({num}, {word}, {any})</string>
+    <string name="display_cleanup_replace_hint">replace (empty = remove)</string>
+    <string name="display_regex_chip">regex</string>
+    <string name="display_vars_hint">tap variable to insert</string>
+    <string name="display_invalid_pattern">invalid pattern</string>
+    <string name="display_remove_label">remove</string>
 
     <string name="settings_theme">theme</string>
     <string name="settings_theme_auto">auto</string>

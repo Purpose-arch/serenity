@@ -59,6 +59,8 @@ import com.serenity.vpn.R
 import com.serenity.vpn.core.model.AppLanguage
 import com.serenity.vpn.core.model.AppSettings
 import com.serenity.vpn.core.model.Ipv6Mode
+import com.serenity.vpn.core.model.Node
+import com.serenity.vpn.core.model.NodeDisplaySettings
 import com.serenity.vpn.core.model.RouteMode
 import com.serenity.vpn.core.model.ThemeMode
 import com.serenity.vpn.core.model.ThemePreset
@@ -68,6 +70,7 @@ import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.theme.resolveSerenePalette
 import com.serenity.vpn.ui.components.AppBypassDialog
+import com.serenity.vpn.ui.components.NodeDisplayRulesDialog
 import com.serenity.vpn.ui.components.SereneGlassSwitch
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
@@ -81,6 +84,7 @@ import com.serenity.vpn.ui.icons.SereneIcons
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    sampleNodes: List<Node> = emptyList(),
     bypassPackages: Set<String>,
     privateDnsConflict: Boolean,
     onSelectRouteMode: (RouteMode) -> Unit,
@@ -94,6 +98,7 @@ fun SettingsScreen(
     onToggleTlsFragment: () -> Unit,
     onToggleAutoConnect: () -> Unit,
     onSelectAutoPingMinutes: (Int) -> Unit,
+    onUpdateDisplaySettings: (NodeDisplaySettings) -> Unit,
     onToggleBypassPackage: (String) -> Unit,
     onApplyRussianBypassPreset: () -> Unit,
     modifier: Modifier = Modifier,
@@ -103,6 +108,8 @@ fun SettingsScreen(
     val isSystemDark = isSystemInDarkTheme()
     var showBypassDialog by remember { mutableStateOf(false) }
     var bypassRowBounds by remember { mutableStateOf<Rect?>(null) }
+    var showDisplayDialog by remember { mutableStateOf(false) }
+    var displayRowBounds by remember { mutableStateOf<Rect?>(null) }
 
     val effectiveDark = when (settings.themeMode) {
         ThemeMode.AUTO -> isSystemDark
@@ -367,7 +374,65 @@ fun SettingsScreen(
             modifier = Modifier.sereneStaggerEnter(6),
             verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
         ) {
-            val bypassShape = SereneShapes.expressiveGroupShape(0, 2)
+            val displayShape = SereneShapes.expressiveGroupShape(0, 3)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                    .onGloballyPositioned { coords ->
+                        displayRowBounds = coords.boundsInRoot()
+                    }
+                    .sereneTactileCapsule(
+                        shape = displayShape,
+                        pressScale = 1.015f,
+                        maxDragDp = 3f,
+                        glowColor = palette.accent,
+                        glowAlpha = 0.14f,
+                    )
+                    .sereneRowSurface(
+                        shape = displayShape,
+                        fillColor = palette.surfaceRow,
+                    )
+                    .clickable { showDisplayDialog = true }
+                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                ) {
+                    Icon(
+                        imageVector = SereneIcons.Servers,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(SereneTokens.IconRow),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_display_rules).lowercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textPrimary,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space4 + 2.dp),
+                ) {
+                    SmoothOdometerText(
+                        text = "${settings.display.badgeRules.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.accent,
+                    )
+                    Icon(
+                        imageVector = SereneIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(SereneTokens.IconInline),
+                    )
+                }
+            }
+
+            val bypassShape = SereneShapes.expressiveGroupShape(1, 3)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -425,7 +490,7 @@ fun SettingsScreen(
                 }
             }
 
-            val batteryShape = SereneShapes.expressiveGroupShape(1, 2)
+            val batteryShape = SereneShapes.expressiveGroupShape(2, 3)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -489,6 +554,16 @@ fun SettingsScreen(
         }
 
         Spacer(modifier = Modifier.height(SereneTokens.BottomBarClearance))
+    }
+
+    if (showDisplayDialog) {
+        NodeDisplayRulesDialog(
+            initial = settings.display,
+            sampleNodes = sampleNodes,
+            anchorBoundsInRoot = displayRowBounds,
+            onDismiss = { showDisplayDialog = false },
+            onSave = onUpdateDisplaySettings,
+        )
     }
 
     if (showBypassDialog) {

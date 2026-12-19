@@ -95,6 +95,29 @@
     <string name="settings_app_exclusions">приложения</string>
     <string name="settings_battery_disable">без ограничений батареи</string>
     <string name="settings_battery_unrestricted">фон без ограничений</string>
+    <string name="settings_display_rules">имена серверов</string>
+
+    <string name="display_title">имена серверов</string>
+    <string name="display_reset">сброс</string>
+    <string name="display_clean_section">очистка</string>
+    <string name="display_strip_emojis">убирать эмодзи</string>
+    <string name="display_strip_numbers">убирать номера (№17, #3)</string>
+    <string name="display_strip_multipliers">убирать множители (0.1x, 1x)</string>
+    <string name="display_remove_tokens_hint">удалить символы или слова (через запятую)</string>
+    <string name="display_subtitle_section">подпись снизу</string>
+    <string name="display_show_protocol">протокол</string>
+    <string name="display_show_transport">транспорт</string>
+    <string name="display_show_security">защита</string>
+    <string name="display_rules_section">правила подписей</string>
+    <string name="display_rule_match_hint">если есть</string>
+    <string name="display_rule_label_hint">писать</string>
+    <string name="display_cleanup_rules_section">свои правила очистки</string>
+    <string name="display_cleanup_pattern_hint">шаблон ({num}, {word}, {any})</string>
+    <string name="display_cleanup_replace_hint">замена (пусто = удалить)</string>
+    <string name="display_regex_chip">regex</string>
+    <string name="display_vars_hint">нажми чтобы вставить</string>
+    <string name="display_invalid_pattern">ошибка шаблона</string>
+    <string name="display_remove_label">удалить</string>
 
     <string name="settings_theme">тема</string>
     <string name="settings_theme_auto">авто</string>

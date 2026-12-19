@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -168,6 +169,13 @@ fun AppBypassDialog(
                             animationSpec = SereneMotion.ColorTween,
                             label = "BypassRowBorder_${app.packageName}",
                         )
+                        val rowInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val rowPressed by rowInteraction.collectIsPressedAsState()
+                        val rowScale by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (rowPressed) 0.985f else 1f,
+                            animationSpec = SereneMotion.AnchorMorphSpring,
+                            label = "BypassRowScale_${app.packageName}",
+                        )
                         Row(
                             modifier = Modifier
                                 .animateItem(
@@ -177,26 +185,35 @@ fun AppBypassDialog(
                                 )
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                                .graphicsLayer {
+                                    scaleX = rowScale
+                                    scaleY = rowScale
+                                }
                                 .sereneRowSurface(
                                     shape = shape,
                                     fillColor = rowBg,
                                     borderColor = rowBorder,
                                 )
-                                .clickable { onTogglePackage(app.packageName) }
+                                .clickable(
+                                    interactionSource = rowInteraction,
+                                    indication = null,
+                                ) { onTogglePackage(app.packageName) }
                                 .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
+                                SereneFadingText(
                                     text = app.label.lowercase(),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = palette.textPrimary,
+                                    maxLines = 1,
                                 )
-                                Text(
+                                SereneFadingText(
                                     text = app.packageName.lowercase(),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = palette.textSecondary,
+                                    maxLines = 1,
                                 )
                             }
                             SereneGlassCheckbox(

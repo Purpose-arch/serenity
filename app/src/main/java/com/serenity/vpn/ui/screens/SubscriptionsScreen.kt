@@ -54,6 +54,7 @@ import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.AddSubscriptionDialog
+import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SmoothOdometerText
@@ -277,10 +278,11 @@ fun SubscriptionsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
+                            SereneFadingText(
                                 text = sub.title.lowercase(),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.textPrimary,
+                                modifier = Modifier.weight(1f),
                             )
                             SmoothRollingText(
                                 text = stringResource(R.string.subs_nodes_count, sub.nodeCount).lowercase(),
@@ -384,7 +386,11 @@ fun SubscriptionsScreen(
                                     tint = trashTint,
                                     modifier = Modifier.size(SereneTokens.IconInline),
                                 )
-                                AnimatedVisibility(visible = isArmed) {
+                                AnimatedVisibility(
+                                    visible = isArmed,
+                                    enter = androidx.compose.animation.expandHorizontally(SereneMotion.ResizeSpring) + fadeIn(tween(160)),
+                                    exit = androidx.compose.animation.shrinkHorizontally(SereneMotion.ResizeSpring) + fadeOut(tween(120)),
+                                ) {
                                     Text(
                                         text = stringResource(R.string.action_delete).lowercase(),
                                         style = MaterialTheme.typography.labelMedium,

@@ -110,14 +110,13 @@ internal fun SereneCountryChipGrid(
                             height = 13.dp,
                             cornerRadius = 3.dp,
                         )
-                        Text(
+                        SereneFadingText(
                             text = code.lowercase(),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             color = fg,
                             maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
+                            fadeWidth = 14.dp,
                         )
                     }
                 }
@@ -201,15 +200,14 @@ internal fun <T> SereneChipGrid(
                             .padding(horizontal = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
+                        SereneFadingText(
                             text = label(item),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             color = fg,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
+                            fadeWidth = 14.dp,
                         )
                     }
                 }

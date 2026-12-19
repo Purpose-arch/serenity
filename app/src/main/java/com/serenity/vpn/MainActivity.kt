@@ -318,6 +318,7 @@ private fun SerenityRoot(
                                 isTestingLatency = isTestingLatency,
                                 liveLatencies = liveLatencies,
                                 pingProgress = pingProgress,
+                                displaySettings = snapshot.settings.display,
                                 onSetSelectionMode = stateHolder::setSelectionMode,
                                 onSelectNode = stateHolder::selectManualNode,
                                 onPinGroup = stateHolder::pinGroup,
@@ -337,6 +338,7 @@ private fun SerenityRoot(
                             )
                             SereneTab.SETTINGS -> SettingsScreen(
                                 settings = snapshot.settings,
+                                sampleNodes = snapshot.nodes,
                                 bypassPackages = snapshot.bypassPackages,
                                 privateDnsConflict = privateDnsConflict,
                                 onSelectRouteMode = stateHolder::setRouteMode,
@@ -350,6 +352,7 @@ private fun SerenityRoot(
                                 onToggleTlsFragment = stateHolder::toggleTlsFragment,
                                 onToggleAutoConnect = stateHolder::toggleAutoConnect,
                                 onSelectAutoPingMinutes = stateHolder::setAutoLatencyCheckMinutes,
+                                onUpdateDisplaySettings = stateHolder::updateDisplaySettings,
                                 onToggleBypassPackage = stateHolder::toggleBypassPackage,
                                 onApplyRussianBypassPreset = stateHolder::applyRussianBypassPreset,
                             )

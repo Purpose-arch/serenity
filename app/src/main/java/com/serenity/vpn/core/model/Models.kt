@@ -145,6 +145,51 @@ data class NodeGroupRule(
 
 @Immutable
 @Serializable
+data class NodeCleanupRule(
+    val pattern: String,
+    val replacement: String = "",
+    val isRegex: Boolean = false,
+    val enabled: Boolean = true,
+)
+
+@Immutable
+@Serializable
+data class NodeBadgeRule(
+    val match: String,
+    val label: String,
+    val isRegex: Boolean = false,
+    val enabled: Boolean = true,
+)
+
+@Immutable
+@Serializable
+data class NodeDisplaySettings(
+    val stripEmojis: Boolean = true,
+    val stripNumbers: Boolean = true,
+    val stripMultipliers: Boolean = true,
+    val removeTokens: String = "",
+    val cleanupRules: List<NodeCleanupRule> = DEFAULT_CLEANUP_RULES,
+    val showProtocol: Boolean = true,
+    val showTransport: Boolean = true,
+    val showSecurity: Boolean = false,
+    val badgeRules: List<NodeBadgeRule> = DEFAULT_BADGE_RULES,
+) {
+    companion object {
+        val DEFAULT_CLEANUP_RULES: List<NodeCleanupRule> = listOf(
+            NodeCleanupRule(pattern = "№{space}{num}"),
+            NodeCleanupRule(pattern = "#{space}{num}"),
+            NodeCleanupRule(pattern = "{num}x"),
+        )
+        val DEFAULT_BADGE_RULES: List<NodeBadgeRule> = listOf(
+            NodeBadgeRule(match = "gemini", label = "gemini"),
+            NodeBadgeRule(match = "✨", label = "gemini"),
+            NodeBadgeRule(match = "⭐", label = "gemini"),
+        )
+    }
+}
+
+@Immutable
+@Serializable
 data class AppSettings(
     val routeMode: RouteMode = RouteMode.RULE,
     val ipv6Mode: Ipv6Mode = Ipv6Mode.PREFER_IPV4,
@@ -157,4 +202,5 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val themePreset: ThemePreset = ThemePreset.IOS_26_GLASS,
     val language: AppLanguage = AppLanguage.AUTO,
+    val display: NodeDisplaySettings = NodeDisplaySettings(),
 )

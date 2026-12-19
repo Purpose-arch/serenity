@@ -237,12 +237,12 @@ fun <T> SereneLiquidSegmentedControl(
                             .fillMaxHeight(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
+                        SereneFadingText(
                             text = label,
                             style = MaterialTheme.typography.labelLarge,
                             color = textColor,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            fadeWidth = 14.dp,
                             modifier = Modifier.graphicsLayer {
                                 scaleX = textScale
                                 scaleY = textScale
@@ -503,12 +503,12 @@ fun SereneGlassPillChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
+        SereneFadingText(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = fg,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            fadeWidth = 14.dp,
         )
     }
 }

@@ -100,6 +100,12 @@ fun AddSubscriptionDialog(
                     style = MaterialTheme.typography.labelLarge,
                     color = palette.textSecondary,
                     modifier = Modifier
+                        .sereneTactileCapsule(
+                            shape = SereneShapes.Capsule,
+                            pressScale = 1.07f,
+                            glowColor = palette.accent,
+                            glowAlpha = 0.14f,
+                        )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
