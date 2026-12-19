@@ -341,11 +341,12 @@ class SerenityStateHolder(
     fun saveGroup(rule: NodeGroupRule) {
         scope.launch {
             store.update { snap ->
-                val exists = snap.groups.any { it.id == rule.id }
+                val resolved = DynamicGroupRefresher.rebuildRule(rule, snap.nodes)
+                val exists = snap.groups.any { it.id == resolved.id }
                 val updated = if (exists) {
-                    snap.groups.map { if (it.id == rule.id) rule else it }
+                    snap.groups.map { if (it.id == resolved.id) resolved else it }
                 } else {
-                    snap.groups + rule.copy(sortOrder = snap.groups.size)
+                    snap.groups + resolved.copy(sortOrder = snap.groups.size)
                 }
                 snap.copy(groups = updated)
             }
@@ -530,7 +531,7 @@ class SerenityStateHolder(
                     lifecycleLog.record("urltest", "$activeTag:${if (ok) "ok" else "skip"}")
                 }
                 store.update { snap ->
-                    snap.copy(
+                    val withLatencies = snap.copy(
                         nodes = snap.nodes.map { node ->
                             if (results.containsKey(node.nodeId)) {
                                 node.copy(latencyMs = results[node.nodeId])
@@ -539,6 +540,11 @@ class SerenityStateHolder(
                             }
                         },
                     )
+                    val (rebuiltSnap, rebuiltCount) = DynamicGroupRefresher.rebuildDueInSnapshot(withLatencies)
+                    if (rebuiltCount > 0) {
+                        lifecycleLog.record("dynamic_rebuild", "count=$rebuiltCount")
+                    }
+                    rebuiltSnap
                 }
             } catch (ce: CancellationException) {
                 throw ce

@@ -42,7 +42,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
+import com.serenity.vpn.core.model.DynamicRebuildSchedule
 import com.serenity.vpn.core.model.GroupFilter
+import com.serenity.vpn.core.model.GroupKind
 import com.serenity.vpn.core.model.NetworkScope
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeGroupRule
@@ -81,6 +83,11 @@ fun SubgroupEditorDialog(
     val defaultName = stringResource(R.string.subgroup_default_name).lowercase()
 
     var name by remember { mutableStateOf(initial?.name ?: "") }
+    var groupKind by remember { mutableStateOf(initial?.kind ?: GroupKind.STATIC) }
+    var topPercent by remember { mutableStateOf(initial?.topPercent ?: 10) }
+    var rebuildSchedule by remember {
+        mutableStateOf(initial?.rebuildSchedule ?: DynamicRebuildSchedule.TWICE_DAILY)
+    }
     val scope = remember(initial) { initial?.networkScope ?: NetworkScope.ALL }
     var countryMode by remember {
         mutableStateOf(
@@ -155,6 +162,9 @@ fun SubgroupEditorDialog(
 
     val draftRule = remember(
         name,
+        groupKind,
+        topPercent,
+        rebuildSchedule,
         scope,
         countryMode,
         selectedCountries,
@@ -185,6 +195,9 @@ fun SubgroupEditorDialog(
                 protocols = initial?.exclude?.protocols.orEmpty(),
             ),
             selectedSubscriptionIds = selectedSubIds.toList(),
+            kind = groupKind,
+            topPercent = topPercent,
+            rebuildSchedule = rebuildSchedule,
         )
     }
 
@@ -298,6 +311,17 @@ fun SubgroupEditorDialog(
                 },
             )
 
+            // Group mode: static filters vs dynamic auto top-%
+            SereneLiquidSegmentedControl(
+                items = listOf(
+                    GroupKind.STATIC to stringResource(R.string.subgroup_kind_static).lowercase(),
+                    GroupKind.DYNAMIC_TOP to stringResource(R.string.subgroup_kind_dynamic).lowercase(),
+                ),
+                selected = groupKind,
+                onSelect = { groupKind = it },
+                height = 38.dp,
+            )
+
             // Scrollable rule cards
             Column(
                 modifier = Modifier
@@ -305,6 +329,14 @@ fun SubgroupEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                DynamicGroupSection(
+                    visible = groupKind == GroupKind.DYNAMIC_TOP,
+                    topPercent = topPercent,
+                    estimatedCount = preview.matched.size,
+                    schedule = rebuildSchedule,
+                    onSelectPercent = { topPercent = it },
+                    onSelectSchedule = { rebuildSchedule = it },
+                )
                 // Countries card
                 if (availableCountries.isNotEmpty()) {
                     DialogInsetCard(

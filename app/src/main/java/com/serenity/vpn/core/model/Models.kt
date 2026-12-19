@@ -126,6 +126,20 @@ data class GroupFilter(
     val protocols: List<NodeProtocol> = emptyList(),
 )
 
+@Serializable
+enum class GroupKind {
+    STATIC,
+    DYNAMIC_TOP,
+}
+
+@Serializable
+enum class DynamicRebuildSchedule(val intervalHours: Int) {
+    TWICE_DAILY(12),
+    DAILY(24),
+    EVERY_3_DAYS(72),
+    WEEKLY(168),
+}
+
 @Immutable
 @Serializable
 data class NodeGroupRule(
@@ -141,6 +155,11 @@ data class NodeGroupRule(
     val exclude: GroupFilter = GroupFilter(),
     val manualNodeId: String? = null,
     val selectedSubscriptionIds: List<String> = emptyList(),
+    val kind: GroupKind = GroupKind.STATIC,
+    val topPercent: Int = 10,
+    val rebuildSchedule: DynamicRebuildSchedule = DynamicRebuildSchedule.TWICE_DAILY,
+    val dynamicNodeIds: List<String> = emptyList(),
+    val lastRebuiltAtMillis: Long = 0L,
 )
 
 @Immutable

@@ -146,7 +146,12 @@ object NodeGroupEngine {
             }
         }
         if (matched.isNotEmpty() || !enableFallback) {
-            return GroupEvaluationResult(compiled.rule.id, matched, excluded, usedFallback = false)
+            val finalMatched = if (compiled.rule.kind == com.serenity.vpn.core.model.GroupKind.DYNAMIC_TOP) {
+                applyDynamicSelection(compiled.rule, matched)
+            } else {
+                matched
+            }
+            return GroupEvaluationResult(compiled.rule.id, finalMatched, excluded, usedFallback = false)
         }
         // Fallback: keep all nodes not explicitly excluded by country/protocol/keyword
         val safeFallback = nodes.filter { node ->
@@ -156,6 +161,43 @@ object NodeGroupEngine {
                 reason != ExclusionReason.KEYWORD_EXCLUDED &&
                 reason != ExclusionReason.REGEX_EXCLUDED
         }.ifEmpty { nodes }
-        return GroupEvaluationResult(compiled.rule.id, safeFallback, excluded, usedFallback = true)
+        val finalFallback = if (compiled.rule.kind == com.serenity.vpn.core.model.GroupKind.DYNAMIC_TOP) {
+            selectDynamicTop(safeFallback, compiled.rule.topPercent)
+        } else {
+            safeFallback
+        }
+        return GroupEvaluationResult(compiled.rule.id, finalFallback, excluded, usedFallback = true)
+    }
+
+    /**
+     * Picks the top [topPercent]% fastest & most stable nodes from [candidates].
+     * Uses positive `latencyMs` (already scored by median + jitter + loss in NodeLatencyTester).
+     */
+    fun selectDynamicTop(candidates: List<Node>, topPercent: Int): List<Node> {
+        if (candidates.isEmpty()) return emptyList()
+        val pct = topPercent.coerceIn(1, 100)
+        val healthy = candidates
+            .filter { it.latencyMs != null && it.latencyMs > 0 }
+            .sortedBy { it.latencyMs }
+        val pool = if (healthy.isNotEmpty()) healthy else candidates
+        val targetCount = kotlin.math.ceil(pool.size * pct / 100.0).toInt().coerceIn(1, pool.size)
+        return pool.take(targetCount)
+    }
+
+    private fun applyDynamicSelection(rule: NodeGroupRule, filtered: List<Node>): List<Node> {
+        if (filtered.isEmpty()) return emptyList()
+        if (rule.dynamicNodeIds.isEmpty()) {
+            return selectDynamicTop(filtered, rule.topPercent)
+        }
+        val byId = filtered.associateBy { it.nodeId }
+        val kept = rule.dynamicNodeIds.mapNotNull { byId[it] }
+        return if (kept.isNotEmpty()) kept else selectDynamicTop(filtered, rule.topPercent)
+    }
+
+    fun isRebuildDue(rule: NodeGroupRule, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (rule.kind != com.serenity.vpn.core.model.GroupKind.DYNAMIC_TOP) return false
+        if (rule.dynamicNodeIds.isEmpty() || rule.lastRebuiltAtMillis <= 0L) return true
+        val intervalMs = rule.rebuildSchedule.intervalHours * 60L * 60L * 1000L
+        return (nowMillis - rule.lastRebuiltAtMillis) >= intervalMs
     }
 }

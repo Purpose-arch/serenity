@@ -72,6 +72,17 @@
     <string name="subgroup_protocols_label">протоколы</string>
     <string name="subgroup_subs_label">подписки</string>
     <string name="subgroup_preview_count">%1$d / %2$d</string>
+    <string name="subgroup_kind_static">фильтры</string>
+    <string name="subgroup_kind_dynamic">авто топ</string>
+    <string name="subgroup_dynamic_title">динамический топ</string>
+    <string name="subgroup_dynamic_percent">размер топа</string>
+    <string name="subgroup_dynamic_nodes_count">~%1$d нод</string>
+    <string name="subgroup_dynamic_schedule">пересборка</string>
+    <string name="subgroup_sched_twice_daily">утром и вечером</string>
+    <string name="subgroup_sched_daily">раз в день</string>
+    <string name="subgroup_sched_3_days">раз в 3 дня</string>
+    <string name="subgroup_sched_weekly">раз в неделю</string>
+    <string name="subgroup_dynamic_hint">выбирает самые быстрые и стабильные ноды с учётом фильтров ниже</string>
 
     <string name="settings_routing">маршруты</string>
     <string name="settings_route_rule">правила</string>

@@ -72,6 +72,17 @@
     <string name="subgroup_protocols_label">protocols</string>
     <string name="subgroup_subs_label">subs</string>
     <string name="subgroup_preview_count">%1$d / %2$d</string>
+    <string name="subgroup_kind_static">filters</string>
+    <string name="subgroup_kind_dynamic">auto top</string>
+    <string name="subgroup_dynamic_title">dynamic top</string>
+    <string name="subgroup_dynamic_percent">top share</string>
+    <string name="subgroup_dynamic_nodes_count">~%1$d nodes</string>
+    <string name="subgroup_dynamic_schedule">rebuild</string>
+    <string name="subgroup_sched_twice_daily">morning &amp; evening</string>
+    <string name="subgroup_sched_daily">once a day</string>
+    <string name="subgroup_sched_3_days">every 3 days</string>
+    <string name="subgroup_sched_weekly">weekly</string>
+    <string name="subgroup_dynamic_hint">automatically picks the fastest &amp; most stable nodes matching filters below</string>
 
     <string name="settings_routing">routing</string>
     <string name="settings_route_rule">rule</string>
