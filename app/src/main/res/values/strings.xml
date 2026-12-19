@@ -82,7 +82,7 @@
     <string name="subgroup_sched_daily">once a day</string>
     <string name="subgroup_sched_3_days">every 3 days</string>
     <string name="subgroup_sched_weekly">weekly</string>
-    <string name="subgroup_dynamic_hint">automatically picks the fastest &amp; most stable nodes matching filters below</string>
+    <string name="subgroup_dynamic_hint">strict selection: only fast, stable nodes without throttling on real websites</string>
 
     <string name="settings_routing">routing</string>
     <string name="settings_route_rule">rule</string>

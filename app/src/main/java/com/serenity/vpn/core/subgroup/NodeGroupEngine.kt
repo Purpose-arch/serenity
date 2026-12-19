@@ -170,17 +170,43 @@ object NodeGroupEngine {
     }
 
     /**
-     * Picks the top [topPercent]% fastest & most stable nodes from [candidates].
-     * Uses positive `latencyMs` (already scored by median + jitter + loss in NodeLatencyTester).
+     * Strict selection for dynamic auto-top groups:
+     * 1. Never admits nodes explicitly flagged as throttling/unstable (`stabilityPassed == false`)
+     *    or dead (`latencyMs <= 0`) when qualified nodes exist.
+     * 2. Tier 1 (elite): nodes verified on real traffic (`stabilityPassed == true` + `throughputKbps > 0`),
+     *    ranked by highest sustained speed first, then lowest latency.
+     * 3. Tier 2 (fallback before real-speed verification): alive nodes within a strict latency band
+     *    (`<= min(bestMs * 2.2, bestMs + 180ms)`), ranked by lowest 3-sample jitter/loss score.
      */
     fun selectDynamicTop(candidates: List<Node>, topPercent: Int): List<Node> {
         if (candidates.isEmpty()) return emptyList()
         val pct = topPercent.coerceIn(1, 100)
-        val healthy = candidates
+        val nonThrottled = candidates.filter { it.stabilityPassed != false }
+
+        val elite = nonThrottled
+            .filter { it.stabilityPassed == true && (it.throughputKbps ?: 0) > 0 && (it.latencyMs ?: 0) > 0 }
+            .sortedWith(
+                compareByDescending<Node> { it.throughputKbps ?: 0 }
+                    .thenBy { it.latencyMs ?: Int.MAX_VALUE },
+            )
+        if (elite.isNotEmpty()) {
+            val targetCount = kotlin.math.ceil(nonThrottled.size.coerceAtLeast(elite.size) * pct / 100.0)
+                .toInt()
+                .coerceIn(1, elite.size)
+            return elite.take(targetCount)
+        }
+
+        val alive = nonThrottled
             .filter { it.latencyMs != null && it.latencyMs > 0 }
             .sortedBy { it.latencyMs }
-        val pool = if (healthy.isNotEmpty()) healthy else candidates
-        val targetCount = kotlin.math.ceil(pool.size * pct / 100.0).toInt().coerceIn(1, pool.size)
+        val pool = if (alive.isNotEmpty()) {
+            val bestMs = alive.first().latencyMs ?: 1
+            val maxAllowedMs = minOf((bestMs * 2.2).toInt(), bestMs + 180)
+            alive.filter { (it.latencyMs ?: Int.MAX_VALUE) <= maxAllowedMs }.ifEmpty { alive.take(1) }
+        } else {
+            nonThrottled.ifEmpty { candidates }
+        }
+        val targetCount = kotlin.math.ceil(candidates.size * pct / 100.0).toInt().coerceIn(1, pool.size)
         return pool.take(targetCount)
     }
 

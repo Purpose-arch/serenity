@@ -524,17 +524,42 @@ class SerenityStateHolder(
                         }
                     },
                 )
-                // Tier 2: When tunnel is active, also trigger real in-tunnel urlTest via libbox
+                // Tier 2: When tunnel is active, trigger real in-tunnel urlTest via libbox
+                // and verify sustained live download speed (no throttling/drop) on the active node.
+                var activeSpeedVerdict: Pair<String, com.serenity.vpn.data.DynamicTopValidator.SpeedVerdict>? = null
                 if (_vpnState.value == VpnState.CONNECTED) {
                     val activeTag = activeRule(snapshot.value)?.id ?: "auto_all"
                     val ok = com.serenity.vpn.data.LibboxRealDelayTester.testActiveGroupIfConnected(activeTag)
                     lifecycleLog.record("urltest", "$activeTag:${if (ok) "ok" else "skip"}")
+                    val targetId = _coreSelectedNodeId.value ?: activeNode(snapshot.value)?.nodeId
+                    if (targetId != null) {
+                        val verdict = com.serenity.vpn.data.DynamicTopValidator.probeActiveTunnelSpeed()
+                        if (verdict != null) {
+                            activeSpeedVerdict = targetId to verdict
+                            lifecycleLog.record(
+                                "speed_probe",
+                                "kbps=${verdict.throughputKbps} ok=${verdict.stabilityPassed} drop=${verdict.dropDetected}",
+                            )
+                        }
+                    }
                 }
                 store.update { snap ->
                     val withLatencies = snap.copy(
                         nodes = snap.nodes.map { node ->
-                            if (results.containsKey(node.nodeId)) {
-                                node.copy(latencyMs = results[node.nodeId])
+                            val nextLatency = if (results.containsKey(node.nodeId)) {
+                                results[node.nodeId]
+                            } else {
+                                node.latencyMs
+                            }
+                            if (activeSpeedVerdict?.first == node.nodeId) {
+                                val v = activeSpeedVerdict.second
+                                node.copy(
+                                    latencyMs = nextLatency,
+                                    throughputKbps = v.throughputKbps,
+                                    stabilityPassed = v.stabilityPassed,
+                                )
+                            } else if (nextLatency != node.latencyMs) {
+                                node.copy(latencyMs = nextLatency)
                             } else {
                                 node
                             }

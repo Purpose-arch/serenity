@@ -97,6 +97,8 @@ data class Node(
     val latencyMs: Int? = null,
     val countryCode: String? = null,
     val rawParams: Map<String, String> = emptyMap(),
+    val throughputKbps: Int? = null,
+    val stabilityPassed: Boolean? = null,
 )
 
 @Immutable

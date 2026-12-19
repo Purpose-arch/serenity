@@ -82,7 +82,7 @@
     <string name="subgroup_sched_daily">раз в день</string>
     <string name="subgroup_sched_3_days">раз в 3 дня</string>
     <string name="subgroup_sched_weekly">раз в неделю</string>
-    <string name="subgroup_dynamic_hint">выбирает самые быстрые и стабильные ноды с учётом фильтров ниже</string>
+    <string name="subgroup_dynamic_hint">жёсткий отбор: только стабильные и быстрые ноды без просадки скорости на живых сайтах</string>
 
     <string name="settings_routing">маршруты</string>
     <string name="settings_route_rule">правила</string>
