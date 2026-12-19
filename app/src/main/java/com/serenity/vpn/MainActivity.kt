@@ -193,6 +193,7 @@ private fun SerenityRoot(
     val liveLatencies by stateHolder.liveLatencies.collectAsState()
     val pingProgress by stateHolder.pingProgress.collectAsState()
     val statusBanner by stateHolder.statusBanner.collectAsState()
+    val logEntries by stateHolder.lifecycleLog.entriesFlow.collectAsState()
 
     var selectedTab by remember { mutableStateOf(SereneTab.HOME) }
     var visitedTabs by remember { mutableStateOf(setOf(SereneTab.HOME)) }
@@ -378,7 +379,7 @@ private fun SerenityRoot(
                                 onUpdateDisplaySettings = stateHolder::updateDisplaySettings,
                                 onToggleBypassPackage = stateHolder::toggleBypassPackage,
                                 onApplyRussianBypassPreset = stateHolder::applyRussianBypassPreset,
-                                logEntries = stateHolder.lifecycleLog.snapshot(),
+                                logEntries = logEntries,
                                 onClearLogs = stateHolder.lifecycleLog::clear,
                             )
                         }

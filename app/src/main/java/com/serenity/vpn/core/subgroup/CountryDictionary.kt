@@ -1,5 +1,7 @@
 package com.serenity.vpn.core.subgroup
 
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * Strict word-boundary country/flag/alias matcher.
  * Prevents false positives such as matching `RU` inside `forum`, `group`, or `route`.
@@ -9,15 +11,24 @@ object CountryDictionary {
         val iso: String,
         val flag: String,
         val aliases: Set<String>,
+        val shortAliasRegexes: List<Regex>,
+        val longAliases: List<String>,
         val isoRegex: Regex,
     )
 
     private fun entry(iso: String, flag: String, vararg aliases: String): CountryEntry {
         val code = iso.uppercase()
+        val lowered = aliases.map { it.lowercase() }
+        val shortRegexes = lowered.filter { it.length <= 2 }.map { alias ->
+            Regex("""(?<![\p{L}\p{N}])${Regex.escape(alias)}(?![\p{L}\p{N}])""")
+        }
+        val longAliases = lowered.filter { it.length > 2 }
         return CountryEntry(
             iso = code,
             flag = flag,
-            aliases = aliases.map { it.lowercase() }.toSet(),
+            aliases = lowered.toSet(),
+            shortAliasRegexes = shortRegexes,
+            longAliases = longAliases,
             isoRegex = Regex("""(?<![A-Za-z])$code(?![A-Za-z])""", RegexOption.IGNORE_CASE),
         )
     }
@@ -50,6 +61,7 @@ object CountryDictionary {
     )
 
     private val byIso: Map<String, CountryEntry> = entries.associateBy { it.iso }
+    private val fallbackIsoRegexCache = ConcurrentHashMap<String, Regex>()
 
     fun detectCountryCode(text: String): String? {
         for (e in entries) {
@@ -59,7 +71,7 @@ object CountryDictionary {
         detectEmojiFlagIso(text)?.let { return it }
         val lower = text.lowercase()
         for (e in entries) {
-            if (e.aliases.any { aliasMatches(lower, it) }) return e.iso
+            if (e.matchesAnyAlias(lower)) return e.iso
         }
         for (e in entries) {
             if (e.isoRegex.containsMatchIn(text)) return e.iso
@@ -90,19 +102,17 @@ object CountryDictionary {
         if (nodeCountryCode != null && nodeCountryCode.equals(code, ignoreCase = true)) {
             return true
         }
-        val entry = byIso[code] ?: return Regex("""(?<![A-Za-z])$code(?![A-Za-z])""", RegexOption.IGNORE_CASE)
-            .containsMatchIn(nodeName)
+        val entry = byIso[code] ?: return fallbackIsoRegexCache.computeIfAbsent(code) { c ->
+            Regex("""(?<![A-Za-z])${Regex.escape(c)}(?![A-Za-z])""", RegexOption.IGNORE_CASE)
+        }.containsMatchIn(nodeName)
         if (nodeName.contains(entry.flag)) return true
         val lower = nodeName.lowercase()
-        if (entry.aliases.any { aliasMatches(lower, it) }) return true
+        if (entry.matchesAnyAlias(lower)) return true
         return entry.isoRegex.containsMatchIn(nodeName)
     }
 
-    private fun aliasMatches(lowerText: String, alias: String): Boolean {
-        if (alias.length <= 2) {
-            return Regex("""(?<![\p{L}\p{N}])${Regex.escape(alias)}(?![\p{L}\p{N}])""")
-                .containsMatchIn(lowerText)
-        }
-        return lowerText.contains(alias)
+    private fun CountryEntry.matchesAnyAlias(lowerText: String): Boolean {
+        if (longAliases.any { lowerText.contains(it) }) return true
+        return shortAliasRegexes.any { it.containsMatchIn(lowerText) }
     }
 }

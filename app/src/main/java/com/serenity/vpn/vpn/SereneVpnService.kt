@@ -155,7 +155,11 @@ class SereneVpnService : VpnService() {
         }
 
         val gen = startGeneration.incrementAndGet()
-        val bypass = intent?.getStringArrayListExtra(EXTRA_BYPASS_PACKAGES).orEmpty()
+        val bypass = if (intent?.hasExtra(EXTRA_BYPASS_PACKAGES) == true) {
+            intent.getStringArrayListExtra(EXTRA_BYPASS_PACKAGES).orEmpty()
+        } else {
+            readPersistedBypassPackages()
+        }
         val explicitMtu = intent?.getIntExtra(EXTRA_MTU, -1)?.takeIf { it > 0 }
         currentBypassPackages = bypass
 
@@ -251,7 +255,9 @@ class SereneVpnService : VpnService() {
                     stopSelf()
                 }
             } finally {
-                releaseHandshakeWakeLock()
+                if (startGeneration.get() == gen) {
+                    releaseHandshakeWakeLock()
+                }
             }
         }
         return START_STICKY
@@ -361,6 +367,12 @@ class SereneVpnService : VpnService() {
         val match = MTU_REGEX.find(configJson) ?: return null
         return match.groupValues[1].toIntOrNull()?.takeIf { it in 1280..1500 }
     }
+
+    private fun readPersistedBypassPackages(): List<String> = runCatching {
+        val file = File(filesDir, BYPASS_PACKAGES_FILE)
+        if (!file.exists()) return@runCatching emptyList()
+        file.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }
+    }.getOrDefault(emptyList())
 
     private fun buildTun(mtu: Int, bypassPackages: List<String>): ParcelFileDescriptor? {
         val builder = Builder()
@@ -506,6 +518,7 @@ class SereneVpnService : VpnService() {
         private const val PING_STALE_MS = 10 * 60 * 1000L
         private val MTU_REGEX = Regex("\"mtu\"\\s*:\\s*(\\d+)")
         const val TILE_STATE_FILE = "tile_state.txt"
+        const val BYPASS_PACKAGES_FILE = "bypass_packages.txt"
         const val ACTION_STOP = "com.serenity.vpn.action.STOP"
         const val ACTION_RECONNECT = "com.serenity.vpn.action.RECONNECT"
         const val ACTION_STATE_CHANGED = "com.serenity.vpn.action.STATE_CHANGED"

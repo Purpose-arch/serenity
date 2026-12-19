@@ -85,30 +85,6 @@ fun SereneVpnOrb(
         label = "OrbHaloAlpha",
     )
 
-    val transition = rememberInfiniteTransition(label = "MinimalVpnOrb")
-
-    // Single slow meditative pulse when connected
-    val connectedPulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "ConnectedPulse",
-    )
-
-    // Clean rotating arc angle while connecting
-    val spinnerAngle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "SpinnerAngle",
-    )
-
     val buttonSize = SereneTokens.OrbButtonSize
 
     Box(
@@ -134,6 +110,26 @@ fun SereneVpnOrb(
 
         // Single refined ring: rotating hairline arc (connecting) or soft breathing ring (connected)
         if (isActiveTab && (isConnected || isConnecting)) {
+            val transition = rememberInfiniteTransition(label = "MinimalVpnOrb")
+            val connectedPulse by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "ConnectedPulse",
+            )
+            val spinnerAngle by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1250, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "SpinnerAngle",
+            )
+
             Canvas(modifier = Modifier.size(SereneTokens.OrbStageSize)) {
                 val orbRadius = buttonSize.toPx() / 2f
 

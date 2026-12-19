@@ -238,9 +238,9 @@ fun SubscriptionsScreen(
                         )
                     }
                 }
-                stateKey.startsWith("banner:") && !statusBanner.isNullOrBlank() -> {
+                stateKey.startsWith("banner:") -> {
                     Text(
-                        text = statusBanner.lowercase(),
+                        text = stateKey.removePrefix("banner:").lowercase(),
                         style = MaterialTheme.typography.labelLarge,
                         color = palette.textSecondary,
                         modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),

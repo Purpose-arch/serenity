@@ -61,9 +61,26 @@ object SingBoxConfigGenerator {
         val uniqueNodes = allNodes
             .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
             .distinctBy { it.tag }
+        val reservedTags = hashSetOf("proxy", "direct", activeGroupTag)
+        val tagMap = LinkedHashMap<String, String>(uniqueNodes.size)
+        val usedTags = HashSet<String>(reservedTags)
+        for (node in uniqueNodes) {
+            val safeTag = if (node.tag !in reservedTags && usedTags.add(node.tag)) {
+                node.tag
+            } else {
+                var suffix = 2
+                var candidate = "${node.tag}_$suffix"
+                while (!usedTags.add(candidate)) {
+                    suffix++
+                    candidate = "${node.tag}_$suffix"
+                }
+                candidate
+            }
+            tagMap[node.tag] = safeTag
+        }
         val uniqueGroupTags = activeGroupNodes
             .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
-            .map { it.tag }
+            .mapNotNull { tagMap[it.tag] }
             .distinct()
         val safeMtu = settings.tunMtu.coerceIn(1280, 1500)
         val useFakeIp = settings.fakeIpEnabled && settings.routeMode != RouteMode.DIRECT
@@ -71,10 +88,11 @@ object SingBoxConfigGenerator {
         val hasAntizapret = localRulesDir.isNotBlank() && File(localRulesDir, "antizapret.srs").isFile
         val hasRussiaDomains = localRulesDir.isNotBlank() && File(localRulesDir, "russia-domains.srs").isFile
         val hasAnyRuleSet = hasBlockedGeoip || hasAntizapret || hasRussiaDomains
+        val preferredMapped = preferredDefaultTag?.let { tagMap[it] }
         val defaultTag = when {
-            preferredDefaultTag != null && uniqueNodes.any { it.tag == preferredDefaultTag } -> preferredDefaultTag
+            preferredMapped != null -> preferredMapped
             uniqueGroupTags.isNotEmpty() -> activeGroupTag
-            else -> uniqueNodes.firstOrNull()?.tag ?: "direct"
+            else -> uniqueNodes.firstOrNull()?.let { tagMap[it.tag] } ?: "direct"
         }
 
         val strategy = when (settings.ipv6Mode) {
@@ -190,7 +208,7 @@ object SingBoxConfigGenerator {
                         if (uniqueGroupTags.isNotEmpty()) {
                             add(activeGroupTag)
                         }
-                        uniqueNodes.forEach { add(it.tag) }
+                        uniqueNodes.forEach { add(tagMap[it.tag] ?: it.tag) }
                         if (uniqueNodes.isEmpty()) add("direct")
                     }
                     put("default", defaultTag)
@@ -215,7 +233,7 @@ object SingBoxConfigGenerator {
 
                 uniqueNodes.forEach { node ->
                     addJsonObject {
-                        writeNodeOutbound(node, tlsFragment = settings.tlsFragmentEnabled)
+                        writeNodeOutbound(node, outboundTag = tagMap[node.tag] ?: node.tag, tlsFragment = settings.tlsFragmentEnabled)
                     }
                 }
 
@@ -322,7 +340,7 @@ object SingBoxConfigGenerator {
         return compactJson.encodeToString(JsonObject.serializer(), root)
     }
 
-    private fun JsonObjectBuilder.writeNodeOutbound(node: Node, tlsFragment: Boolean = false) {
+    private fun JsonObjectBuilder.writeNodeOutbound(node: Node, outboundTag: String = node.tag, tlsFragment: Boolean = false) {
         val p = node.rawParams
         val auth = Base64AndUrl.decodeFragment(p["auth"])
         val sni = p["sni"].orEmpty().ifBlank {
@@ -332,7 +350,7 @@ object SingBoxConfigGenerator {
         val netType = p["type"].orEmpty().ifBlank { node.transport }.lowercase()
 
         put("type", node.protocol.name.lowercase())
-        put("tag", node.tag)
+        put("tag", outboundTag)
         put("server", node.server)
         put("server_port", node.port)
         if (node.protocol in setOf(

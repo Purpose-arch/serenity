@@ -499,30 +499,31 @@ class SerenityStateHolder(
                         }
                     }.awaitAll()
                 }
-                results.forEach { pair ->
-                    if (pair == null) {
-                        failedCount++
-                        return@forEach
-                    }
-                    val (sub, parsed) = pair
-                    updatedTotal += parsed.nodes.size
+                val succeeded = results.filterNotNull()
+                failedCount = results.size - succeeded.size
+                updatedTotal = succeeded.sumOf { it.second.nodes.size }
+                if (succeeded.isNotEmpty()) {
+                    val nowMs = System.currentTimeMillis()
+                    val parsedById = succeeded.associate { (sub, parsed) -> sub.id to parsed }
+                    val refreshedIds = parsedById.keys
                     store.update { snap ->
-                        val currentSub = snap.subscriptions.firstOrNull { it.id == sub.id }
-                            ?: return@update snap
-                        val updatedSub = currentSub.copy(
-                            nodeCount = parsed.nodes.size,
-                            usedBytes = parsed.metadata.usedBytes ?: currentSub.usedBytes,
-                            totalBytes = parsed.metadata.totalBytes ?: currentSub.totalBytes,
-                            expireTimestampSec = parsed.metadata.expireTimestampSec ?: currentSub.expireTimestampSec,
-                            updatedAtMillis = System.currentTimeMillis(),
-                            requestsHwid = parsed.metadata.requestsHwid || currentSub.requestsHwid,
-                            hasProviderRouting = parsed.metadata.hasProviderRouting || currentSub.hasProviderRouting,
-                        )
-                        val mergedNodes = (snap.nodes.filterNot { it.subscriptionId == sub.id } + parsed.nodes)
-                            .distinctBy { it.nodeId }
+                        val updatedSubs = snap.subscriptions.map { currentSub ->
+                            val parsed = parsedById[currentSub.id] ?: return@map currentSub
+                            currentSub.copy(
+                                nodeCount = parsed.nodes.size,
+                                usedBytes = parsed.metadata.usedBytes ?: currentSub.usedBytes,
+                                totalBytes = parsed.metadata.totalBytes ?: currentSub.totalBytes,
+                                expireTimestampSec = parsed.metadata.expireTimestampSec ?: currentSub.expireTimestampSec,
+                                updatedAtMillis = nowMs,
+                                requestsHwid = parsed.metadata.requestsHwid || currentSub.requestsHwid,
+                                hasProviderRouting = parsed.metadata.hasProviderRouting || currentSub.hasProviderRouting,
+                            )
+                        }
+                        val retainedNodes = snap.nodes.filterNot { it.subscriptionId in refreshedIds }
+                        val incomingNodes = succeeded.flatMap { it.second.nodes }
                         snap.copy(
-                            subscriptions = snap.subscriptions.map { if (it.id == sub.id) updatedSub else it },
-                            nodes = mergedNodes,
+                            subscriptions = updatedSubs,
+                            nodes = (retainedNodes + incomingNodes).distinctBy { it.nodeId },
                         )
                     }
                 }
@@ -585,6 +586,10 @@ class SerenityStateHolder(
                 urlTestToleranceMs = rule?.urlTestToleranceMs ?: SingBoxConfigGenerator.DEFAULT_URL_TEST_TOLERANCE_MS,
             )
             store.saveActiveConfig(configJson)
+            runCatching {
+                val bypassFile = File(context.filesDir, SereneVpnService.BYPASS_PACKAGES_FILE)
+                bypassFile.writeText(snap.bypassPackages.joinToString("\n"), Charsets.UTF_8)
+            }
 
             _vpnState.value = VpnState.CONNECTING
             val intent = Intent(context, SereneVpnService::class.java).apply {

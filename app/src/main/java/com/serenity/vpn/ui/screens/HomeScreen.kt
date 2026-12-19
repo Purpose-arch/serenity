@@ -208,8 +208,8 @@ fun HomeScreen(
                             connectedSinceMs = connectedSinceMs,
                             color = palette.textSecondary,
                         )
-                        stateKey.startsWith("banner:") && !statusBanner.isNullOrBlank() -> SereneFadingText(
-                            text = statusBanner.lowercase(),
+                        stateKey.startsWith("banner:") -> SereneFadingText(
+                            text = stateKey.removePrefix("banner:").lowercase(),
                             style = MaterialTheme.typography.labelLarge,
                             color = if (vpnState == VpnState.ERROR) palette.warning else palette.textSecondary,
                             maxLines = 2,

@@ -108,34 +108,50 @@ fun SereneBottomBar(
     val lensClipPath = remember { Path() }
     val outsideClipPath = remember { Path() }
 
+    // Wake signal so the frame loop uses 0% CPU when all dock springs are at rest
+    val wakeChannel = remember { kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED) }
+
     // Single unified 60/120Hz frame loop driving all springs, jelly wobble, and snap-latch lift drop
     LaunchedEffect(Unit) {
-        var lastNs = 0L
         while (true) {
-            val nowNs = withFrameNanos { it }
-            val dt = if (lastNs == 0L) 1f / 60f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-            lastNs = nowNs
-
-            lens.step(dt)
-            lift.step(dt)
-            swell.step(dt)
-            stretch.step(dt)
-            glow.step(dt)
-            glowSpread.step(dt)
-
-            // Drive jelly oscillator directly from real lens velocity & deceleration
-            val jellyTarget = SereneDockPhysics.jellyTarget(lens.velocity, lens.acceleration)
-            if (abs(jellyTarget - jelly.target) > 0.001f || !lens.isRunning && abs(jelly.target) > 0.001f) {
-                jelly.springTo(if (lens.isRunning) jellyTarget else 0f, SereneDockPhysics.JellySpring)
+            val anyActive = isPressed || isDragging || dropPending ||
+                lens.isRunning || lift.isRunning || swell.isRunning ||
+                stretch.isRunning || glow.isRunning || glowSpread.isRunning || jelly.isRunning
+            if (!anyActive) {
+                wakeChannel.receive()
             }
-            jelly.step(dt)
+            var lastNs = 0L
+            while (true) {
+                val nowNs = withFrameNanos { it }
+                val dt = if (lastNs == 0L) 1f / 60f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNs = nowNs
 
-            // Snap-latch: a quick tap still rises all the way to full lift before settling down
-            if (dropPending && !isPressed && lift.value >= SereneDockPhysics.LiftSnapThreshold) {
-                if (abs(lens.target - lens.value) <= SereneDockPhysics.LiftReleaseTolerance) {
-                    dropPending = false
-                    lift.springTo(0f, SereneDockPhysics.LiftSpring)
+                lens.step(dt)
+                lift.step(dt)
+                swell.step(dt)
+                stretch.step(dt)
+                glow.step(dt)
+                glowSpread.step(dt)
+
+                // Drive jelly oscillator directly from real lens velocity & deceleration
+                val jellyTarget = SereneDockPhysics.jellyTarget(lens.velocity, lens.acceleration)
+                if (abs(jellyTarget - jelly.target) > 0.001f || !lens.isRunning && abs(jelly.target) > 0.001f) {
+                    jelly.springTo(if (lens.isRunning) jellyTarget else 0f, SereneDockPhysics.JellySpring)
                 }
+                jelly.step(dt)
+
+                // Snap-latch: a quick tap still rises all the way to full lift before settling down
+                if (dropPending && !isPressed && lift.value >= SereneDockPhysics.LiftSnapThreshold) {
+                    if (abs(lens.target - lens.value) <= SereneDockPhysics.LiftReleaseTolerance) {
+                        dropPending = false
+                        lift.springTo(0f, SereneDockPhysics.LiftSpring)
+                    }
+                }
+
+                val stillActive = isPressed || isDragging || dropPending ||
+                    lens.isRunning || lift.isRunning || swell.isRunning ||
+                    stretch.isRunning || glow.isRunning || glowSpread.isRunning || jelly.isRunning
+                if (!stillActive) break
             }
         }
     }
@@ -145,6 +161,7 @@ fun SereneBottomBar(
         if (!isPressed && !isDragging) {
             hoveredIndex = selectedIndex
             lens.springTo(selectedIndex.toFloat(), SereneDockPhysics.TravelSpring)
+            wakeChannel.trySend(Unit)
         }
     }
 
@@ -242,6 +259,7 @@ fun SereneBottomBar(
                         glowSpread.jumpTo(0f)
                         glow.springTo(1f, SereneDockPhysics.GlowInSpring)
                         lens.springTo(initIdx.toFloat(), SereneDockPhysics.TravelSpring)
+                        wakeChannel.trySend(Unit)
 
                         try {
                             while (true) {
@@ -319,6 +337,7 @@ fun SereneBottomBar(
                             stretch.springTo(0f, SereneDockPhysics.PressSpring)
                             glow.springTo(0f, SereneDockPhysics.GlowOutSpring)
                             glowSpread.springTo(1f, SereneDockPhysics.GlowOutSpring)
+                            wakeChannel.trySend(Unit)
 
                             if (releasedNormally) {
                                 val targetTab = tabs[targetIdx]

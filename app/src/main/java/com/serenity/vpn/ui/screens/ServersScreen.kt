@@ -114,7 +114,7 @@ fun ServersScreen(
     var editingGroup by remember { mutableStateOf<NodeGroupRule?>(null) }
     var plusButtonBounds by remember { mutableStateOf<Rect?>(null) }
     val groupPillBounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
-    var autoPingedNodeCount by rememberSaveable { mutableStateOf(0) }
+    var autoPingedGroups by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val listState = rememberLazyListState()
 
     var wasTestingLatency by remember { mutableStateOf(false) }
@@ -165,13 +165,14 @@ fun ServersScreen(
         }
     }
 
-    LaunchedEffect(pinnedGroupId, groupNodes.size) {
+    val activeGroupKey = pinnedGroupId ?: "__all__"
+    LaunchedEffect(activeGroupKey, groupNodes.size) {
         if (groupNodes.isNotEmpty() &&
-            autoPingedNodeCount != groupNodes.size &&
+            activeGroupKey !in autoPingedGroups &&
             groupNodes.all { it.latencyMs == null } &&
             !isTestingLatency
         ) {
-            autoPingedNodeCount = groupNodes.size
+            autoPingedGroups = autoPingedGroups + activeGroupKey
             onPingNodes(groupNodes)
         }
     }
