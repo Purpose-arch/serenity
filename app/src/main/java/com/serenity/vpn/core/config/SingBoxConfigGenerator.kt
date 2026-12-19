@@ -47,20 +47,18 @@ object SingBoxConfigGenerator {
         NodeProtocol.TUIC,
     )
 
-    fun generate(
-        settings: AppSettings,
-        activeGroupTag: String,
-        activeGroupNodes: List<Node>,
+    /**
+     * Deterministically maps each supported node's `nodeId` to a collision-free outbound tag.
+     * Ensures nodes sharing the same display name across subscriptions are never dropped
+     * and that live `selectOutbound` calls always reference the exact running config tag.
+     */
+    fun resolveOutboundTags(
         allNodes: List<Node>,
-        bypassPackages: List<String> = emptyList(),
-        localRulesDir: String,
-        preferredDefaultTag: String? = null,
-        urlTestIntervalMinutes: Int = 5,
-        urlTestToleranceMs: Int = DEFAULT_URL_TEST_TOLERANCE_MS,
-    ): String {
+        activeGroupTag: String,
+    ): Map<String, String> {
         val uniqueNodes = allNodes
             .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
-            .distinctBy { it.tag }
+            .distinctBy { it.nodeId }
         val reservedTags = hashSetOf("proxy", "direct", activeGroupTag)
         val tagMap = LinkedHashMap<String, String>(uniqueNodes.size)
         val usedTags = HashSet<String>(reservedTags)
@@ -76,11 +74,29 @@ object SingBoxConfigGenerator {
                 }
                 candidate
             }
-            tagMap[node.tag] = safeTag
+            tagMap[node.nodeId] = safeTag
         }
+        return tagMap
+    }
+
+    fun generate(
+        settings: AppSettings,
+        activeGroupTag: String,
+        activeGroupNodes: List<Node>,
+        allNodes: List<Node>,
+        bypassPackages: List<String> = emptyList(),
+        localRulesDir: String,
+        preferredDefaultTag: String? = null,
+        urlTestIntervalMinutes: Int = 5,
+        urlTestToleranceMs: Int = DEFAULT_URL_TEST_TOLERANCE_MS,
+    ): String {
+        val uniqueNodes = allNodes
+            .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
+            .distinctBy { it.nodeId }
+        val tagMap = resolveOutboundTags(uniqueNodes, activeGroupTag)
         val uniqueGroupTags = activeGroupNodes
             .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
-            .mapNotNull { tagMap[it.tag] }
+            .mapNotNull { tagMap[it.nodeId] }
             .distinct()
         val safeMtu = settings.tunMtu.coerceIn(1280, 1500)
         val useFakeIp = settings.fakeIpEnabled && settings.routeMode != RouteMode.DIRECT
@@ -88,11 +104,13 @@ object SingBoxConfigGenerator {
         val hasAntizapret = localRulesDir.isNotBlank() && File(localRulesDir, "antizapret.srs").isFile
         val hasRussiaDomains = localRulesDir.isNotBlank() && File(localRulesDir, "russia-domains.srs").isFile
         val hasAnyRuleSet = hasBlockedGeoip || hasAntizapret || hasRussiaDomains
-        val preferredMapped = preferredDefaultTag?.let { tagMap[it] }
+        val preferredMapped = preferredDefaultTag?.let { pref ->
+            uniqueNodes.firstOrNull { it.tag == pref || it.nodeId == pref }?.let { tagMap[it.nodeId] }
+        }
         val defaultTag = when {
             preferredMapped != null -> preferredMapped
             uniqueGroupTags.isNotEmpty() -> activeGroupTag
-            else -> uniqueNodes.firstOrNull()?.let { tagMap[it.tag] } ?: "direct"
+            else -> uniqueNodes.firstOrNull()?.let { tagMap[it.nodeId] } ?: "direct"
         }
 
         val strategy = when (settings.ipv6Mode) {
@@ -208,7 +226,7 @@ object SingBoxConfigGenerator {
                         if (uniqueGroupTags.isNotEmpty()) {
                             add(activeGroupTag)
                         }
-                        uniqueNodes.forEach { add(tagMap[it.tag] ?: it.tag) }
+                        uniqueNodes.forEach { add(tagMap[it.nodeId] ?: it.tag) }
                         if (uniqueNodes.isEmpty()) add("direct")
                     }
                     put("default", defaultTag)
@@ -233,7 +251,7 @@ object SingBoxConfigGenerator {
 
                 uniqueNodes.forEach { node ->
                     addJsonObject {
-                        writeNodeOutbound(node, outboundTag = tagMap[node.tag] ?: node.tag, tlsFragment = settings.tlsFragmentEnabled)
+                        writeNodeOutbound(node, outboundTag = tagMap[node.nodeId] ?: node.tag, tlsFragment = settings.tlsFragmentEnabled)
                     }
                 }
 

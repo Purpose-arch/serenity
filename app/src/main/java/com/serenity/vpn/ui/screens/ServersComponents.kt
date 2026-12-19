@@ -155,7 +155,12 @@ internal fun SubgroupPill(
                 borderColor = border,
                 borderWidth = 0.65.dp,
             )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(horizontal = SereneTokens.PillPaddingH, vertical = SereneTokens.PillPaddingV),
     ) {
         SmoothRollingText(

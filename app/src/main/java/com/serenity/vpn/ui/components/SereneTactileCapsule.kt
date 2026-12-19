@@ -87,7 +87,6 @@ fun Modifier.sereneTactileCapsule(
 
     val pointerPos = remember { mutableStateOf(Offset.Unspecified) }
     val sizePx = remember { mutableStateOf(IntSize.Zero) }
-    val isPressed = remember { mutableStateOf(false) }
 
     val animTx = remember { Animatable(0f) }
     val animTy = remember { Animatable(0f) }
@@ -107,12 +106,14 @@ fun Modifier.sereneTactileCapsule(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val startPos = down.position
-                isPressed.value = true
                 pointerPos.value = startPos
 
                 val glowJob = scope.launch {
                     animGlow.animateTo(glowAlpha, SereneMotion.EffectsFast)
                 }
+                var pressSxJob: kotlinx.coroutines.Job? = null
+                var pressSyJob: kotlinx.coroutines.Job? = null
+                var dragSnapJob: kotlinx.coroutines.Job? = null
                 if (!reducedMotion) {
                     val t = computeTactileCapsuleTransform(
                         pressed = true,
@@ -123,8 +124,8 @@ fun Modifier.sereneTactileCapsule(
                         maxDragPx = maxDragPx,
                         dragFalloffPx = falloffPx,
                     )
-                    scope.launch { animSx.animateTo(t.scaleX, SereneMotion.PressSpring) }
-                    scope.launch { animSy.animateTo(t.scaleY, SereneMotion.PressSpring) }
+                    pressSxJob = scope.launch { animSx.animateTo(t.scaleX, SereneMotion.PressSpring) }
+                    pressSyJob = scope.launch { animSy.animateTo(t.scaleY, SereneMotion.PressSpring) }
                 }
                 try {
                     while (true) {
@@ -143,14 +144,21 @@ fun Modifier.sereneTactileCapsule(
                                 maxDragPx = maxDragPx,
                                 dragFalloffPx = falloffPx,
                             )
-                            scope.launch { animTx.snapTo(t.translationX) }
-                            scope.launch { animTy.snapTo(t.translationY) }
-                            scope.launch { animSx.snapTo(t.scaleX) }
-                            scope.launch { animSy.snapTo(t.scaleY) }
+                            pressSxJob?.cancel()
+                            pressSyJob?.cancel()
+                            dragSnapJob?.cancel()
+                            dragSnapJob = scope.launch {
+                                animTx.snapTo(t.translationX)
+                                animTy.snapTo(t.translationY)
+                                animSx.snapTo(t.scaleX)
+                                animSy.snapTo(t.scaleY)
+                            }
                         }
                     }
                 } finally {
-                    isPressed.value = false
+                    pressSxJob?.cancel()
+                    pressSyJob?.cancel()
+                    dragSnapJob?.cancel()
                     glowJob.cancel()
                     scope.launch { animGlow.animateTo(0f, SereneMotion.EffectsFast) }
                     if (!reducedMotion) {

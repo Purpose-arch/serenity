@@ -229,7 +229,7 @@ fun SettingsScreen(
                             borderColor = if (active) palette.accent.copy(alpha = 0.45f) else Color.Transparent,
                             borderWidth = 0.75.dp,
                         )
-                        .clickable { onSelectThemePreset(preset) }
+                        .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onSelectThemePreset(preset) }
                         .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
                     horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
                     verticalAlignment = Alignment.CenterVertically,
@@ -400,7 +400,7 @@ fun SettingsScreen(
                         shape = displayShape,
                         fillColor = palette.surfaceRow,
                     )
-                    .clickable { showDisplayDialog = true }
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { showDisplayDialog = true }
                     .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -458,7 +458,7 @@ fun SettingsScreen(
                         shape = bypassShape,
                         fillColor = palette.surfaceRow,
                     )
-                    .clickable { showBypassDialog = true }
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { showBypassDialog = true }
                     .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -518,7 +518,10 @@ fun SettingsScreen(
                             shape = batteryShape,
                             fillColor = palette.surfaceRow,
                         )
-                        .clickable {
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                        ) {
                             runCatching {
                                 context.startActivity(
                                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
@@ -584,7 +587,7 @@ fun SettingsScreen(
                         shape = logsShape,
                         fillColor = palette.surfaceRow,
                     )
-                    .clickable { showLogsDialog = true }
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { showLogsDialog = true }
                     .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,

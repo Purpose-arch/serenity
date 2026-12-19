@@ -302,9 +302,13 @@ fun SereneGlassSwitch(
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
-                                releasedNormally = true
+                                if (!change.isConsumed) {
+                                    releasedNormally = true
+                                    change.consume()
+                                }
                                 break
                             }
+                            change.consume()
                         }
                     } finally {
                         pressed = false

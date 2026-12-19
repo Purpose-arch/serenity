@@ -32,6 +32,7 @@ object SubscriptionFetcher {
         runCatching {
             val trimmed = url.trim()
             var currentUrl = URL(trimmed)
+            val initialHost = currentUrl.host
             require(currentUrl.protocol == "https" || currentUrl.protocol == "http") {
                 "unsupported scheme: ${currentUrl.protocol}"
             }
@@ -45,7 +46,7 @@ object SubscriptionFetcher {
                     instanceFollowRedirects = false
                     setRequestProperty("User-Agent", "Serenity/${BuildConfig.VERSION_NAME} (Android)")
                     setRequestProperty("Accept-Encoding", "identity")
-                    if (sendHwid && !deviceHwid.isNullOrBlank()) {
+                    if (sendHwid && !deviceHwid.isNullOrBlank() && currentUrl.host.equals(initialHost, ignoreCase = true)) {
                         setRequestProperty("X-HWID", deviceHwid)
                     }
                 }

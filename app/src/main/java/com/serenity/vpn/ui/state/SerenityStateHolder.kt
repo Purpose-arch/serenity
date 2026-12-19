@@ -186,10 +186,13 @@ class SerenityStateHolder(
             store.update { it.copy(globalSelectionMode = mode) }
             if (_vpnState.value == VpnState.CONNECTED) {
                 val snap = snapshot.value
+                val activeTag = activeRule(snap)?.id ?: "auto_all"
                 val targetTag = if (mode == SelectionMode.MANUAL) {
-                    snap.nodes.firstOrNull { it.nodeId == snap.manualNodeId }?.tag
+                    snap.manualNodeId?.let { id ->
+                        SingBoxConfigGenerator.resolveOutboundTags(snap.nodes, activeTag)[id]
+                    }
                 } else {
-                    activeRule(snap)?.id ?: "auto_all"
+                    activeTag
                 }
                 if (!targetTag.isNullOrBlank()) {
                     launch(Dispatchers.IO) {
@@ -202,11 +205,13 @@ class SerenityStateHolder(
 
     fun selectManualNode(nodeId: String) {
         scope.launch {
-            val nodeTag = snapshot.value.nodes.firstOrNull { it.nodeId == nodeId }?.tag
+            val snap = snapshot.value
+            val activeTag = activeRule(snap)?.id ?: "auto_all"
+            val safeTag = SingBoxConfigGenerator.resolveOutboundTags(snap.nodes, activeTag)[nodeId]
             store.update { it.copy(globalSelectionMode = SelectionMode.MANUAL, manualNodeId = nodeId) }
-            if (_vpnState.value == VpnState.CONNECTED && !nodeTag.isNullOrBlank()) {
+            if (_vpnState.value == VpnState.CONNECTED && !safeTag.isNullOrBlank()) {
                 launch(Dispatchers.IO) {
-                    coreBridge.selectOutbound("proxy", nodeTag)
+                    coreBridge.selectOutbound("proxy", safeTag)
                 }
             }
         }
@@ -586,9 +591,11 @@ class SerenityStateHolder(
                 urlTestToleranceMs = rule?.urlTestToleranceMs ?: SingBoxConfigGenerator.DEFAULT_URL_TEST_TOLERANCE_MS,
             )
             store.saveActiveConfig(configJson)
-            runCatching {
-                val bypassFile = File(context.filesDir, SereneVpnService.BYPASS_PACKAGES_FILE)
-                bypassFile.writeText(snap.bypassPackages.joinToString("\n"), Charsets.UTF_8)
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching {
+                    val bypassFile = File(context.filesDir, SereneVpnService.BYPASS_PACKAGES_FILE)
+                    bypassFile.writeText(snap.bypassPackages.joinToString("\n"), Charsets.UTF_8)
+                }
             }
 
             _vpnState.value = VpnState.CONNECTING

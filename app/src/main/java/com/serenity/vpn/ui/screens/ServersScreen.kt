@@ -119,8 +119,7 @@ fun ServersScreen(
 
     var wasTestingLatency by remember { mutableStateOf(false) }
     LaunchedEffect(isTestingLatency) {
-        if (isTestingLatency || wasTestingLatency) {
-            if (!isTestingLatency) kotlinx.coroutines.delay(80L)
+        if (isTestingLatency && !wasTestingLatency) {
             listState.animateScrollToItem(0)
         }
         wasTestingLatency = isTestingLatency
