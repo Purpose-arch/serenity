@@ -86,7 +86,7 @@ class SereneTileService : TileService() {
             }.isSuccess
             updateTile(
                 isActive = started,
-                subtitleText = if (started) "автовыбор" else null,
+                subtitleText = if (started) getString(R.string.mode_auto) else null,
                 hasSubscriptions = true,
             )
         }
@@ -125,7 +125,7 @@ class SereneTileService : TileService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = subtitleText ?: when (tile.state) {
                 Tile.STATE_ACTIVE -> getString(R.string.status_connected)
-                Tile.STATE_UNAVAILABLE -> "нет подписок"
+                Tile.STATE_UNAVAILABLE -> getString(R.string.status_no_subs)
                 else -> getString(R.string.status_disconnected)
             }
         }

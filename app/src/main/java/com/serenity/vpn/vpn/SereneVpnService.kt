@@ -443,7 +443,7 @@ class SereneVpnService : VpnService() {
             }
                 .setContentTitle(locCtx.getString(R.string.app_name))
                 .setContentText(text)
-                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setSmallIcon(R.drawable.ic_stat_serenity)
                 .setContentIntent(openAppIntent)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

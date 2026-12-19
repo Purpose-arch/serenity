@@ -307,6 +307,16 @@ private fun SerenityRoot(
                                 statusBanner = statusBanner,
                                 connectedSinceMs = connectedSinceMs,
                                 onToggleConnection = onToggleConnection,
+                                onCardClick = {
+                                    selectTab(
+                                        if (snapshot.subscriptions.isEmpty()) {
+                                            SereneTab.SUBSCRIPTIONS
+                                        } else {
+                                            SereneTab.SERVERS
+                                        },
+                                    )
+                                },
+                                hasSubscriptions = snapshot.subscriptions.isNotEmpty(),
                                 isActiveTab = isSelected,
                             )
                             SereneTab.SERVERS -> ServersScreen(
@@ -333,6 +343,8 @@ private fun SerenityRoot(
                                 statusBanner = statusBanner,
                                 onAddSubscription = stateHolder::importSubscription,
                                 onRefreshSubscription = stateHolder::refreshSubscription,
+                                onRefreshAll = stateHolder::refreshAllSubscriptions,
+                                onUpdateSubscription = stateHolder::updateSubscription,
                                 onToggleHwid = stateHolder::toggleSubHwid,
                                 onToggleRouting = stateHolder::toggleSubRouting,
                                 onDeleteSubscription = stateHolder::deleteSubscription,
@@ -356,6 +368,8 @@ private fun SerenityRoot(
                                 onUpdateDisplaySettings = stateHolder::updateDisplaySettings,
                                 onToggleBypassPackage = stateHolder::toggleBypassPackage,
                                 onApplyRussianBypassPreset = stateHolder::applyRussianBypassPreset,
+                                logEntries = stateHolder.lifecycleLog.snapshot(),
+                                onClearLogs = stateHolder.lifecycleLog::clear,
                             )
                         }
                     }

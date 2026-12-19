@@ -178,4 +178,17 @@
     <string name="country_it">italy</string>
     <string name="country_es">spain</string>
     <string name="country_ca">canada</string>
+    <string name="action_edit">edit</string>
+    <string name="action_copy">copy</string>
+    <string name="action_clear">clear</string>
+    <string name="action_refresh_all">refresh all</string>
+    <string name="subs_edit_title">edit sub</string>
+    <string name="subs_expires">expires %1$s</string>
+    <string name="subs_updated_at">updated %1$s</string>
+    <string name="settings_logs">logs</string>
+    <string name="settings_version">version</string>
+    <string name="logs_title">logs</string>
+    <string name="logs_empty">no events yet</string>
+    <string name="logs_copied">logs copied</string>
+    <string name="home_add_sub_hint">tap to add your first subscription</string>
 </resources>

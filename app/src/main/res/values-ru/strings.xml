@@ -178,4 +178,17 @@
     <string name="country_it">италия</string>
     <string name="country_es">испания</string>
     <string name="country_ca">канада</string>
+    <string name="action_edit">изменить</string>
+    <string name="action_copy">копировать</string>
+    <string name="action_clear">очистить</string>
+    <string name="action_refresh_all">обновить все</string>
+    <string name="subs_edit_title">подписка</string>
+    <string name="subs_expires">до %1$s</string>
+    <string name="subs_updated_at">обновлено %1$s</string>
+    <string name="settings_logs">логи</string>
+    <string name="settings_version">версия</string>
+    <string name="logs_title">логи</string>
+    <string name="logs_empty">пока нет событий</string>
+    <string name="logs_copied">логи скопированы</string>
+    <string name="home_add_sub_hint">нажмите, чтобы добавить подписку</string>
 </resources>

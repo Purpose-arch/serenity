@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Minimalist monochrome S-ribbon mark for notification & Quick Settings tile -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.4,4.2c1.1,0 1.9,0.75 1.9,1.75c0,0.95 -0.7,1.65 -1.8,1.75l-5.6,0.5c-1.35,0.12 -2.1,0.78 -2.1,1.62c0,0.88 0.78,1.45 2.05,1.65l2.85,0.44c2.85,0.44 4.6,1.95 4.6,4.52c0,2.82 -2.35,4.82 -5.85,4.82H7.6c-1.15,0 -1.95,-0.75 -1.95,-1.75c0,-0.98 0.75,-1.68 1.85,-1.78l5.55,-0.48c1.4,-0.12 2.15,-0.75 2.15,-1.62c0,-0.88 -0.72,-1.48 -2.1,-1.7l-2.8,-0.44c-2.8,-0.44 -4.55,-1.92 -4.55,-4.48c0,-2.82 2.3,-4.8 5.8,-4.8H16.4z" />
+</vector>

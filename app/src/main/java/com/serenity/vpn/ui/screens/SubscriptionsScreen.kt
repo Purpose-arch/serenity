@@ -54,6 +54,10 @@ import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.AddSubscriptionDialog
+import com.serenity.vpn.ui.components.EditSubscriptionDialog
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.SereneMotion
@@ -73,6 +77,8 @@ fun SubscriptionsScreen(
     statusBanner: String?,
     onAddSubscription: (title: String, payload: String) -> Unit,
     onRefreshSubscription: (Subscription) -> Unit,
+    onRefreshAll: () -> Unit = {},
+    onUpdateSubscription: (subId: String, title: String, url: String) -> Unit = { _, _, _ -> },
     onToggleHwid: (String) -> Unit,
     onToggleRouting: (String) -> Unit,
     onDeleteSubscription: (String) -> Unit,
@@ -83,6 +89,9 @@ fun SubscriptionsScreen(
     var addDialogClosing by remember { mutableStateOf(false) }
     var plusButtonBounds by remember { mutableStateOf<Rect?>(null) }
     var armedDeleteId by remember { mutableStateOf<String?>(null) }
+    var editingSub by remember { mutableStateOf<Subscription?>(null) }
+    val editButtonBounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
+    val hasRefreshable = remember(subscriptions) { subscriptions.any { it.url.isNotBlank() } }
 
     val plusRotation by animateFloatAsState(
         targetValue = if (showAddDialog && !addDialogClosing) 45f else 0f,
@@ -117,39 +126,75 @@ fun SubscriptionsScreen(
                 style = MaterialTheme.typography.headlineSmall,
                 color = palette.textPrimary,
             )
-            Box(
-                modifier = Modifier
-                    .size(SereneTokens.IconButtonSize)
-                    .onGloballyPositioned { coords ->
-                        plusButtonBounds = coords.boundsInRoot()
-                    }
-                    .sereneTactileCapsule(
-                        shape = SereneShapes.Capsule,
-                        pressScale = 1.08f,
-                        glowColor = palette.glow,
-                        glowAlpha = 0.16f,
-                    )
-                    .sereneGlass(
-                        shape = SereneShapes.Capsule,
-                        fillColor = palette.surfaceGlass,
-                        rimTop = palette.rimTop,
-                        rimBottom = palette.rimBottom,
-                        specularTopAlpha = 0.12f,
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { showAddDialog = true },
-                contentAlignment = Alignment.Center,
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = SereneIcons.Plus,
-                    contentDescription = stringResource(R.string.action_add_sub),
-                    tint = palette.textPrimary,
+                if (hasRefreshable) {
+                    Box(
+                        modifier = Modifier
+                            .size(SereneTokens.IconButtonSize)
+                            .sereneTactileCapsule(
+                                shape = SereneShapes.Capsule,
+                                pressScale = 1.08f,
+                                glowColor = palette.glow,
+                                glowAlpha = 0.16f,
+                            )
+                            .sereneGlass(
+                                shape = SereneShapes.Capsule,
+                                fillColor = palette.surfaceGlass,
+                                rimTop = palette.rimTop,
+                                rimBottom = palette.rimBottom,
+                                specularTopAlpha = 0.12f,
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                enabled = !isBusy,
+                            ) { onRefreshAll() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SpinningRefreshIcon(
+                            spinning = isBusy,
+                            contentDescription = stringResource(R.string.action_refresh_all),
+                            tint = if (isBusy) palette.accent else palette.textPrimary,
+                        )
+                    }
+                }
+                Box(
                     modifier = Modifier
-                        .size(SereneTokens.IconRow)
-                        .graphicsLayer { rotationZ = plusRotation },
-                )
+                        .size(SereneTokens.IconButtonSize)
+                        .onGloballyPositioned { coords ->
+                            plusButtonBounds = coords.boundsInRoot()
+                        }
+                        .sereneTactileCapsule(
+                            shape = SereneShapes.Capsule,
+                            pressScale = 1.08f,
+                            glowColor = palette.glow,
+                            glowAlpha = 0.16f,
+                        )
+                        .sereneGlass(
+                            shape = SereneShapes.Capsule,
+                            fillColor = palette.surfaceGlass,
+                            rimTop = palette.rimTop,
+                            rimBottom = palette.rimBottom,
+                            specularTopAlpha = 0.12f,
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { showAddDialog = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = SereneIcons.Plus,
+                        contentDescription = stringResource(R.string.action_add_sub),
+                        tint = palette.textPrimary,
+                        modifier = Modifier
+                            .size(SereneTokens.IconRow)
+                            .graphicsLayer { rotationZ = plusRotation },
+                    )
+                }
             }
         }
 
@@ -317,6 +362,17 @@ fun SubscriptionsScreen(
                             }
                         }
 
+                        sub.expireTimestampSec?.takeIf { it > 0L }?.let { sec ->
+                            val dateStr = remember(sec) {
+                                SimpleDateFormat("dd.MM.yyyy", Locale.US).format(Date(sec * 1000L))
+                            }
+                            Text(
+                                text = stringResource(R.string.subs_expires, dateStr).lowercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary,
+                            )
+                        }
+
                         if (sub.requestsHwid || sub.hasProviderRouting) {
                             Row(horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8)) {
                                 if (sub.requestsHwid) {
@@ -355,11 +411,44 @@ fun SubscriptionsScreen(
                                 Box(Modifier)
                             }
                             Row(
-                                modifier = Modifier
-                                    .sereneTactileCapsule(
-                                        shape = SereneShapes.Capsule,
-                                        pressScale = 1.06f,
-                                        glowColor = if (isArmed) palette.danger else palette.glow,
+                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .onGloballyPositioned { coords ->
+                                            editButtonBounds[sub.id] = coords.boundsInRoot()
+                                        }
+                                        .sereneTactileCapsule(
+                                            shape = SereneShapes.Capsule,
+                                            pressScale = 1.06f,
+                                            glowColor = palette.glow,
+                                            glowAlpha = 0.14f,
+                                        )
+                                        .sereneRowSurface(
+                                            shape = SereneShapes.Capsule,
+                                            fillColor = palette.surfaceSubtle.copy(alpha = 0.65f),
+                                        )
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) { editingSub = sub }
+                                        .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.Space8),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = SereneIcons.Edit,
+                                        contentDescription = stringResource(R.string.action_edit),
+                                        tint = palette.textSecondary,
+                                        modifier = Modifier.size(SereneTokens.IconInline),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .sereneTactileCapsule(
+                                            shape = SereneShapes.Capsule,
+                                            pressScale = 1.06f,
+                                            glowColor = if (isArmed) palette.danger else palette.glow,
                                         glowAlpha = 0.14f,
                                     )
                                     .sereneRowSurface(
@@ -399,6 +488,7 @@ fun SubscriptionsScreen(
                                     )
                                 }
                             }
+                            }
                         }
                     }
                 }
@@ -417,6 +507,17 @@ fun SubscriptionsScreen(
                 showAddDialog = false
             },
             onAdd = onAddSubscription,
+        )
+    }
+
+    editingSub?.let { sub ->
+        EditSubscriptionDialog(
+            subscription = sub,
+            anchorBoundsInRoot = editButtonBounds[sub.id],
+            onDismiss = { editingSub = null },
+            onSave = { title, url ->
+                onUpdateSubscription(sub.id, title, url)
+            },
         )
     }
 }

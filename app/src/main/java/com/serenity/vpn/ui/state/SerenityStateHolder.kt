@@ -32,6 +32,7 @@ import com.serenity.vpn.ui.i18n.persistAppLanguage
 import com.serenity.vpn.vpn.LibboxBridgeLoader
 import com.serenity.vpn.vpn.SereneVpnService
 import com.serenity.vpn.vpn.VpnCoreBridge
+import com.serenity.vpn.vpn.VpnLifecycleLog
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -50,6 +51,7 @@ class SerenityStateHolder(
     private val coreBridge: VpnCoreBridge = LibboxBridgeLoader.createDefaultBridge(),
 ) {
     val snapshot: StateFlow<SerenitySnapshot> = store.snapshot
+    val lifecycleLog: VpnLifecycleLog = VpnLifecycleLog()
 
     private val _vpnState = MutableStateFlow(VpnState.DISCONNECTED)
     val vpnState: StateFlow<VpnState> = _vpnState.asStateFlow()
@@ -97,6 +99,7 @@ class SerenityStateHolder(
             VpnState.CONNECTED -> connectedSince?.takeIf { it > 0L } ?: _connectedSinceMs.value ?: System.currentTimeMillis()
             else -> null
         }
+        lifecycleLog.record("vpn_state", "${state.name}${errorMessage?.let { ": $it" }.orEmpty()}")
         when {
             state == VpnState.ERROR && !errorMessage.isNullOrBlank() -> _statusBanner.value = errorMessage
             state == VpnState.CONNECTED -> _statusBanner.value = null
@@ -418,6 +421,83 @@ class SerenityStateHolder(
                         if (it.id == subId) it.copy(useProviderRouting = !it.useProviderRouting) else it
                     },
                 )
+            }
+        }
+    }
+
+    fun updateSubscription(subId: String, title: String, url: String) {
+        val cleanTitle = title.trim()
+        val cleanUrl = url.trim()
+        if (cleanTitle.isEmpty()) return
+        scope.launch {
+            store.update { snap ->
+                snap.copy(
+                    subscriptions = snap.subscriptions.map { sub ->
+                        if (sub.id == subId) {
+                            sub.copy(
+                                title = cleanTitle,
+                                url = if (sub.url.isNotBlank() && cleanUrl.isNotBlank()) cleanUrl else sub.url,
+                            )
+                        } else {
+                            sub
+                        }
+                    },
+                )
+            }
+            lifecycleLog.record("sub_edited", cleanTitle)
+        }
+    }
+
+    fun refreshAllSubscriptions() {
+        val targets = snapshot.value.subscriptions.filter { it.url.isNotBlank() }
+        if (targets.isEmpty() || _isBusy.value) return
+        scope.launch {
+            _isBusy.value = true
+            var updatedTotal = 0
+            var failedCount = 0
+            try {
+                targets.forEach { sub ->
+                    val hwid = if (sub.sendHwidEnabled) {
+                        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                    } else null
+                    val res = SubscriptionFetcher.fetch(sub.url, sub.sendHwidEnabled, hwid)
+                    if (res.isFailure) {
+                        failedCount++
+                        lifecycleLog.record("sub_refresh_err", "${sub.title}: ${res.exceptionOrNull()?.message.orEmpty()}")
+                        return@forEach
+                    }
+                    val ok = res.getOrThrow()
+                    val parsed = SubscriptionParser.parse(ok.body, sub.id, ok.headers)
+                    if (parsed.nodes.isEmpty()) {
+                        failedCount++
+                        return@forEach
+                    }
+                    updatedTotal += parsed.nodes.size
+                    store.update { snap ->
+                        val currentSub = snap.subscriptions.firstOrNull { it.id == sub.id }
+                            ?: return@update snap
+                        val updatedSub = currentSub.copy(
+                            nodeCount = parsed.nodes.size,
+                            usedBytes = parsed.metadata.usedBytes ?: currentSub.usedBytes,
+                            totalBytes = parsed.metadata.totalBytes ?: currentSub.totalBytes,
+                            expireTimestampSec = parsed.metadata.expireTimestampSec ?: currentSub.expireTimestampSec,
+                            updatedAtMillis = System.currentTimeMillis(),
+                            requestsHwid = parsed.metadata.requestsHwid || currentSub.requestsHwid,
+                            hasProviderRouting = parsed.metadata.hasProviderRouting || currentSub.hasProviderRouting,
+                        )
+                        val mergedNodes = (snap.nodes.filterNot { it.subscriptionId == sub.id } + parsed.nodes)
+                            .distinctBy { it.nodeId }
+                        snap.copy(
+                            subscriptions = snap.subscriptions.map { if (it.id == sub.id) updatedSub else it },
+                            nodes = mergedNodes,
+                        )
+                    }
+                }
+                _statusBanner.value = loc().getString(R.string.banner_refresh_done, updatedTotal)
+                lifecycleLog.record("sub_refresh_all", "nodes=$updatedTotal failed=$failedCount")
+                if (updatedTotal > 0) pingNodes()
+            } finally {
+                _isBusy.value = false
             }
         }
     }

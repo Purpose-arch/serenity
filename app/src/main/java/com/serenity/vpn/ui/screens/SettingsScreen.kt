@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.serenity.vpn.BuildConfig
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.AppLanguage
 import com.serenity.vpn.core.model.AppSettings
@@ -70,6 +71,7 @@ import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.theme.resolveSerenePalette
 import com.serenity.vpn.ui.components.AppBypassDialog
+import com.serenity.vpn.ui.components.LogsDialog
 import com.serenity.vpn.ui.components.NodeDisplayRulesDialog
 import com.serenity.vpn.ui.components.SereneGlassSwitch
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
@@ -101,6 +103,8 @@ fun SettingsScreen(
     onUpdateDisplaySettings: (NodeDisplaySettings) -> Unit,
     onToggleBypassPackage: (String) -> Unit,
     onApplyRussianBypassPreset: () -> Unit,
+    logEntries: List<String> = emptyList(),
+    onClearLogs: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -110,6 +114,8 @@ fun SettingsScreen(
     var bypassRowBounds by remember { mutableStateOf<Rect?>(null) }
     var showDisplayDialog by remember { mutableStateOf(false) }
     var displayRowBounds by remember { mutableStateOf<Rect?>(null) }
+    var showLogsDialog by remember { mutableStateOf(false) }
+    var logsRowBounds by remember { mutableStateOf<Rect?>(null) }
 
     val effectiveDark = when (settings.themeMode) {
         ThemeMode.AUTO -> isSystemDark
@@ -374,7 +380,8 @@ fun SettingsScreen(
             modifier = Modifier.sereneStaggerEnter(6),
             verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
         ) {
-            val displayShape = SereneShapes.expressiveGroupShape(0, 3)
+            val groupCount = if (isBatteryUnrestricted) 2 else 3
+            val displayShape = SereneShapes.expressiveGroupShape(0, groupCount)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -432,7 +439,7 @@ fun SettingsScreen(
                 }
             }
 
-            val bypassShape = SereneShapes.expressiveGroupShape(1, 3)
+            val bypassShape = SereneShapes.expressiveGroupShape(1, groupCount)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -490,32 +497,94 @@ fun SettingsScreen(
                 }
             }
 
-            val batteryShape = SereneShapes.expressiveGroupShape(2, 3)
+            AnimatedVisibility(
+                visible = !isBatteryUnrestricted,
+                enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(200)),
+                exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
+            ) {
+                val batteryShape = SereneShapes.expressiveGroupShape(2, 3)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                        .sereneTactileCapsule(
+                            shape = batteryShape,
+                            pressScale = 1.015f,
+                            maxDragDp = 3f,
+                            glowColor = palette.warning,
+                            glowAlpha = 0.14f,
+                        )
+                        .sereneRowSurface(
+                            shape = batteryShape,
+                            fillColor = palette.surfaceRow,
+                        )
+                        .clickable {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    },
+                                )
+                            }
+                        }
+                        .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = SereneIcons.Battery,
+                            contentDescription = null,
+                            tint = palette.warning,
+                            modifier = Modifier.size(SereneTokens.IconRow),
+                        )
+                        SmoothRollingText(
+                            text = stringResource(R.string.settings_battery_disable).lowercase(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.textPrimary,
+                            coalesceMs = 40L,
+                        )
+                    }
+                    Icon(
+                        imageVector = SereneIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(SereneTokens.IconInline),
+                    )
+                }
+            }
+        }
+
+        // Diagnostics & About
+        Column(
+            modifier = Modifier.sereneStaggerEnter(7),
+            verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
+        ) {
+            val logsShape = SereneShapes.expressiveGroupShape(0, 2)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                    .onGloballyPositioned { coords ->
+                        logsRowBounds = coords.boundsInRoot()
+                    }
                     .sereneTactileCapsule(
-                        shape = batteryShape,
+                        shape = logsShape,
                         pressScale = 1.015f,
                         maxDragDp = 3f,
-                        glowColor = if (isBatteryUnrestricted) palette.connected else palette.warning,
+                        glowColor = palette.accent,
                         glowAlpha = 0.14f,
                     )
                     .sereneRowSurface(
-                        shape = batteryShape,
+                        shape = logsShape,
                         fillColor = palette.surfaceRow,
                     )
-                    .clickable {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                },
-                            )
-                        }
-                    }
+                    .clickable { showLogsDialog = true }
                     .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -523,25 +592,17 @@ fun SettingsScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                    modifier = Modifier.weight(1f),
                 ) {
                     Icon(
-                        imageVector = if (isBatteryUnrestricted) SereneIcons.Shield else SereneIcons.Battery,
+                        imageVector = SereneIcons.Document,
                         contentDescription = null,
-                        tint = if (isBatteryUnrestricted) palette.connected else palette.warning,
+                        tint = palette.accent,
                         modifier = Modifier.size(SereneTokens.IconRow),
                     )
-                    SmoothRollingText(
-                        text = stringResource(
-                            if (isBatteryUnrestricted) {
-                                R.string.settings_battery_unrestricted
-                            } else {
-                                R.string.settings_battery_disable
-                            },
-                        ).lowercase(),
+                    Text(
+                        text = stringResource(R.string.settings_logs).lowercase(),
                         style = MaterialTheme.typography.bodyLarge,
                         color = palette.textPrimary,
-                        coalesceMs = 40L,
                     )
                 }
                 Icon(
@@ -549,6 +610,42 @@ fun SettingsScreen(
                     contentDescription = null,
                     tint = palette.textSecondary,
                     modifier = Modifier.size(SereneTokens.IconInline),
+                )
+            }
+
+            val versionShape = SereneShapes.expressiveGroupShape(1, 2)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                    .sereneRowSurface(
+                        shape = versionShape,
+                        fillColor = palette.surfaceRow,
+                    )
+                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                ) {
+                    Icon(
+                        imageVector = SereneIcons.Info,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(SereneTokens.IconRow),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_version).lowercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textPrimary,
+                    )
+                }
+                Text(
+                    text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.textSecondary,
                 )
             }
         }
@@ -573,6 +670,15 @@ fun SettingsScreen(
             onApplyRussianPreset = onApplyRussianBypassPreset,
             anchorBoundsInRoot = bypassRowBounds,
             onDismiss = { showBypassDialog = false },
+        )
+    }
+
+    if (showLogsDialog) {
+        LogsDialog(
+            entries = logEntries,
+            anchorBoundsInRoot = logsRowBounds,
+            onClear = onClearLogs,
+            onDismiss = { showLogsDialog = false },
         )
     }
 }

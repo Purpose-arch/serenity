@@ -88,6 +88,8 @@ fun HomeScreen(
     statusBanner: String?,
     connectedSinceMs: Long?,
     onToggleConnection: () -> Unit,
+    onCardClick: () -> Unit = {},
+    hasSubscriptions: Boolean = true,
     modifier: Modifier = Modifier,
     isActiveTab: Boolean = true,
 ) {
@@ -350,6 +352,11 @@ fun HomeScreen(
                     fillColor = palette.surfaceRow,
                     borderColor = if (isConnected) accentColor.copy(alpha = 0.34f) else palette.rimTop,
                 )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onCardClick,
+                )
                 .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
                 .padding(SereneTokens.CardPadding),
             verticalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
@@ -427,12 +434,30 @@ fun HomeScreen(
                     )
                 }
             }
-            SmoothRollingText(
-                text = (trafficSummary ?: stringResource(R.string.status_ready)).lowercase(),
-                style = MaterialTheme.typography.bodyLarge,
-                color = palette.textSecondary,
-                coalesceMs = 60L,
-            )
+            val cardSubtitle = when {
+                !hasSubscriptions -> stringResource(R.string.home_add_sub_hint)
+                trafficSummary != null -> trafficSummary
+                else -> stringResource(R.string.status_ready)
+            }.lowercase()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SmoothRollingText(
+                    text = cardSubtitle,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (!hasSubscriptions) palette.accent else palette.textSecondary,
+                    coalesceMs = 60L,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = SereneIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = if (!hasSubscriptions) palette.accent else palette.textSecondary.copy(alpha = 0.6f),
+                    modifier = Modifier.size(SereneTokens.IconInline),
+                )
+            }
             if (trafficFraction != null) {
                 val animatedFraction by animateFloatAsState(
                     targetValue = trafficFraction.coerceIn(0.02f, 1f),
