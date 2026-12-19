@@ -29,16 +29,20 @@ internal object AndroidNetworkHelper {
     @Suppress("DEPRECATION")
     fun findUnderlyingNetwork(cm: ConnectivityManager): Network? = runCatching {
         val active = cm.activeNetwork
+        var activeFallback: Network? = null
         if (active != null) {
             val activeCaps = runCatching { cm.getNetworkCapabilities(active) }.getOrNull()
             if (activeCaps != null &&
                 !activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
                 activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             ) {
-                return@runCatching active
+                if (activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    return@runCatching active
+                }
+                activeFallback = active
             }
         }
-        var fallback: Network? = null
+        var fallback: Network? = activeFallback
         for (net in cm.allNetworks) {
             val caps = runCatching { cm.getNetworkCapabilities(net) }.getOrNull() ?: continue
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue

@@ -12,3 +12,5 @@ dist/
 keystore.properties
 RESEARCH_*.md
 app/libs/*.aar
+qa_01.sh
+qa_logs/

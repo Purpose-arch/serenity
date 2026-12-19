@@ -146,19 +146,12 @@ object SingBoxConfigGenerator {
 
             putJsonObject("dns") {
                 put("strategy", strategy)
+                put("independent_cache", true)
                 putJsonArray("servers") {
                     addJsonObject {
                         put("tag", "remote-dns")
                         put("type", "https")
                         put("server", "1.1.1.1")
-                        put("server_port", 443)
-                        put("path", "/dns-query")
-                        put("detour", "proxy")
-                    }
-                    addJsonObject {
-                        put("tag", "remote-dns-backup")
-                        put("type", "https")
-                        put("server", "8.8.8.8")
                         put("server_port", 443)
                         put("path", "/dns-query")
                         put("detour", "proxy")
@@ -214,6 +207,14 @@ object SingBoxConfigGenerator {
                                 add("AAAA")
                             }
                             put("server", "fakeip")
+                        }
+                        addJsonObject {
+                            putJsonArray("query_type") {
+                                add("HTTPS")
+                                add("SVCB")
+                            }
+                            put("action", "predefined")
+                            put("rcode", "NOERROR")
                         }
                     }
                 }
@@ -274,7 +275,7 @@ object SingBoxConfigGenerator {
                         put("interval", safeInterval)
                         put("idle_timeout", DEFAULT_URL_TEST_IDLE_TIMEOUT)
                         put("tolerance", safeTolerance)
-                        put("interrupt_exist_connections", false)
+                        put("interrupt_exist_connections", true)
                     }
                 }
 
@@ -325,7 +326,7 @@ object SingBoxConfigGenerator {
                 putJsonArray("rules") {
                     addJsonObject {
                         put("action", "sniff")
-                        put("timeout", "300ms")
+                        put("timeout", "150ms")
                     }
                     addJsonObject {
                         put("protocol", "dns")

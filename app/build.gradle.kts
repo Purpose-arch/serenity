@@ -13,8 +13,8 @@ android {
         applicationId = "com.serenity.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 38
-        versionName = "0.1.0-beta.37"
+        versionCode = 39
+        versionName = "0.1.0-beta.38"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -52,6 +52,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+        }
+        create("qa") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".qa"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
     }
 

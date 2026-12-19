@@ -102,9 +102,12 @@ class SereneVpnService : VpnService() {
             if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
             val handle = network.networkHandle
             if (handle == lastNetworkHandle) return
+            val isFirstHandle = lastNetworkHandle == -1L
             lastNetworkHandle = handle
             lifecycleLog.record("NET_AVAILABLE")
-            if (isRunning) (coreBridge as? LibboxVpnCoreBridge)?.onNetworkChanged()
+            if (isRunning && !isFirstHandle) {
+                (coreBridge as? LibboxVpnCoreBridge)?.onNetworkChanged()
+            }
         }
 
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
@@ -119,6 +122,15 @@ class SereneVpnService : VpnService() {
                 lastNetworkHandle = -1L
             }
             lifecycleLog.record("NET_LOST")
+            if (isRunning) {
+                val cm = getSystemService(ConnectivityManager::class.java)
+                val next = cm?.let { AndroidNetworkHelper.findUnderlyingNetwork(it) }
+                if (next != null && next.networkHandle != lastNetworkHandle) {
+                    lastNetworkHandle = next.networkHandle
+                    lifecycleLog.record("NET_FALLBACK")
+                    (coreBridge as? LibboxVpnCoreBridge)?.onNetworkChanged()
+                }
+            }
         }
     }
 
@@ -388,8 +400,7 @@ class SereneVpnService : VpnService() {
         val file = File(filesDir, com.serenity.vpn.data.SerenityStore.ACTIVE_META_FILE)
         if (!file.exists()) return@runCatching null
         val raw = file.readText(Charsets.UTF_8)
-        kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-            .decodeFromString(com.serenity.vpn.data.ActiveTunnelMeta.serializer(), raw)
+        META_JSON.decodeFromString(com.serenity.vpn.data.ActiveTunnelMeta.serializer(), raw)
     }.getOrNull()
 
     private fun readPersistedBypassPackages(): List<String> = runCatching {
@@ -544,6 +555,7 @@ class SereneVpnService : VpnService() {
     }
 
     companion object {
+        private val META_JSON = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         private const val CHANNEL_ID = "serenity_vpn_status"
         private const val NOTIFICATION_ID = 1001
         private const val PING_STALE_MS = 10 * 60 * 1000L

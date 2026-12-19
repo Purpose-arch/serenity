@@ -88,6 +88,7 @@ class SerenityStateHolder(
 
     private var latencyJob: Job? = null
     private var networkRuleSwitchJob: Job? = null
+    private var startVpnJob: Job? = null
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -266,12 +267,7 @@ class SerenityStateHolder(
     }
 
     private fun buildConfigNodes(snap: SerenitySnapshot, evalNodes: List<Node>): List<Node> =
-        if (evalNodes.isNotEmpty()) {
-            val manualMatch = snap.manualNodeId?.let { id -> snap.nodes.firstOrNull { it.nodeId == id } }
-            (evalNodes + listOfNotNull(manualMatch)).distinctBy { it.nodeId }
-        } else {
-            snap.nodes
-        }
+        SerenityVpnLauncher.buildConfigNodes(snap, evalNodes)
 
     fun setSelectionMode(mode: SelectionMode) {
         scope.launch {
@@ -289,7 +285,14 @@ class SerenityStateHolder(
                     activeTag
                 }
                 if (!targetTag.isNullOrBlank()) {
-                    launch(Dispatchers.IO) { coreBridge.selectOutbound("proxy", targetTag) }
+                    launch(Dispatchers.IO) {
+                        if (coreBridge.selectOutbound("proxy", targetTag).isFailure) {
+                            lifecycleLog.record("mode_fallback", "restart_for:$targetTag")
+                            startVpnService()
+                        }
+                    }
+                } else {
+                    startVpnService()
                 }
             }
         }
@@ -303,12 +306,21 @@ class SerenityStateHolder(
             val evalNodes = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
             val safeTag = SingBoxConfigGenerator.resolveOutboundTags(buildConfigNodes(snap, evalNodes), activeTag)[nodeId]
             store.update { it.copy(globalSelectionMode = SelectionMode.MANUAL, manualNodeId = nodeId) }
-            if (_vpnState.value == VpnState.CONNECTED && !safeTag.isNullOrBlank()) {
-                launch(Dispatchers.IO) {
-                    if (coreBridge.selectOutbound("proxy", safeTag).isFailure) {
-                        lifecycleLog.record("select_fallback", "restart_for:$safeTag")
-                        startVpnService()
+            if (_vpnState.value == VpnState.CONNECTED) {
+                if (!safeTag.isNullOrBlank()) {
+                    launch(Dispatchers.IO) {
+                        val res = coreBridge.selectOutbound("proxy", safeTag)
+                        if (res.isSuccess) {
+                            _coreSelectedNodeId.value = nodeId
+                            lifecycleLog.record("manual_select", safeTag)
+                        } else {
+                            lifecycleLog.record("select_fallback", "restart_for:$safeTag")
+                            startVpnService()
+                        }
                     }
+                } else {
+                    lifecycleLog.record("select_fallback", "missing_tag:$nodeId")
+                    startVpnService()
                 }
             }
         }
@@ -677,62 +689,23 @@ class SerenityStateHolder(
             _statusBanner.value = loc().getString(R.string.vpn_core_missing)
             return
         }
-        scope.launch {
-            // Refresh local `.srs` rule sets in the background without blocking tunnel start.
+        startVpnJob?.cancel()
+        startVpnJob = scope.launch {
             launch(Dispatchers.IO) {
-                runCatching { com.serenity.vpn.data.RuleSetUpdater.ensureUpdated(context.filesDir) }
+                SerenityVpnLauncher.refreshRulesInBackground(context.filesDir)
             }
             val snap = snapshot.value
             val rule = activeRule(snap)
             val evalNodes = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
-            val activeTag = rule?.id ?: "auto_all"
-            val rulesDir = File(context.filesDir, "rules").absolutePath
-            val chosenManualTag = if (snap.globalSelectionMode == SelectionMode.MANUAL) {
-                snap.manualNodeId
-            } else {
-                null
-            }
-            val configNodes = buildConfigNodes(snap, evalNodes)
-            val tagByNodeId = SingBoxConfigGenerator.resolveOutboundTags(configNodes, activeTag)
-            val nodeIdByTag = tagByNodeId.entries.associate { (id, tag) -> tag to id }
-            val configJson = SingBoxConfigGenerator.generate(
-                settings = snap.settings,
-                activeGroupTag = activeTag,
-                activeGroupNodes = evalNodes,
-                allNodes = snap.nodes,
-                bypassPackages = snap.bypassPackages.toList(),
-                localRulesDir = rulesDir,
-                preferredDefaultTag = chosenManualTag,
-                urlTestIntervalMinutes = rule?.urlTestIntervalMinutes ?: 5,
-                urlTestToleranceMs = rule?.urlTestToleranceMs ?: SingBoxConfigGenerator.DEFAULT_URL_TEST_TOLERANCE_MS,
-                includeOnlyActiveGroup = true,
-            )
-            val label = activeNodeLabel(snap)
-            store.saveActiveConfig(configJson)
-            store.saveActiveTunnelMeta(
-                activeLabel = label,
-                bypassPackages = snap.bypassPackages,
-                mtu = snap.settings.tunMtu,
-                activeGroupTag = activeTag,
-                nodeIdByTag = nodeIdByTag,
-            )
-
             _vpnState.value = VpnState.CONNECTING
-            val intent = Intent(context, SereneVpnService::class.java).apply {
-                putExtra(SereneVpnService.EXTRA_MTU, snap.settings.tunMtu)
-                putExtra(SereneVpnService.EXTRA_ACTIVE_LABEL, label)
-                putStringArrayListExtra(
-                    SereneVpnService.EXTRA_BYPASS_PACKAGES,
-                    ArrayList(snap.bypassPackages),
-                )
-            }
-            val started = runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
-            }
+            val started = SerenityVpnLauncher.prepareAndStart(
+                context = context,
+                store = store,
+                snap = snap,
+                rule = rule,
+                evalNodes = evalNodes,
+                label = activeNodeLabel(snap),
+            )
             if (started.isFailure) {
                 _vpnState.value = VpnState.ERROR
                 _statusBanner.value = started.exceptionOrNull()?.message
@@ -741,12 +714,10 @@ class SerenityStateHolder(
     }
 
     fun stopVpnService() {
+        startVpnJob?.cancel()
+        networkRuleSwitchJob?.cancel()
         _vpnState.value = VpnState.DISCONNECTING
-        val intent = Intent(context, SereneVpnService::class.java).apply {
-            action = SereneVpnService.ACTION_STOP
-        }
-        val stopped = runCatching { context.startService(intent) }
-        if (stopped.isFailure) {
+        if (SerenityVpnLauncher.sendStopIntent(context).isFailure) {
             _vpnState.value = VpnState.DISCONNECTED
         }
     }

@@ -65,7 +65,11 @@ class LibboxAvailabilityBridge : VpnCoreBridge {
         Result.failure(IllegalStateException("LibboxVpnCoreBridge must run inside SereneVpnService"))
 
     override fun selectOutbound(groupTag: String, outboundTag: String): Result<Unit> = runCatching {
-        Libbox.newStandaloneCommandClient().selectOutbound(groupTag, outboundTag)
+        val client = Libbox.newStandaloneCommandClient()
+        client.selectOutbound(groupTag, outboundTag)
+        // Flush stale connections and DNS cache so traffic switches cleanly to the new server.
+        runCatching { client.closeConnections() }
+        runCatching { client.clearDNSCache() }
     }
 
     override fun stop() = Unit
@@ -222,7 +226,11 @@ class LibboxVpnCoreBridge(
     }
 
     override fun selectOutbound(groupTag: String, outboundTag: String): Result<Unit> = runCatching {
-        Libbox.newStandaloneCommandClient().selectOutbound(groupTag, outboundTag)
+        val client = Libbox.newStandaloneCommandClient()
+        client.selectOutbound(groupTag, outboundTag)
+        // Close lingering sockets and flush DNS so traffic switches cleanly to the new server.
+        runCatching { client.closeConnections() }
+        runCatching { client.clearDNSCache() }
     }
 
     override fun stop() {
@@ -250,7 +258,7 @@ class LibboxVpnCoreBridge(
                     "serenity-libbox-close",
                 ).apply { isDaemon = true }
                 closeThread.start()
-                runCatching { closeThread.join(1_500L) }
+                runCatching { closeThread.join(3_000L) }
             }
         } finally {
             // Close TUN fd immediately so Android removes the VPN interface without lingering.
@@ -259,16 +267,24 @@ class LibboxVpnCoreBridge(
     }
 
     override fun freeOsMemory() {
-        runCatching { commandServer?.pause() }
+        // Never call commandServer?.pause() here: Android sends onTrimMemory(TRIM_MEMORY_BACKGROUND)
+        // while the user uses other apps, and pausing without waking freezes the active tunnel.
         runCatching { System.gc() }
     }
 
     fun onScreenStateChanged(screenOn: Boolean) {
-        runCatching { commandServer?.recordScreenState(screenOn) }
+        val server = commandServer ?: return
+        runCatching { server.recordScreenState(screenOn) }
+        if (screenOn) {
+            runCatching { server.wakeNow() }
+            runCatching { server.rebindStaleEndpoints() }
+        }
     }
 
     fun onNetworkChanged() {
-        runCatching { commandServer?.resetNetwork() }
+        val server = commandServer ?: return
+        runCatching { server.resetNetwork() }
+        runCatching { server.rebindStaleEndpoints() }
     }
 
     // ---- PlatformInterface ----
@@ -429,13 +445,15 @@ class LibboxVpnCoreBridge(
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 if (currentInterfaceListener !== listener) return
-                pushCurrentDefaultInterface(cm, listener, network)
+                val best = AndroidNetworkHelper.findUnderlyingNetwork(cm)
+                pushCurrentDefaultInterface(cm, listener, best)
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 if (currentInterfaceListener !== listener) return
                 if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
-                pushCurrentDefaultInterface(cm, listener, network)
+                val best = AndroidNetworkHelper.findUnderlyingNetwork(cm)
+                pushCurrentDefaultInterface(cm, listener, best)
             }
 
             override fun onLost(network: Network) {
@@ -468,7 +486,8 @@ class LibboxVpnCoreBridge(
         val linkProps = runCatching { cm.getLinkProperties(network) }.getOrNull()
         val ifName = linkProps?.interfaceName.orEmpty()
         if (ifName.startsWith("tun")) return
-        if (ifName == lastInterfaceName) return
+        val prevIfName = lastInterfaceName
+        if (ifName == prevIfName) return
         lastInterfaceName = ifName
         runCatching { vpnService.setUnderlyingNetworks(arrayOf(network)) }
         val ifIndex = if (ifName.isNotEmpty()) {
@@ -480,6 +499,14 @@ class LibboxVpnCoreBridge(
         val constrained = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED) == false
         Log.i(LOG_TAG, "defaultInterface=$ifName index=$ifIndex expensive=$expensive constrained=$constrained")
         listener.updateDefaultInterface(ifName, ifIndex, expensive, constrained)
+        if (!prevIfName.isNullOrEmpty() && prevIfName != ifName) {
+            // Drop sockets still bound to the previous interface (e.g. wlan0 -> rmnet_data1).
+            val server = commandServer
+            if (server != null) {
+                runCatching { server.resetNetwork() }
+                runCatching { server.rebindStaleEndpoints() }
+            }
+        }
     }
 
     private fun unregisterDefaultInterfaceMonitor() {
