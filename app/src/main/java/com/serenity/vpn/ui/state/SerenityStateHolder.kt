@@ -289,6 +289,9 @@ class SerenityStateHolder(
                         if (coreBridge.selectOutbound("proxy", targetTag).isFailure) {
                             lifecycleLog.record("mode_fallback", "restart_for:$targetTag")
                             startVpnService()
+                        } else if (mode == SelectionMode.AUTO_URLTEST) {
+                            val ok = com.serenity.vpn.data.LibboxRealDelayTester.testActiveGroupIfConnected(activeTag)
+                            lifecycleLog.record("auto_mode_urltest", "$activeTag:${if (ok) "ok" else "skip"}")
                         }
                     }
                 } else {

@@ -103,8 +103,20 @@ object SingBoxConfigGenerator {
             .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
             .distinctBy { it.nodeId }
         val tagMap = resolveOutboundTags(uniqueNodes, activeGroupTag)
-        val uniqueGroupTags = activeGroupNodes
+        val groupCandidates = activeGroupNodes
             .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
+            .distinctBy { it.nodeId }
+        val nonDeadCandidates = groupCandidates.filter { it.latencyMs == null || it.latencyMs > 0 }
+        val orderedGroupCandidates = (if (nonDeadCandidates.isNotEmpty()) nonDeadCandidates else groupCandidates)
+            .sortedBy { node ->
+                val ms = node.latencyMs
+                when {
+                    ms != null && ms > 0 -> ms
+                    ms == null -> Int.MAX_VALUE - 1
+                    else -> Int.MAX_VALUE
+                }
+            }
+        val uniqueGroupTags = orderedGroupCandidates
             .mapNotNull { tagMap[it.nodeId] }
             .distinct()
         val safeMtu = settings.tunMtu.coerceIn(1280, 1500)
@@ -275,7 +287,7 @@ object SingBoxConfigGenerator {
                         put("interval", safeInterval)
                         put("idle_timeout", DEFAULT_URL_TEST_IDLE_TIMEOUT)
                         put("tolerance", safeTolerance)
-                        put("interrupt_exist_connections", true)
+                        put("interrupt_exist_connections", false)
                     }
                 }
 

@@ -40,7 +40,7 @@ class SingBoxConfigGeneratorTest {
         assertTrue(json.contains("\"independent_cache\":true"))
         assertTrue(json.contains("\"type\":\"https\",\"server\":\"1.1.1.1\""))
         assertFalse(json.contains("\"remote-dns-backup\""))
-        assertTrue(json.contains("\"interrupt_exist_connections\":true"))
+        assertTrue(json.contains("\"interrupt_exist_connections\":false"))
         assertTrue(json.contains("\"timeout\":\"150ms\""))
         assertTrue(json.contains("\"port\":53,\"action\":\"hijack-dns\""))
         assertTrue(json.contains("\"mtu\":1400"))

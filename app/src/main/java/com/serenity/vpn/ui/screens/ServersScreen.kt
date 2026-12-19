@@ -116,8 +116,13 @@ fun ServersScreen(
     val listState = rememberLazyListState()
 
     var wasTestingLatency by remember { mutableStateOf(false) }
+    var scrollTopPendingAfterTest by remember { mutableStateOf(false) }
     LaunchedEffect(isTestingLatency) {
         if (isTestingLatency && !wasTestingLatency) {
+            scrollTopPendingAfterTest = true
+            listState.animateScrollToItem(0)
+        } else if (!isTestingLatency && wasTestingLatency) {
+            scrollTopPendingAfterTest = true
             listState.animateScrollToItem(0)
         }
         wasTestingLatency = isTestingLatency
@@ -149,6 +154,16 @@ fun ServersScreen(
         source.sortedBy { node ->
             val ms = node.latencyMs
             if (ms != null && ms > 0) ms else Int.MAX_VALUE
+        }
+    }
+
+    val topVisibleNodeId = visibleNodes.firstOrNull()?.nodeId
+    LaunchedEffect(isTestingLatency, topVisibleNodeId, visibleNodes.size) {
+        if (!isTestingLatency && scrollTopPendingAfterTest && visibleNodes.isNotEmpty()) {
+            // Re-anchor to index 0 after Compose applies the post-test sort order
+            // (with stable keys, LazyColumn otherwise stays glued to the old top item).
+            listState.scrollToItem(0)
+            scrollTopPendingAfterTest = false
         }
     }
 
