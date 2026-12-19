@@ -6,8 +6,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -50,12 +48,15 @@ import kotlinx.coroutines.withContext
  */
 object NodeLatencyTester {
     const val TIMEOUT_MS = -1
-    private const val MAX_CONCURRENCY = 12
+    private const val BASE_CONCURRENCY = 16
+    private const val LARGE_POOL_CONCURRENCY = 20
+    private const val LARGE_POOL_THRESHOLD = 40
     private const val DEFAULT_TIMEOUT_MS = 2200
     private const val VERIFY_TIMEOUT_MS = 2000
+    private const val DNS_TIMEOUT_MS = 1800L
     private const val TOP_VERIFY_COUNT = 10
     private const val SUSPICIOUS_FAST_TCP_MS = 8
-    private const val PROGRESS_INTERVAL_MS = 500L
+    private const val PROGRESS_INTERVAL_MS = 250L
 
     private val timingSslFactory: SSLSocketFactory? by lazy {
         runCatching {
@@ -82,9 +83,14 @@ object NodeLatencyTester {
         val uniqueNodes = nodes.distinctBy { it.nodeId }
         val appContext = context.applicationContext ?: context
         val physicalNetwork = findPhysicalNetwork(appContext)
-        val dnsCache = ConcurrentHashMap<String, InetAddress>(64)
+        val dnsCache = ConcurrentHashMap<String, InetAddress>(uniqueNodes.size.coerceAtLeast(32))
         val dnsMisses = ConcurrentHashMap.newKeySet<String>()
-        val semaphore = Semaphore(MAX_CONCURRENCY)
+        val concurrency = if (uniqueNodes.size > LARGE_POOL_THRESHOLD) {
+            LARGE_POOL_CONCURRENCY
+        } else {
+            BASE_CONCURRENCY
+        }
+        val semaphore = Semaphore(concurrency)
         val results = ConcurrentHashMap<String, Int>(uniqueNodes.size)
         val lastEmitMs = AtomicLong(0L)
         val emitting = AtomicBoolean(false)
@@ -100,6 +106,33 @@ object NodeLatencyTester {
                 callback(HashMap(results))
             } finally {
                 emitting.set(false)
+            }
+        }
+
+        // Pre-resolve unique hosts in parallel with per-host timeout so shared CDNs
+        // are resolved once and hung DNS queries never block socket slots.
+        val uniqueHosts = uniqueNodes
+            .map { it.server.trim().lowercase() }
+            .filter { it.isNotBlank() && !isLiteralIp(it) }
+            .distinct()
+        if (uniqueHosts.isNotEmpty()) {
+            val dnsSem = Semaphore(12)
+            coroutineScope {
+                uniqueHosts.map { host ->
+                    async {
+                        dnsSem.withPermit {
+                            currentCoroutineContext().ensureActive()
+                            val addr = kotlinx.coroutines.withTimeoutOrNull(DNS_TIMEOUT_MS) {
+                                resolvePublicAddress(host, physicalNetwork)
+                            }
+                            if (addr != null) {
+                                dnsCache[host] = addr
+                            } else {
+                                dnsMisses.add(host)
+                            }
+                        }
+                    }
+                }.awaitAll()
             }
         }
 
@@ -147,7 +180,6 @@ object NodeLatencyTester {
                                 null
                             }
                             results[node.nodeId] = if (secondMs != null && secondMs > 0) {
-                                // Honest average weighted slightly toward the slower sample to penalize jitter
                                 (firstMs + secondMs * 2) / 3
                             } else {
                                 TIMEOUT_MS
@@ -349,19 +381,34 @@ object NodeLatencyTester {
     ): Boolean {
         val safePath = path.replace("\r", "").replace("\n", "")
         val safeHost = host.replace("\r", "").replace("\n", "")
-        val request = buildString {
-            append("GET ").append(safePath).append(" HTTP/1.1\r\n")
-            append("Host: ").append(safeHost).append("\r\n")
-            append("User-Agent: Mozilla/5.0\r\n")
-            append("Connection: close\r\n\r\n")
-        }
+        val request = "GET $safePath HTTP/1.1\r\nHost: $safeHost\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n"
         val out = ssl.outputStream
         out.write(request.toByteArray(Charsets.US_ASCII))
         out.flush()
-        val statusLine = BufferedReader(InputStreamReader(ssl.inputStream, Charsets.US_ASCII)).readLine()
-            ?: return false
+        // Lightweight fixed buffer read for status line (avoids BufferedReader/InputStreamReader allocs)
+        val input = ssl.inputStream
+        val buf = ByteArray(64)
+        var readTotal = 0
+        while (readTotal < buf.size) {
+            val n = input.read(buf, readTotal, buf.size - readTotal)
+            if (n <= 0) break
+            val prev = readTotal
+            readTotal += n
+            var foundNewline = false
+            for (i in prev until readTotal) {
+                if (buf[i] == '\n'.code.toByte()) {
+                    foundNewline = true
+                    break
+                }
+            }
+            if (foundNewline) break
+        }
+        if (readTotal < 12) return false
+        val statusLine = String(buf, 0, readTotal, Charsets.US_ASCII).substringBefore('\r').substringBefore('\n')
         if (!statusLine.startsWith("HTTP/")) return false
-        val code = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: return false
+        val spaceIdx = statusLine.indexOf(' ')
+        if (spaceIdx < 0 || spaceIdx + 4 > statusLine.length) return false
+        val code = statusLine.substring(spaceIdx + 1, spaceIdx + 4).toIntOrNull() ?: return false
         return code !in 502..504
     }
 

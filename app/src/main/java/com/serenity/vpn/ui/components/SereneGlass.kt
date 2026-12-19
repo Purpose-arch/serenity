@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -15,8 +14,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Calm, refined Liquid Glass surface modeled directly on SereneType.
- * Soft translucent fill + delicate gradient rim, with NO harsh glaring white bars on wide cards.
+ * Clean, refined Liquid Glass surface without straight top hairline artifacts.
+ * Soft translucent fill + delicate vertical optical sheen + smooth curved gradient rim
+ * following the exact shape contour.
  */
 fun Modifier.sereneGlass(
     shape: Shape,
@@ -25,7 +25,7 @@ fun Modifier.sereneGlass(
     rimBottom: Color,
     rimWidth: Dp = 0.75.dp,
     specularTopAlpha: Float = 0.08f,
-    drawTopHairline: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") drawTopHairline: Boolean = false,
 ): Modifier = this
     .clip(shape)
     .background(color = fillColor, shape = shape)
@@ -39,23 +39,12 @@ fun Modifier.sereneGlass(
                 Color.Transparent,
             ),
             startY = 0f,
-            endY = size.height * 0.42f,
+            endY = size.height * 0.44f,
         )
-        val hairlinePx = 0.6.dp.toPx()
-        val hairlineColor = Color(0xFFD7F0FF).copy(alpha = (specularTopAlpha * 2f).coerceIn(0f, 0.36f))
-        val inset = size.width * 0.14f
         onDrawWithContent {
             drawContent()
             if (specularTopAlpha > 0f) {
                 drawOutline(outline = outline, brush = sheenBrush)
-            }
-            if (drawTopHairline && size.width > inset * 2f) {
-                drawLine(
-                    color = hairlineColor,
-                    start = Offset(inset, hairlinePx),
-                    end = Offset(size.width - inset, hairlinePx),
-                    strokeWidth = hairlinePx,
-                )
             }
             drawOutline(
                 outline = outline,
@@ -67,7 +56,6 @@ fun Modifier.sereneGlass(
 
 /**
  * Clean, glare-free matte card/row surface matching SereneType's grouped lists.
- * Zero radial shine or top specular streaks — crisp, calm, and legible.
  */
 fun Modifier.sereneRowSurface(
     shape: Shape,

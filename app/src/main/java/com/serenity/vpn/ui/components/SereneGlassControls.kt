@@ -428,11 +428,11 @@ fun SereneGlassPrimaryButton(
             .sereneGlass(
                 shape = SereneShapes.Capsule,
                 fillColor = containerColor,
-                rimTop = Color(0x88D7F0FF),
-                rimBottom = Color(0x18000000),
+                rimTop = Color(0x66FFFFFF),
+                rimBottom = Color(0x14000000),
                 rimWidth = 0.65.dp,
-                specularTopAlpha = 0.16f,
-                drawTopHairline = true,
+                specularTopAlpha = 0.12f,
+                drawTopHairline = false,
             )
             .clickable(
                 interactionSource = interaction,

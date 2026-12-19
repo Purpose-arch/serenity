@@ -53,12 +53,12 @@ object SereneTokens {
     val ItemGap = 12.dp
     val GroupGap = 3.dp
 
-    // Floating bottom bar law
-    val BottomBarHeight = 64.dp
+    // Floating bottom bar law (aligned with FlClash v0.9.6 prism_ui)
+    val BottomBarHeight = 62.dp
     val BottomBarMarginH = 20.dp
     val BottomBarMarginV = 12.dp
-    val BottomBarPadding = 6.dp
-    val BottomBarClearance = BottomBarHeight + BottomBarMarginV * 2 + Space8
+    val BottomBarPadding = 4.dp
+    val BottomBarClearance = BottomBarHeight + BottomBarMarginV * 2 + Space12
 
     // Matte content card / row law
     val CardPadding = 16.dp

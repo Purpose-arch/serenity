@@ -96,7 +96,6 @@ fun HomeScreen(
     val palette = LocalSerenePalette.current
     val isConnected = vpnState == VpnState.CONNECTED
     val isConnecting = vpnState == VpnState.CONNECTING
-    val isBusyState = isConnecting || vpnState == VpnState.DISCONNECTING
 
     // Coalesce rapid auto-select country switches so Home never flickers during ping sweeps
     var stableCountryCode by remember { mutableStateOf(activeCountryCode) }
@@ -128,32 +127,6 @@ fun HomeScreen(
         label = "OrbAccent",
     )
 
-    val orbIdleScale by animateFloatAsState(
-        targetValue = when {
-            isConnected -> 1.035f
-            isBusyState -> 0.985f
-            else -> 1f
-        },
-        animationSpec = SereneMotion.ElasticSpring,
-        label = "OrbIdleScale",
-    )
-
-    val powerIconScale by animateFloatAsState(
-        targetValue = when {
-            isConnected -> 1.08f
-            isBusyState -> 0.92f
-            else -> 1f
-        },
-        animationSpec = SereneMotion.ElasticSpring,
-        label = "PowerIconScale",
-    )
-
-    val powerIconTilt by animateFloatAsState(
-        targetValue = if (isConnected) 0f else if (isConnecting) 12f else 0f,
-        animationSpec = SereneMotion.ElasticSpring,
-        label = "PowerIconTilt",
-    )
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -182,101 +155,13 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(SereneTokens.Space20),
             modifier = Modifier.sereneStaggerEnter(1, active = isActiveTab, offsetYPx = 24f),
         ) {
-            Box(
-                modifier = Modifier.size(SereneTokens.OrbStageSize),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isActiveTab && (isConnected || isConnecting)) {
-                    OrbPulseRings(
-                        accentColor = accentColor,
-                        isConnecting = isConnecting,
-                    )
-                }
-
-                val glowAlpha by animateFloatAsState(
-                    targetValue = if (isConnected) 0.34f else if (isConnecting) 0.26f else 0.10f,
-                    animationSpec = tween(460, easing = SereneMotion.ButterEase),
-                    label = "OrbGlowAlpha",
-                )
-                val breathTransition = rememberInfiniteTransition(label = "OrbBreath")
-                val breathScale by breathTransition.animateFloat(
-                    initialValue = 0.94f,
-                    targetValue = 1.07f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(if (isConnected) 2600 else 3800, easing = SereneMotion.ButterEase),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "OrbBreathScale",
-                )
-                Box(
-                    modifier = Modifier
-                        .size(SereneTokens.OrbGlowSize)
-                        .graphicsLayer {
-                            val s = if (isActiveTab) breathScale else 1f
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    accentColor.copy(alpha = glowAlpha),
-                                    accentColor.copy(alpha = glowAlpha * 0.25f),
-                                    Color.Transparent,
-                                ),
-                            ),
-                            SereneShapes.Capsule,
-                        ),
-                )
-
-                val interaction = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .size(SereneTokens.OrbButtonSize)
-                        .graphicsLayer {
-                            scaleX = orbIdleScale
-                            scaleY = orbIdleScale
-                        }
-                        .sereneTactileCapsule(
-                            shape = SereneShapes.Capsule,
-                            pressScale = 1.095f,
-                            maxDragDp = 10f,
-                            glowColor = accentColor,
-                            glowAlpha = 0.36f,
-                        )
-                        .sereneGlass(
-                            shape = SereneShapes.Capsule,
-                            fillColor = if (isConnected) {
-                                accentColor.copy(alpha = if (palette.isDark) 0.24f else 0.16f)
-                            } else {
-                                palette.surfaceGlass
-                            },
-                            rimTop = if (isConnected || isConnecting) accentColor.copy(alpha = 0.82f) else palette.specularLine,
-                            rimBottom = if (isConnected) accentColor.copy(alpha = 0.24f) else palette.rimBottom,
-                            rimWidth = 1.15.dp,
-                            specularTopAlpha = 0.22f,
-                            drawTopHairline = true,
-                        )
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            onClick = onToggleConnection,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = SereneIcons.Power,
-                        contentDescription = statusText,
-                        tint = if (isConnected || isConnecting) accentColor else palette.textPrimary,
-                        modifier = Modifier
-                            .size(SereneTokens.OrbIconSize)
-                            .graphicsLayer {
-                                scaleX = powerIconScale
-                                scaleY = powerIconScale
-                                rotationZ = powerIconTilt
-                            },
-                    )
-                }
-            }
+            com.serenity.vpn.ui.components.SereneVpnOrb(
+                vpnState = vpnState,
+                accentColor = accentColor,
+                statusText = statusText,
+                isActiveTab = isActiveTab,
+                onToggleConnection = onToggleConnection,
+            )
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -506,72 +391,6 @@ private fun LiveStatusDot(color: Color) {
             }
             .background(color, SereneShapes.Capsule),
     )
-}
-
-@Composable
-private fun OrbPulseRings(
-    accentColor: Color,
-    isConnecting: Boolean,
-) {
-    val pulseTransition = rememberInfiniteTransition(label = "OrbPulse")
-    val ring1 by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isConnecting) 1400 else 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "Ring1",
-    )
-    val ring2 by pulseTransition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 1.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isConnecting) 1400 else 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "Ring2",
-    )
-    val orbitAngle by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isConnecting) 1250 else 5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "OrbitAngle",
-    )
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val baseR = size.minDimension * 0.36f
-        val maxExpand = size.minDimension * 0.15f
-        listOf(ring1, ring2 % 1f).forEach { p ->
-            val r = baseR + p * maxExpand
-            val alpha = (1f - p) * if (isConnecting) 0.40f else 0.24f
-            drawCircle(
-                color = accentColor.copy(alpha = alpha.coerceIn(0f, 1f)),
-                radius = r,
-                style = Stroke(width = 1.6.dp.toPx()),
-            )
-        }
-
-        val arcRadius = baseR * 0.96f
-        val topLeft = Offset(center.x - arcRadius, center.y - arcRadius)
-        val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
-        drawArc(
-            brush = Brush.sweepGradient(
-                0f to Color.Transparent,
-                0.6f to accentColor.copy(alpha = if (isConnecting) 0.85f else 0.32f),
-                1f to Color.Transparent,
-                center = center,
-            ),
-            startAngle = orbitAngle,
-            sweepAngle = if (isConnecting) 140f else 90f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
-        )
-    }
 }
 
 @Composable
