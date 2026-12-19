@@ -14,8 +14,8 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Exact Kotlin port of the spring & morph physics from FlClash's
- * `plugins/prism_ui/lib/popup.dart` and `plugins/prism_ui/lib/motion.dart`.
+ * Spring & morph physics for Liquid Glass popup transitions
+ * (droplet opening, blur curve, and return morph).
  */
 internal object PrismPopupPhysics {
     const val OPEN_DURATION_S = 0.450
@@ -41,7 +41,7 @@ internal object PrismPopupPhysics {
     val dropletSpring = DampedSpring(mass = 1.0, stiffness = 295.0, dampingRatio = 0.84, start = 0.0, end = 1.0)
 
     /**
-     * Exact port of `riseAndFall(time, peak, sharpness)` from `prism_ui/lib/motion.dart`.
+     * Smooth rise-and-fall impulse curve for popup morph timing.
      */
     fun riseAndFall(time: Double, peak: Double, sharpness: Double): Double {
         if (time <= 0.0) return 0.0
@@ -85,7 +85,7 @@ internal object PrismPopupPhysics {
     )
 
     /**
-     * Exact port of `_openingOf(time, card)` + blur & alpha from `prism_ui/lib/popup.dart`.
+     * Computes opening morph geometry, blur, and alpha for the popup card.
      */
     fun computeOpenFrame(
         timeS: Double,
@@ -164,7 +164,7 @@ internal object PrismPopupPhysics {
     }
 
     /**
-     * Tuned port of `_paintReturn(start, time)` from `prism_ui/lib/popup.dart`:
+     * Computes the reverse droplet morph frame on dismissal:
      * - Snappy asymmetric close (`0.34s` vs `0.45s` open).
      * - Solid glass droplet stays crisp while collapsing, fading cleanly only on final merge.
      * - Center scale+fade fallback when no anchor is attached.

@@ -53,7 +53,7 @@ object SereneTokens {
     val ItemGap = 12.dp
     val GroupGap = 3.dp
 
-    // Floating bottom bar law (aligned with FlClash v0.9.6 prism_ui)
+    // Floating Liquid Glass bottom bar geometry tokens
     val BottomBarHeight = 62.dp
     val BottomBarMarginH = 20.dp
     val BottomBarMarginV = 12.dp

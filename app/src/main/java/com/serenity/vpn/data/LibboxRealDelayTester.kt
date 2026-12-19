@@ -27,7 +27,7 @@ object LibboxRealDelayTester {
     }
 
     /**
-     * Hysteresis filter (Mihomo/FlClash `tolerance` style): keeps the current active node
+     * Hysteresis filter (`tolerance`-based): keeps the current active node
      * unless a challenger is meaningfully faster by at least [toleranceMs] (default `60 ms`).
      */
     fun selectWithTolerance(

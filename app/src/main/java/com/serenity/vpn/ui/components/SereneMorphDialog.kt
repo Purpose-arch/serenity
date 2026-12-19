@@ -51,14 +51,14 @@ import kotlinx.coroutines.launch
 
 /**
  * Scope provided to [SereneMorphDialog] content so action buttons (cancel/save/delete/import)
- * can trigger the reverse FlClash droplet morph before invoking callbacks.
+ * can trigger the reverse droplet morph before invoking callbacks.
  */
 interface SereneMorphDialogScope {
     fun dismissWithMorph(afterClose: (() -> Unit)? = null)
 }
 
 /**
- * 1:1 Compose implementation of FlClash's `prism_ui/lib/popup.dart` morph:
+ * Liquid Glass droplet morph implementation in Compose:
  * - Zero-relayout `drawBehind` platter (rounded capsule ↔ card) running at full 120Hz.
  * - `withFrameNanos` clock is read strictly in `drawBehind` and `graphicsLayer` via [derivedStateOf]
  *   so the dialog's inner `content` (text fields, lists, toggles) NEVER recomposes per frame.

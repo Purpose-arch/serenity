@@ -245,7 +245,7 @@ private fun SerenityRoot(
         label = "RootBgColor",
     )
 
-    // Exact FlClash v0.9.4 horizontal carousel tab transition:
+    // Horizontal carousel tab transition:
     // solid, full-opacity screens slide side-by-side driven by one shared spring.
     val tabPosition = remember { androidx.compose.animation.core.Animatable(selectedTab.ordinal.toFloat()) }
     androidx.compose.runtime.LaunchedEffect(selectedTab) {

@@ -11,9 +11,9 @@ import kotlin.math.sign
 
 /**
  * Exact constants, springs, and fluid physics ported directly from
- * FlClash v0.9.6 (`plugins/prism_ui/lib/navigation_dock.dart`).
+ * Liquid Glass bottom navigation dock.
  */
-internal object FlClashDockPhysics {
+internal object SereneDockPhysics {
     // Geometry (dp / sp)
     val BarHeight = 62.dp
     val BarPadding = 4.dp
@@ -48,7 +48,7 @@ internal object FlClashDockPhysics {
     const val PullStretchFactor = 0.45f
     const val FlingProjectionSec = 0.10f
 
-    // Exact spring specs ported from prism_ui/lib/navigation_dock.dart
+    // Tuned spring specs for dock lens & jelly physics
     val TrackSpring = spring<Float>(dampingRatio = 1.0f, stiffness = 2740f)      // ~120ms critical
     val PressSpring = spring<Float>(dampingRatio = 0.593f, stiffness = 311f)
     val FollowSpring = spring<Float>(dampingRatio = 0.90f, stiffness = 1024f)
@@ -58,14 +58,14 @@ internal object FlClashDockPhysics {
     val GlowInSpring = spring<Float>(dampingRatio = 1.0f, stiffness = 3950f)     // ~100ms critical
     val GlowOutSpring = spring<Float>(dampingRatio = 1.0f, stiffness = 158f)     // ~500ms critical
 
-    /** Exact iOS rubber-band resistance formula from prism_ui. */
+    /** Smooth rubber-band resistance formula for overdrag. */
     fun rubberBand(overshoot: Float, limit: Float): Float {
         if (limit <= 0f || overshoot == 0f) return 0f
         val pull = 1f - 1f / (abs(overshoot) * 0.55f / limit + 1f)
         return limit * pull * sign(overshoot)
     }
 
-    /** Hyperbolic tangent saturation used by FlClash's jelly oscillator. */
+    /** Hyperbolic tangent saturation for the jelly oscillator. */
     fun saturate(value: Float): Float {
         val clamped = value.coerceIn(-10f, 10f)
         return 1f - 2f / (exp(2f * clamped) + 1f)

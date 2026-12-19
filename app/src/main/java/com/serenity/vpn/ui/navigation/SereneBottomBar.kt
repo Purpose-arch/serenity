@@ -64,8 +64,8 @@ import kotlin.math.max
 import kotlinx.coroutines.launch
 
 /**
- * Floating Liquid Glass bottom navigation dock ported directly from FlClash v0.9.6
- * (`prism_ui/lib/navigation_dock.dart` & `shaders/liquid_glass.frag`):
+ * Floating Liquid Glass bottom navigation dock with fluid spring physics
+ * and optical lens refraction:
  *
  * - **Elastic press swell & rubber-band overdrag** (`_swell`, `_stretch`) across the whole dock.
  * - **Lifted Liquid Glass droplet lens** (`_lift`): even a quick tap latches the lens upward
@@ -98,7 +98,7 @@ fun SereneBottomBar(
     val lastIndex = (count - 1).coerceAtLeast(0)
     val selectedIndex = tabs.indexOf(selectedTab).coerceIn(0, lastIndex)
 
-    // Core FlClash spring state
+    // Core dock spring state
     val lensPos = remember { Animatable(selectedIndex.toFloat()) }
     val lift = remember { Animatable(0f) }
     val swell = remember { Animatable(0f) }
@@ -122,9 +122,9 @@ fun SereneBottomBar(
         val v = lensPos.velocity
         val accel = (v - lastLensVelocity) * 60f
         lastLensVelocity = v
-        val target = FlClashDockPhysics.jellyTarget(v, accel)
+        val target = SereneDockPhysics.jellyTarget(v, accel)
         if (abs(target - jelly.targetValue) > 0.008f) {
-            jelly.animateTo(target, FlClashDockPhysics.JellySpring)
+            jelly.animateTo(target, SereneDockPhysics.JellySpring)
         }
     }
 
@@ -132,23 +132,23 @@ fun SereneBottomBar(
     LaunchedEffect(selectedIndex) {
         if (!isPressed && !isDragging) {
             hoveredIndex = selectedIndex
-            lensPos.animateTo(selectedIndex.toFloat(), FlClashDockPhysics.TravelSpring)
+            lensPos.animateTo(selectedIndex.toFloat(), SereneDockPhysics.TravelSpring)
         }
     }
 
-    // FlClash snap-latch: a quick tap still lifts the lens all the way before dropping
+    // Snap-latch: a quick tap still lifts the lens all the way before dropping
     LaunchedEffect(lift.value, lensPos.value, dropPending, isPressed) {
-        if (dropPending && !isPressed && lift.value >= FlClashDockPhysics.LiftSnapThreshold) {
-            if (abs(lensPos.targetValue - lensPos.value) <= FlClashDockPhysics.LiftReleaseTolerance) {
+        if (dropPending && !isPressed && lift.value >= SereneDockPhysics.LiftSnapThreshold) {
+            if (abs(lensPos.targetValue - lensPos.value) <= SereneDockPhysics.LiftReleaseTolerance) {
                 dropPending = false
-                lift.animateTo(0f, FlClashDockPhysics.LiftSpring)
+                lift.animateTo(0f, SereneDockPhysics.LiftSpring)
             }
         }
     }
 
     val dragSlopPx = with(density) { 6.dp.toPx() }
-    val glowReachPx = with(density) { FlClashDockPhysics.GlowReachDp.dp.toPx() }
-    val lensGrowthPx = with(density) { FlClashDockPhysics.LensGrowthDp.dp.toPx() }
+    val glowReachPx = with(density) { SereneDockPhysics.GlowReachDp.dp.toPx() }
+    val lensGrowthPx = with(density) { SereneDockPhysics.LensGrowthDp.dp.toPx() }
     val rimWidthPx = with(density) { 0.9.dp.toPx() }
     val chromaticPx = with(density) { 1.1.dp.toPx() }
 
@@ -171,9 +171,9 @@ fun SereneBottomBar(
                 vertical = SereneTokens.BottomBarMarginV,
             )
             .graphicsLayer {
-                val growth = FlClashDockPhysics.pressGrowth(size.width) * swell.value
+                val growth = SereneDockPhysics.pressGrowth(size.width) * swell.value
                 val stretchPx = stretch.value
-                val scaleX = (1f + growth) * (1f + abs(stretchPx) / max(size.width, 1f) * FlClashDockPhysics.PullStretchFactor)
+                val scaleX = (1f + growth) * (1f + abs(stretchPx) / max(size.width, 1f) * SereneDockPhysics.PullStretchFactor)
                 val scaleY = 1f + growth * 0.92f
                 this.scaleX = scaleX
                 this.scaleY = scaleY
@@ -199,13 +199,13 @@ fun SereneBottomBar(
                 // Interactive touch glow lighting the bar under the finger
                 val g = glowAlpha.value
                 if (g > 0.004f) {
-                    val reach = glowReachPx * (1f + FlClashDockPhysics.GlowSpreadGrowth * glowSpread.value)
-                    val peak = FlClashDockPhysics.GlowPeakAlpha * g * g
+                    val reach = glowReachPx * (1f + SereneDockPhysics.GlowSpreadGrowth * glowSpread.value)
+                    val peak = SereneDockPhysics.GlowPeakAlpha * g * g
                     drawRect(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 Color.White.copy(alpha = peak),
-                                Color.White.copy(alpha = peak * FlClashDockPhysics.GlowWashShare),
+                                Color.White.copy(alpha = peak * SereneDockPhysics.GlowWashShare),
                                 Color.Transparent,
                             ),
                             center = glowCenter,
@@ -238,11 +238,11 @@ fun SereneBottomBar(
                         hoveredIndex = initIdx
                         glowCenter = down.position
 
-                        scope.launch { swell.animateTo(1f, FlClashDockPhysics.PressSpring) }
-                        scope.launch { lift.animateTo(1f, FlClashDockPhysics.LiftSpring) }
+                        scope.launch { swell.animateTo(1f, SereneDockPhysics.PressSpring) }
+                        scope.launch { lift.animateTo(1f, SereneDockPhysics.LiftSpring) }
                         scope.launch { glowSpread.snapTo(0f) }
-                        scope.launch { glowAlpha.animateTo(1f, FlClashDockPhysics.GlowInSpring) }
-                        scope.launch { lensPos.animateTo(initIdx.toFloat(), FlClashDockPhysics.TravelSpring) }
+                        scope.launch { glowAlpha.animateTo(1f, SereneDockPhysics.GlowInSpring) }
+                        scope.launch { lensPos.animateTo(initIdx.toFloat(), SereneDockPhysics.TravelSpring) }
 
                         try {
                             while (true) {
@@ -266,20 +266,20 @@ fun SereneBottomBar(
                                 if (moved) {
                                     // Rubber-band overdrag past left / right edges
                                     val overshoot = change.position.x - change.position.x.coerceIn(0f, width)
-                                    val maxPull = size.height * FlClashDockPhysics.PullLimitRatio
-                                    val rubberX = FlClashDockPhysics.rubberBand(overshoot, maxPull)
-                                    scope.launch { stretch.animateTo(rubberX, FlClashDockPhysics.TrackSpring) }
+                                    val maxPull = size.height * SereneDockPhysics.PullLimitRatio
+                                    val rubberX = SereneDockPhysics.rubberBand(overshoot, maxPull)
+                                    scope.launch { stretch.animateTo(rubberX, SereneDockPhysics.TrackSpring) }
 
                                     val rawPos = (change.position.x / slot) - 0.5f
                                     val boundedPos = when {
-                                        rawPos < 0f -> FlClashDockPhysics.rubberBand(rawPos, FlClashDockPhysics.OverdragLimit)
-                                        rawPos > lastIndex -> lastIndex + FlClashDockPhysics.rubberBand(
+                                        rawPos < 0f -> SereneDockPhysics.rubberBand(rawPos, SereneDockPhysics.OverdragLimit)
+                                        rawPos > lastIndex -> lastIndex + SereneDockPhysics.rubberBand(
                                             rawPos - lastIndex,
-                                            FlClashDockPhysics.OverdragLimit,
+                                            SereneDockPhysics.OverdragLimit,
                                         )
                                         else -> rawPos
                                     }
-                                    scope.launch { lensPos.animateTo(boundedPos, FlClashDockPhysics.FollowSpring) }
+                                    scope.launch { lensPos.animateTo(boundedPos, SereneDockPhysics.FollowSpring) }
 
                                     val nextIdx = (change.position.x / slot).toInt().coerceIn(0, lastIndex)
                                     if (nextIdx != hoveredIndex) {
@@ -293,7 +293,7 @@ fun SereneBottomBar(
                             isPressed = false
                             val vx = tracker.calculateVelocity().x
                             val targetIdx = if (releasedNormally && moved) {
-                                FlClashDockPhysics.projectFlingIndex(
+                                SereneDockPhysics.projectFlingIndex(
                                     targetPos = lensPos.targetValue,
                                     velocityPxPerSec = vx,
                                     slotWidthPx = slot,
@@ -313,11 +313,11 @@ fun SereneBottomBar(
                             isDragging = false
                             dropPending = true
 
-                            scope.launch { lensPos.animateTo(targetIdx.toFloat(), FlClashDockPhysics.TravelSpring) }
-                            scope.launch { swell.animateTo(0f, FlClashDockPhysics.PressSpring) }
-                            scope.launch { stretch.animateTo(0f, FlClashDockPhysics.PressSpring) }
-                            scope.launch { glowAlpha.animateTo(0f, FlClashDockPhysics.GlowOutSpring) }
-                            scope.launch { glowSpread.animateTo(1f, FlClashDockPhysics.GlowOutSpring) }
+                            scope.launch { lensPos.animateTo(targetIdx.toFloat(), SereneDockPhysics.TravelSpring) }
+                            scope.launch { swell.animateTo(0f, SereneDockPhysics.PressSpring) }
+                            scope.launch { stretch.animateTo(0f, SereneDockPhysics.PressSpring) }
+                            scope.launch { glowAlpha.animateTo(0f, SereneDockPhysics.GlowOutSpring) }
+                            scope.launch { glowSpread.animateTo(1f, SereneDockPhysics.GlowOutSpring) }
 
                             if (releasedNormally) {
                                 val targetTab = tabs[targetIdx]
@@ -337,7 +337,7 @@ fun SereneBottomBar(
 
                     val growth = lensGrowthPx * l * 0.55f
                     val lensW = (slotW + growth) * (1f + j)
-                    val lensH = (size.height + growth * 0.65f) * (1f - j * FlClashDockPhysics.JellyAspectRatio * 0.45f)
+                    val lensH = (size.height + growth * 0.65f) * (1f - j * SereneDockPhysics.JellyAspectRatio * 0.45f)
                     val centerX = (pos + 0.5f) * slotW
                     val left = centerX - lensW / 2f
                     val top = (size.height - lensH) / 2f
@@ -394,7 +394,7 @@ fun SereneBottomBar(
                         cornerRadius = cr,
                     )
 
-                    // 4) Chromatic dispersion rim flash when lifted (inspired by prism_ui liquid_glass.frag)
+                    // 4) Chromatic dispersion rim flash when lifted
                     if (l > 0.05f) {
                         val dispAlpha = 0.20f * l.coerceIn(0f, 1f)
                         drawRoundRect(
@@ -460,7 +460,7 @@ fun SereneBottomBar(
 
                         val growth = lensGrowthPx * l * 0.55f
                         val lensW = (slotW + growth) * (1f + j)
-                        val lensH = (size.height + growth * 0.65f) * (1f - j * FlClashDockPhysics.JellyAspectRatio * 0.45f)
+                        val lensH = (size.height + growth * 0.65f) * (1f - j * SereneDockPhysics.JellyAspectRatio * 0.45f)
                         val centerX = (pos + 0.5f) * slotW
                         val left = centerX - lensW / 2f
                         val top = (size.height - lensH) / 2f
@@ -474,7 +474,7 @@ fun SereneBottomBar(
                             ),
                         )
 
-                        val magnify = 1f + FlClashDockPhysics.LensMagnify * l.coerceIn(0f, 1f)
+                        val magnify = 1f + SereneDockPhysics.LensMagnify * l.coerceIn(0f, 1f)
                         clipPath(lensClipPath) {
                             withTransform({
                                 scale(
@@ -514,19 +514,19 @@ private fun NavDockItem(
     Column(
         modifier = modifier.padding(bottom = 1.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(FlClashDockPhysics.LabelGap, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(SereneDockPhysics.LabelGap, Alignment.CenterVertically),
     ) {
         Icon(
             imageVector = tab.icon,
             contentDescription = if (selected) stringResource(tab.labelRes) else null,
             tint = tint,
-            modifier = Modifier.size(FlClashDockPhysics.IconSize),
+            modifier = Modifier.size(SereneDockPhysics.IconSize),
         )
         Text(
             text = stringResource(tab.labelRes).lowercase(),
             style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = FlClashDockPhysics.LabelSize,
-                lineHeight = FlClashDockPhysics.LabelLineHeight,
+                fontSize = SereneDockPhysics.LabelSize,
+                lineHeight = SereneDockPhysics.LabelLineHeight,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             ),
             color = tint,
