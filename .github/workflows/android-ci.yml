@@ -26,12 +26,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Download verified libbox.aar (sing-box 1.14.9-lx.56)
+      - name: Download verified slim libbox.aar (sing-box 1.14.9-lx.56, arm64-v8a)
         run: |
           mkdir -p app/libs
           curl -L -f -o app/libs/libbox.aar \
-            "https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.9-lx.56/libbox-1.14.9-lx.56.aar"
-          echo "a744b82774a5560f8f3556487f45bcff1ee5b64d898abaea1af3704781136538  app/libs/libbox.aar" | sha256sum -c -
+            "https://github.com/Purpose-arch/serenity/releases/download/libbox-v1.14.9-lx.56-slim/libbox-1.14.9-lx.56-slim.aar"
+          echo "d8d5a25143f802bf27d27cc6201973a0ecf07b69af99237277c0fda96ddf9dc2  app/libs/libbox.aar" | sha256sum -c -
 
       - name: Enforce 800-line Kotlin file limit
         run: |
