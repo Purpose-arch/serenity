@@ -71,11 +71,14 @@ fun HomeScreen(
     val isConnected = vpnState == VpnState.CONNECTED
     val isConnecting = vpnState == VpnState.CONNECTING
 
-    // Coalesce rapid auto-select country switches so the header flag never flickers during ping sweeps
+    // Coalesce rapid auto-select country switches when connected so the header flag never flickers;
+    // when disconnected, snap immediately so reconnecting shows the right country right away.
     var stableCountryCode by remember { mutableStateOf(activeCountryCode) }
-    LaunchedEffect(activeCountryCode) {
+    LaunchedEffect(activeCountryCode, isConnected) {
         if (activeCountryCode != stableCountryCode) {
-            delay(180L)
+            if (isConnected) {
+                delay(180L)
+            }
             stableCountryCode = activeCountryCode
         }
     }

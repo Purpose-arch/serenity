@@ -300,6 +300,7 @@ fun SubscriptionsScreen(
                     )
                 }
             } else {
+                val nowSec = remember(subscriptions) { System.currentTimeMillis() / 1000L }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
@@ -394,7 +395,6 @@ fun SubscriptionsScreen(
                         }
 
                         sub.expireTimestampSec?.takeIf { it > 0L }?.let { sec ->
-                            val nowSec = System.currentTimeMillis() / 1000L
                             val remainingSec = sec - nowSec
                             val expireColor = when {
                                 remainingSec <= 0L -> palette.danger

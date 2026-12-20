@@ -17,6 +17,7 @@ object DynamicTopValidator {
     private const val PROBE_URL = "https://speed.cloudflare.com/__down?bytes=524288"
     private const val MIN_EXPECTED_BYTES = 131_072
     private const val FIRST_WINDOW_BYTES = 131_072
+    private const val MAX_PROBE_BYTES = 2 * 1024 * 1024
     private const val MIN_ELITE_KBPS = 1_500 // ~12 Mbps sustained floor
     private const val MAX_DROP_RATIO = 0.45  // second window must stay >= 45% of first window
     private const val CONNECT_TIMEOUT_MS = 4_000
@@ -53,6 +54,9 @@ object DynamicTopValidator {
                             if (isHttps && nextUrl.protocol.equals("http", ignoreCase = true)) {
                                 return@withContext null
                             }
+                            if (SubscriptionFetcher.isBlockedSsrfHost(nextUrl.host)) {
+                                return@withContext null
+                            }
                             currentUrl = nextUrl
                             redirects++
                             continue
@@ -65,7 +69,7 @@ object DynamicTopValidator {
                         val transferStartNs = System.nanoTime()
 
                         conn.inputStream.use { input ->
-                            while (true) {
+                            while (totalBytes < MAX_PROBE_BYTES) {
                                 val n = input.read(buffer)
                                 if (n <= 0) break
                                 totalBytes += n

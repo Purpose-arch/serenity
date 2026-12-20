@@ -114,7 +114,14 @@ fun ServersScreen(
     }
 
     val nodeIdSignature = remember(nodes) {
-        nodes.asSequence().map { it.nodeId }.sorted().joinToString("|").hashCode()
+        var xorAcc = 0
+        var sumAcc = 0
+        for (node in nodes) {
+            val h = node.nodeId.hashCode()
+            xorAcc = xorAcc xor h
+            sumAcc += h
+        }
+        (nodes.size * 31 + xorAcc) * 31 + sumAcc
     }
     var previousNodeSignature by remember { androidx.compose.runtime.mutableIntStateOf(nodeIdSignature) }
     LaunchedEffect(nodeIdSignature) {

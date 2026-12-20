@@ -42,6 +42,7 @@ import java.net.NetworkInterface as JavaNetworkInterface
 import java.net.UnknownHostException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Clean `libbox` (`sing-box-lx 1.14.9-lx.56`) bridge wired directly against the
@@ -72,6 +73,8 @@ class LibboxVpnCoreBridge(
     @Volatile
     private var commandServer: CommandServer? = null
     private var logClient: CommandClient? = null
+    private val logGeneration = AtomicInteger(0)
+    private val lastNetworkResetMs = AtomicLong(0L)
     private var tunPfd: ParcelFileDescriptor? = null
     private var interfaceCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -147,6 +150,7 @@ class LibboxVpnCoreBridge(
 
     private fun startLogStreamLocked() {
         stopLogStreamLocked()
+        val gen = logGeneration.incrementAndGet()
         val options = CommandClientOptions().apply {
             addCommand(Libbox.CommandLog)
             addCommand(Libbox.CommandGroup)
@@ -154,12 +158,14 @@ class LibboxVpnCoreBridge(
         val client = Libbox.newCommandClient(logClientHandler, options)
         logClient = client
         logExecutor.execute {
+            if (logGeneration.get() != gen) return@execute
             runCatching { client.connect() }
                 .onFailure { Log.w(LOG_TAG, "log stream connect failed: ${it.message}") }
         }
     }
 
     private fun stopLogStreamLocked() {
+        logGeneration.incrementAndGet()
         val client = logClient
         logClient = null
         if (client != null) {
@@ -224,6 +230,10 @@ class LibboxVpnCoreBridge(
     }
 
     fun onNetworkChanged() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val prev = lastNetworkResetMs.get()
+        if (prev > 0L && now - prev < NETWORK_RESET_COOLDOWN_MS) return
+        if (!lastNetworkResetMs.compareAndSet(prev, now)) return
         val server = synchronized(lock) { commandServer } ?: return
         controlExecutor.execute {
             if (synchronized(lock) { commandServer !== server }) return@execute
@@ -232,6 +242,12 @@ class LibboxVpnCoreBridge(
             runCatching { server.rebindStaleEndpoints() }
                 .onFailure { Log.w(LOG_TAG, "rebindStaleEndpoints failed: ${it.message}") }
         }
+    }
+
+    fun destroy() {
+        stop()
+        controlExecutor.shutdown()
+        logExecutor.shutdown()
     }
 
     // ---- PlatformInterface ----
@@ -615,6 +631,7 @@ class LibboxVpnCoreBridge(
     companion object {
         private const val LOG_TAG = "SerenityCore"
         private const val GO_MEM_LIMIT = "96MiB"
+        private const val NETWORK_RESET_COOLDOWN_MS = 600L
         private val INIT_LOCK = Any()
         private val threadSeq = AtomicInteger(0)
 

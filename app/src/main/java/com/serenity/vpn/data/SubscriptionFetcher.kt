@@ -45,7 +45,9 @@ object SubscriptionFetcher {
         }
         return runCatching {
             val addr = InetAddress.getByName(host)
-            addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isLinkLocalAddress || addr.isSiteLocalAddress
+            val bytes = addr.address
+            val isIpv6Ula = bytes.size == 16 && (bytes[0].toInt() and 0xFE) == 0xFC
+            isIpv6Ula || addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isLinkLocalAddress || addr.isSiteLocalAddress
         }.getOrDefault(false)
     }
 
@@ -53,6 +55,7 @@ object SubscriptionFetcher {
         url: String,
         sendHwid: Boolean = false,
         deviceHwid: String? = null,
+        forceCloseConnection: Boolean = false,
     ): Result<SubscriptionFetchResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val trimmed = url.trim()
@@ -75,6 +78,9 @@ object SubscriptionFetcher {
                     instanceFollowRedirects = false
                     setRequestProperty("User-Agent", "Serenity/${BuildConfig.VERSION_NAME} (Android)")
                     setRequestProperty("Accept-Encoding", "identity")
+                    if (forceCloseConnection) {
+                        setRequestProperty("Connection", "close")
+                    }
                     if (isHttps && sendHwid && !deviceHwid.isNullOrBlank() &&
                         currentUrl.host.equals(initialHost, ignoreCase = true)
                     ) {
@@ -145,7 +151,12 @@ object SubscriptionFetcher {
             attempt++
             onRetry?.invoke(attempt, error?.message.orEmpty())
             kotlinx.coroutines.delay(500L * attempt)
-            lastResult = fetch(url = url, sendHwid = sendHwid, deviceHwid = deviceHwid)
+            lastResult = fetch(
+                url = url,
+                sendHwid = sendHwid,
+                deviceHwid = deviceHwid,
+                forceCloseConnection = true,
+            )
         }
         return lastResult
     }

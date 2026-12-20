@@ -156,6 +156,9 @@ class SerenityStateHolder(
         }
     }
 
+    @Volatile
+    private var lastCoreDelayPersistElapsedMs: Long = 0L
+
     /** Applies real end-to-end delays and the active selected node reported by `libbox` `CommandGroup`. */
     fun applyLibboxOutboundStatus(
         selectedNodeId: String?,
@@ -166,13 +169,25 @@ class SerenityStateHolder(
         }
         if (delaysByNodeId.isNotEmpty()) {
             val currentNodes = snapshot.value.nodes
-            val hasMeaningfulChange = currentNodes.any { node ->
+            val hasMissingLatency = currentNodes.any { node ->
+                val realMs = delaysByNodeId[node.nodeId] ?: return@any false
+                realMs > 0 && (node.latencyMs == null || node.latencyMs <= 0)
+            }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (!hasMissingLatency &&
+                lastCoreDelayPersistElapsedMs > 0L &&
+                now - lastCoreDelayPersistElapsedMs < CORE_DELAY_PERSIST_COOLDOWN_MS
+            ) {
+                return
+            }
+            val hasMeaningfulChange = hasMissingLatency || currentNodes.any { node ->
                 val realMs = delaysByNodeId[node.nodeId] ?: return@any false
                 if (realMs <= 0) return@any false
                 val prev = node.latencyMs
                 prev == null || prev <= 0 || kotlin.math.abs(realMs - prev) >= maxOf(15, prev / 10)
             }
             if (!hasMeaningfulChange) return
+            lastCoreDelayPersistElapsedMs = now
             scope.launch {
                 store.update { snap ->
                     val updatedNodes = snap.nodes.map { node ->
@@ -611,14 +626,18 @@ class SerenityStateHolder(
                         val reloadNodes = if (reloadRule != null) evaluateRule(reloadRule, reloadSnap).matched else reloadSnap.nodes
                         if (reloadNodes.isNotEmpty()) {
                             lifecycleLog.record("rules_hot_reload", "reloading_tunnel")
-                            SerenityVpnLauncher.prepareAndStart(
-                                context = context,
-                                store = store,
-                                snap = reloadSnap,
-                                rule = reloadRule,
-                                evalNodes = reloadNodes,
-                                label = activeNodeLabel(reloadSnap),
-                            )
+                            if (_vpnState.value == VpnState.CONNECTED) {
+                                SerenityVpnLauncher.prepareAndStart(
+                                    context = context,
+                                    store = store,
+                                    snap = reloadSnap,
+                                    rule = reloadRule,
+                                    evalNodes = reloadNodes,
+                                    label = activeNodeLabel(reloadSnap),
+                                ).onFailure { err ->
+                                    lifecycleLog.record("rules_hot_reload_err", err.message.orEmpty())
+                                }
+                            }
                         }
                     }
                 }
@@ -682,6 +701,7 @@ class SerenityStateHolder(
 
     companion object {
         private const val TUNNEL_SETTING_DEBOUNCE_MS = 450L
+        private const val CORE_DELAY_PERSIST_COOLDOWN_MS = 30_000L
         // 320ms keeps the spring-interpolated progress pill fluid at 120fps while
         // cutting full-tree recompositions during ping sweeps in half.
         private const val PING_PROGRESS_THROTTLE_NS = 320_000_000L
