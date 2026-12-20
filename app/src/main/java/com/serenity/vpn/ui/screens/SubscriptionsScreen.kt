@@ -48,6 +48,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.Subscription
@@ -56,9 +59,9 @@ import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.AddSubscriptionDialog
 import com.serenity.vpn.ui.components.EditSubscriptionDialog
-import java.text.SimpleDateFormat
+import android.text.format.DateFormat
 import java.util.Date
-import java.util.Locale
+import androidx.compose.ui.platform.LocalContext
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.SereneMotion
@@ -77,14 +80,14 @@ fun SubscriptionsScreen(
     statusBanner: String?,
     onAddSubscription: (title: String, payload: String) -> Unit,
     onRefreshSubscription: (Subscription) -> Unit,
-    onRefreshAll: () -> Unit = {},
-    onUpdateSubscription: (subId: String, title: String, url: String) -> Unit = { _, _, _ -> },
     onToggleHwid: (String) -> Unit,
-    onToggleRouting: (String) -> Unit,
     onDeleteSubscription: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onRefreshAll: () -> Unit = {},
+    onUpdateSubscription: (subId: String, title: String, url: String) -> Unit = { _, _, _ -> },
 ) {
     val palette = LocalSerenePalette.current
+    val context = LocalContext.current
     var showAddDialog by remember { mutableStateOf(false) }
     var addDialogClosing by remember { mutableStateOf(false) }
     var plusButtonBounds by remember { mutableStateOf<Rect?>(null) }
@@ -133,6 +136,7 @@ fun SubscriptionsScreen(
                     Box(
                         modifier = Modifier
                             .size(SereneTokens.IconButtonSize)
+                            .semantics(mergeDescendants = true) { role = Role.Button }
                             .sereneTactileCapsule(
                                 shape = SereneShapes.Capsule,
                                 pressScale = 1.08f,
@@ -163,6 +167,7 @@ fun SubscriptionsScreen(
                 Box(
                     modifier = Modifier
                         .size(SereneTokens.IconButtonSize)
+                        .semantics(mergeDescendants = true) { role = Role.Button }
                         .onGloballyPositioned { coords ->
                             plusButtonBounds = coords.boundsInRoot()
                         }
@@ -220,7 +225,7 @@ fun SubscriptionsScreen(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                        modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),
+                        modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset),
                     ) {
                         Icon(
                             imageVector = SereneIcons.Refresh,
@@ -368,8 +373,8 @@ fun SubscriptionsScreen(
                         }
 
                         sub.expireTimestampSec?.takeIf { it > 0L }?.let { sec ->
-                            val dateStr = remember(sec) {
-                                SimpleDateFormat("dd.MM.yyyy", Locale.US).format(Date(sec * 1000L))
+                            val dateStr = remember(sec, context) {
+                                DateFormat.getMediumDateFormat(context).format(Date(sec * 1000L))
                             }
                             Text(
                                 text = stringResource(R.string.subs_expires, dateStr).lowercase(),
@@ -403,11 +408,13 @@ fun SubscriptionsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (sub.url.isNotBlank()) {
-                                SereneGlassPillChip(
-                                    label = stringResource(R.string.action_refresh).lowercase(),
-                                    selected = false,
-                                    onClick = { onRefreshSubscription(sub) },
-                                )
+                                Box(modifier = Modifier.graphicsLayer { alpha = if (isBusy) 0.45f else 1f }) {
+                                    SereneGlassPillChip(
+                                        label = stringResource(R.string.action_refresh).lowercase(),
+                                        selected = false,
+                                        onClick = { if (!isBusy) onRefreshSubscription(sub) },
+                                    )
+                                }
                             } else {
                                 Box(Modifier)
                             }

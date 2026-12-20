@@ -3,6 +3,8 @@ package com.serenity.vpn.ui.i18n
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -79,10 +81,29 @@ fun ProvideSereneLocale(
         ctx to cfg
     }
 
+    val layoutDirection = if (localizedConfig.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) {
+        LayoutDirection.Rtl
+    } else {
+        LayoutDirection.Ltr
+    }
+
+    // Preserve Activity-scoped owners before replacing LocalContext with a ConfigurationContext.
+    val activityResultOwner = LocalActivityResultRegistryOwner.current
+    val onBackPressedOwner = LocalOnBackPressedDispatcherOwner.current
+    val locals = buildList {
+        add(LocalContext provides localizedContext)
+        add(LocalConfiguration provides localizedConfig)
+        add(LocalLayoutDirection provides layoutDirection)
+        if (activityResultOwner != null) {
+            add(LocalActivityResultRegistryOwner provides activityResultOwner)
+        }
+        if (onBackPressedOwner != null) {
+            add(LocalOnBackPressedDispatcherOwner provides onBackPressedOwner)
+        }
+    }
+
     CompositionLocalProvider(
-        LocalContext provides localizedContext,
-        LocalConfiguration provides localizedConfig,
-        LocalLayoutDirection provides LayoutDirection.Ltr,
+        values = locals.toTypedArray(),
         content = content,
     )
 }

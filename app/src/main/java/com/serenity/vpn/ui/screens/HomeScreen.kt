@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
@@ -62,14 +64,18 @@ import com.serenity.vpn.ui.components.CountryFlagBadge
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.stripFlagEmojis
 import com.serenity.vpn.ui.components.SereneMotion
+import com.serenity.vpn.ui.components.SereneVpnOrb
 import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.localizedCountryName
+import com.serenity.vpn.ui.components.sereneClickable
 import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 import java.util.Locale
 import kotlinx.coroutines.delay
+
+private val TRAILING_LATENCY_REGEX = Regex("""\s*[·•]\s*\d+\s*ms\s*$""", RegexOption.IGNORE_CASE)
 
 @Composable
 fun HomeScreen(
@@ -82,11 +88,11 @@ fun HomeScreen(
     statusBanner: String?,
     connectedSinceMs: Long?,
     onToggleConnection: () -> Unit,
+    modifier: Modifier = Modifier,
     onCardClick: () -> Unit = {},
     selectionMode: SelectionMode = SelectionMode.AUTO_URLTEST,
     pinnedGroupName: String? = null,
     hasSubscriptions: Boolean = true,
-    modifier: Modifier = Modifier,
     isActiveTab: Boolean = true,
 ) {
     val palette = LocalSerenePalette.current
@@ -102,7 +108,14 @@ fun HomeScreen(
         }
     }
 
-    val displayCountryName = localizedCountryName(stableCountryCode) ?: stripFlagEmojis(activeLabel).lowercase().ifBlank { activeLabel.lowercase() }
+    val cleanedActiveLabel = remember(activeLabel) {
+        stripFlagEmojis(activeLabel)
+            .replace(TRAILING_LATENCY_REGEX, "")
+            .trim()
+            .lowercase()
+    }
+    val displayCountryName = localizedCountryName(stableCountryCode)
+        ?: cleanedActiveLabel.ifBlank { activeLabel.lowercase() }
 
     val statusText = when (vpnState) {
         VpnState.CONNECTED -> stringResource(R.string.status_connected)
@@ -150,7 +163,7 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(SereneTokens.Space20),
         ) {
-            com.serenity.vpn.ui.components.SereneVpnOrb(
+            SereneVpnOrb(
                 vpnState = vpnState,
                 accentColor = accentColor,
                 statusText = statusText,
@@ -222,6 +235,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = SereneTokens.BottomBarClearance)
+                .semantics(mergeDescendants = true) {}
                 .sereneTactileCapsule(
                     shape = SereneShapes.Outer,
                     pressScale = 1.022f,
@@ -234,11 +248,7 @@ fun HomeScreen(
                     fillColor = palette.surfaceRow,
                     borderColor = if (isConnected) accentColor.copy(alpha = 0.34f) else palette.rimTop,
                 )
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onCardClick,
-                )
+                .sereneClickable(onClick = onCardClick)
                 .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
                 .padding(SereneTokens.CardPadding),
             verticalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
@@ -266,7 +276,11 @@ fun HomeScreen(
                         CountryFlagBadge(
                             countryCode = code,
                             height = 20.dp,
-                            cornerRadius = 5.dp,
+                            cornerRadius = SereneTokens.concentric(
+                                outer = SereneShapes.OuterRadius,
+                                padding = SereneTokens.CardPadding,
+                                minRadius = 6.dp,
+                            ),
                         )
                     }
                     SmoothRollingText(
@@ -372,16 +386,22 @@ private fun UptimeText(
     isActiveTab: Boolean,
     color: Color,
 ) {
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val anchorElapsedMs = remember(connectedSinceMs) {
+        android.os.SystemClock.elapsedRealtime()
+    }
+    val initialOffsetMs = remember(connectedSinceMs) {
+        (System.currentTimeMillis() - connectedSinceMs).coerceAtLeast(0L)
+    }
+    var elapsedMs by remember(connectedSinceMs) { mutableLongStateOf(initialOffsetMs) }
     LaunchedEffect(connectedSinceMs, isActiveTab) {
         if (!isActiveTab) return@LaunchedEffect
         while (true) {
-            nowMs = System.currentTimeMillis()
+            elapsedMs = initialOffsetMs + (android.os.SystemClock.elapsedRealtime() - anchorElapsedMs).coerceAtLeast(0L)
             delay(1000L)
         }
     }
     SmoothOdometerText(
-        text = formatDuration((nowMs - connectedSinceMs).coerceAtLeast(0L)),
+        text = formatDuration(elapsedMs),
         style = MaterialTheme.typography.labelLarge,
         color = color,
     )
@@ -393,18 +413,18 @@ private fun formatDuration(millis: Long): String {
     val m = (totalSec % 3600L) / 60L
     val s = totalSec % 60L
     return if (h > 0) {
-        String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+        String.format(Locale.ROOT, "%02d:%02d:%02d", h, m, s)
     } else {
-        String.format(Locale.US, "%02d:%02d", m, s)
+        String.format(Locale.ROOT, "%02d:%02d", m, s)
     }
 }
 
 fun formatBytesCompact(bytes: Long): String {
     val gb = bytes / (1024.0 * 1024.0 * 1024.0)
     return if (gb >= 1.0) {
-        String.format(Locale.US, "%.1f gb", gb)
+        String.format(Locale.ROOT, "%.1f gb", gb)
     } else {
         val mb = bytes / (1024.0 * 1024.0)
-        String.format(Locale.US, "%.0f mb", mb)
+        String.format(Locale.ROOT, "%.0f mb", mb)
     }
 }

@@ -99,7 +99,12 @@ data class Node(
     val rawParams: Map<String, String> = emptyMap(),
     val throughputKbps: Int? = null,
     val stabilityPassed: Boolean? = null,
-)
+    /** All subscription IDs that currently provide this node (empty falls back to [subscriptionId]). */
+    val subscriptionIds: Set<String> = emptySet(),
+) {
+    val ownerSubscriptionIds: Set<String>
+        get() = if (subscriptionIds.isNotEmpty()) subscriptionIds else setOf(subscriptionId)
+}
 
 @Immutable
 @Serializable

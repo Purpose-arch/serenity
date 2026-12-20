@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.NodeBadgeRule
@@ -39,6 +41,22 @@ import com.serenity.vpn.core.subgroup.NodeDisplayFormatter
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.ui.icons.SereneIcons
+
+private fun insertAtCursor(current: TextFieldValue, snippet: String): TextFieldValue {
+    val start = current.selection.min.coerceIn(0, current.text.length)
+    val end = current.selection.max.coerceIn(start, current.text.length)
+    val nextText = current.text.replaceRange(start, end, snippet)
+    val nextCursor = (start + snippet.length).coerceIn(0, nextText.length)
+    return TextFieldValue(text = nextText, selection = TextRange(nextCursor))
+}
+
+private fun <T> moveItem(list: List<T>, from: Int, to: Int): List<T> {
+    if (from !in list.indices || to !in list.indices || from == to) return list
+    val mutable = list.toMutableList()
+    val item = mutable.removeAt(from)
+    mutable.add(to, item)
+    return mutable
+}
 
 /**
  * Tactile horizontal strip of template variable chips (`{num}`, `{int}`, `{word}`, `{any}`, `{space}`, `{emoji}`).
@@ -67,7 +85,8 @@ internal fun VariableChipsRow(
 }
 
 /**
- * Redesigned user-defined cleanup rules card with inset fields, variable strip, and regex mode.
+ * Redesigned user-defined cleanup rules card with cursor-aware variable insertion,
+ * regex mode, duplicate check, and up/down reordering.
  */
 @Composable
 internal fun CleanupRulesSection(
@@ -75,10 +94,11 @@ internal fun CleanupRulesSection(
     onUpdateRules: (List<NodeCleanupRule>) -> Unit,
 ) {
     val palette = LocalSerenePalette.current
-    var pattern by remember { mutableStateOf("") }
+    var patternField by remember { mutableStateOf(TextFieldValue("")) }
     var replacement by remember { mutableStateOf("") }
     var isRegex by remember { mutableStateOf(false) }
 
+    val pattern = patternField.text
     val hasInput = pattern.trim().isNotEmpty()
     val isValid = !hasInput || NodeDisplayFormatter.isValidPattern(pattern, isRegex)
     val canAdd = hasInput && isValid
@@ -119,6 +139,10 @@ internal fun CleanupRulesSection(
                     RuleItemRow(
                         text = summary,
                         enabled = rule.enabled,
+                        canMoveUp = idx > 0,
+                        canMoveDown = idx < rules.lastIndex,
+                        onMoveUp = { onUpdateRules(moveItem(rules, idx, idx - 1)) },
+                        onMoveDown = { onUpdateRules(moveItem(rules, idx, idx + 1)) },
                         onToggle = {
                             onUpdateRules(
                                 rules.mapIndexed { i, r -> if (i == idx) r.copy(enabled = !r.enabled) else r },
@@ -144,13 +168,13 @@ internal fun CleanupRulesSection(
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.textSecondary,
                 )
-                VariableChipsRow(onInsert = { variable -> pattern += variable })
+                VariableChipsRow(onInsert = { variable -> patternField = insertAtCursor(patternField, variable) })
             }
         }
 
-        DialogInsetTextField(
-            value = pattern,
-            onValueChange = { pattern = it },
+        DialogInsetTextFieldValue(
+            value = patternField,
+            onValueChange = { patternField = it },
             placeholder = stringResource(R.string.display_cleanup_pattern_hint).lowercase(),
             isError = !isValid,
             minHeight = 40.dp,
@@ -181,15 +205,21 @@ internal fun CleanupRulesSection(
                 modifier = Modifier.weight(1f),
             )
             AddRuleCircleButton(enabled = canAdd) {
-                onUpdateRules(
-                    rules + NodeCleanupRule(
-                        pattern = pattern.trim(),
-                        replacement = replacement,
-                        isRegex = isRegex,
-                        enabled = true,
-                    ),
-                )
-                pattern = ""
+                val trimmedPattern = pattern.trim()
+                val alreadyExists = rules.any {
+                    it.pattern == trimmedPattern && it.isRegex == isRegex
+                }
+                if (!alreadyExists) {
+                    onUpdateRules(
+                        rules + NodeCleanupRule(
+                            pattern = trimmedPattern,
+                            replacement = replacement,
+                            isRegex = isRegex,
+                            enabled = true,
+                        ),
+                    )
+                }
+                patternField = TextFieldValue("")
                 replacement = ""
             }
         }
@@ -197,7 +227,8 @@ internal fun CleanupRulesSection(
 }
 
 /**
- * Redesigned user-defined badge rules card (`match -> subtitle label`).
+ * Redesigned user-defined badge rules card (`match -> subtitle label`) with cursor-aware
+ * insertion, duplicate check, and up/down reordering.
  */
 @Composable
 internal fun BadgeRulesSection(
@@ -205,10 +236,11 @@ internal fun BadgeRulesSection(
     onUpdateRules: (List<NodeBadgeRule>) -> Unit,
 ) {
     val palette = LocalSerenePalette.current
-    var newMatch by remember { mutableStateOf("") }
+    var matchField by remember { mutableStateOf(TextFieldValue("")) }
     var newLabel by remember { mutableStateOf("") }
     var isRegex by remember { mutableStateOf(false) }
 
+    val newMatch = matchField.text
     val hasMatch = newMatch.trim().isNotEmpty()
     val isValid = !hasMatch || NodeDisplayFormatter.isValidPattern(newMatch, isRegex)
     val canAdd = hasMatch && newLabel.trim().isNotEmpty() && isValid
@@ -248,6 +280,10 @@ internal fun BadgeRulesSection(
                     RuleItemRow(
                         text = summary,
                         enabled = rule.enabled,
+                        canMoveUp = idx > 0,
+                        canMoveDown = idx < rules.lastIndex,
+                        onMoveUp = { onUpdateRules(moveItem(rules, idx, idx - 1)) },
+                        onMoveDown = { onUpdateRules(moveItem(rules, idx, idx + 1)) },
                         onToggle = {
                             onUpdateRules(
                                 rules.mapIndexed { i, r -> if (i == idx) r.copy(enabled = !r.enabled) else r },
@@ -273,13 +309,13 @@ internal fun BadgeRulesSection(
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.textSecondary,
                 )
-                VariableChipsRow(onInsert = { variable -> newMatch += variable })
+                VariableChipsRow(onInsert = { variable -> matchField = insertAtCursor(matchField, variable) })
             }
         }
 
-        DialogInsetTextField(
-            value = newMatch,
-            onValueChange = { newMatch = it },
+        DialogInsetTextFieldValue(
+            value = matchField,
+            onValueChange = { matchField = it },
             placeholder = stringResource(R.string.display_rule_match_hint).lowercase(),
             isError = !isValid,
             minHeight = 40.dp,
@@ -310,15 +346,21 @@ internal fun BadgeRulesSection(
                 modifier = Modifier.weight(1f),
             )
             AddRuleCircleButton(enabled = canAdd) {
-                onUpdateRules(
-                    rules + NodeBadgeRule(
-                        match = newMatch.trim(),
-                        label = newLabel.trim().lowercase(),
-                        isRegex = isRegex,
-                        enabled = true,
-                    ),
-                )
-                newMatch = ""
+                val trimmedMatch = newMatch.trim()
+                val alreadyExists = rules.any {
+                    it.match == trimmedMatch && it.isRegex == isRegex
+                }
+                if (!alreadyExists) {
+                    onUpdateRules(
+                        rules + NodeBadgeRule(
+                            match = trimmedMatch,
+                            label = newLabel.trim().lowercase(),
+                            isRegex = isRegex,
+                            enabled = true,
+                        ),
+                    )
+                }
+                matchField = TextFieldValue("")
                 newLabel = ""
             }
         }
@@ -329,6 +371,10 @@ internal fun BadgeRulesSection(
 private fun RuleItemRow(
     text: String,
     enabled: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -358,7 +404,7 @@ private fun RuleItemRow(
                 onClick = onToggle,
             )
             .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SereneGlassCheckbox(checked = enabled, onCheckedChange = { onToggle() })
@@ -366,8 +412,22 @@ private fun RuleItemRow(
             text = text,
             style = MaterialTheme.typography.labelLarge,
             color = fg,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 4.dp),
         )
+        if (canMoveUp || canMoveDown) {
+            DialogMiniActionPill(
+                label = "↑",
+                onClick = onMoveUp,
+                enabled = canMoveUp,
+            )
+            DialogMiniActionPill(
+                label = "↓",
+                onClick = onMoveDown,
+                enabled = canMoveDown,
+            )
+        }
         Box(
             modifier = Modifier
                 .size(28.dp)
@@ -438,7 +498,7 @@ private fun AddRuleCircleButton(
     ) {
         Icon(
             imageVector = SereneIcons.Plus,
-            contentDescription = null,
+            contentDescription = stringResource(R.string.action_add_sub),
             tint = tint,
             modifier = Modifier.size(18.dp),
         )

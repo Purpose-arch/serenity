@@ -29,6 +29,13 @@ if [[ ! -f "app/build.gradle.kts" ]]; then
   exit 1
 fi
 
+# 0. Проверка чистого git status
+if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+  echo "Ошибка: рабочее дерево содержит незакоммиченные изменения. Сначала закоммитьте или спрячьте их."
+  git status -s
+  exit 1
+fi
+
 # 1. Читаем текущие versionCode и versionName из app/build.gradle.kts
 CUR_CODE=$(grep -E '^\s*versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
 CUR_NAME=$(grep -E '^\s*versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
@@ -50,8 +57,12 @@ PATCH="${PATCH:-0}"
 case "$CHANNEL" in
   beta)
     if [[ "$CUR_NAME" == *"-beta."* ]]; then
-      BETA_NUM="${CUR_NAME##*-beta.}"
-      NEW_BETA=$((BETA_NUM + 1))
+      BETA_RAW="${CUR_NAME##*-beta.}"
+      if [[ "$BETA_RAW" =~ ^[0-9]+$ ]]; then
+        NEW_BETA=$((BETA_RAW + 1))
+      else
+        NEW_BETA=1
+      fi
     else
       NEW_BETA=1
     fi
@@ -80,7 +91,19 @@ if git rev-parse "$TAG" >/dev/null 2>&1; then
   exit 1
 fi
 
-# 2. Обновляем versionCode и versionName (macOS совместимость через perl)
+# 2. Обновляем versionCode и versionName с откатом при ошибке
+GRADLE_BAK=$(mktemp)
+cp app/build.gradle.kts "$GRADLE_BAK"
+COMMITTED=0
+cleanup() {
+  if [[ "$COMMITTED" -eq 0 && -f "$GRADLE_BAK" ]]; then
+    cp "$GRADLE_BAK" app/build.gradle.kts
+    echo "Откат версии в app/build.gradle.kts выполнен."
+  fi
+  rm -f "$GRADLE_BAK"
+}
+trap cleanup EXIT
+
 perl -i -pe "s/^(\s*versionCode\s*=\s*)\d+/\${1}${NEW_CODE}/" app/build.gradle.kts
 perl -i -pe "s/^(\s*versionName\s*=\s*\")[^\"]+(\")/\${1}${NEW_NAME}\${2}/" app/build.gradle.kts
 
@@ -109,9 +132,13 @@ fi
 echo "Запускаю unit-тесты..."
 ./gradlew :app:testDebugUnitTest --no-daemon
 
-# 4. Коммит, тег и push
-git add -A
+# 4. Явный git add, коммит, тег и push
+git add app/build.gradle.kts
+if [[ -f "CHANGELOG.md" ]] && ! git diff --quiet CHANGELOG.md; then
+  git add CHANGELOG.md
+fi
 git commit -m "${MESSAGE} (${TAG})"
+COMMITTED=1
 git tag -a "$TAG" -m "${TAG}: ${MESSAGE}"
 
 BRANCH=$(git rev-parse --abbrev-ref HEAD)

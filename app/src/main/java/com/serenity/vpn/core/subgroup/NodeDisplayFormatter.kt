@@ -174,7 +174,8 @@ object NodeDisplayFormatter {
         return parts.joinToString(" · ")
     }
 
-    private fun stripFlags(input: String): String {
+    fun stripFlags(input: String): String {
+        if (input.isEmpty()) return input
         val sb = StringBuilder(input.length)
         var i = 0
         while (i < input.length) {
@@ -182,8 +183,8 @@ object NodeDisplayFormatter {
             val charCount = Character.charCount(cp)
             val isRegionalIndicator = cp in 0x1F1E6..0x1F1FF
             val isTagChar = cp in 0xE0020..0xE007F
-            val isFlagEmoji = cp == 0x1F3F3 || cp == 0x1F3F4
-            val isJoinerOrSelector = cp == 0x200D || cp == 0xFE0F || cp == 0xFE0E
+            val isFlagEmoji = cp == 0x1F3F3 || cp == 0x1F3F4 || cp == 0x1F3C1 || cp == 0x1F6A9 || cp == 0x1F38C
+            val isJoinerOrSelector = cp == 0x200D || cp == 0xFE0F || cp == 0xFE0E || cp == 0x2620
             if (!isRegionalIndicator && !isTagChar && !isFlagEmoji && !isJoinerOrSelector) {
                 sb.appendCodePoint(cp)
             }

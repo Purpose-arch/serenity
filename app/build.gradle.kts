@@ -47,6 +47,8 @@ android {
                 file(System.getenv("KEYSTORE_PATH")).exists()
             if (hasReleaseKeystore) {
                 signingConfig = signingConfigs.getByName("release")
+            } else {
+                logger.warn("WARNING: KEYSTORE_PATH is not configured; release APK will be unsigned!")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -80,6 +82,12 @@ android {
                 "/META-INF/{AL2.0,LGPL2.1}",
                 "/META-INF/*.version",
             )
+        }
+    }
+
+    bundle {
+        language {
+            enableSplit = false
         }
     }
 }

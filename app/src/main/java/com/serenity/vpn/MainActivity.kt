@@ -14,8 +14,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -24,12 +22,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,11 +33,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.serenity.vpn.core.model.VpnState
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SerenityTheme
@@ -57,6 +60,7 @@ import com.serenity.vpn.ui.screens.formatBytesCompact
 import com.serenity.vpn.ui.state.SerenityStateHolder
 import com.serenity.vpn.vpn.DefaultNetworkMonitor
 import com.serenity.vpn.vpn.SereneVpnService
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -82,22 +86,24 @@ class MainActivity : ComponentActivity() {
                 SereneVpnService.ACTION_DELAYS_UPDATED -> {
                     val selectedNodeId = intent.getStringExtra(SereneVpnService.EXTRA_SELECTED_NODE_ID)
                     val delaysJson = intent.getStringExtra(SereneVpnService.EXTRA_DELAYS_JSON)
-                    val parsedDelays = if (!delaysJson.isNullOrBlank()) {
-                        runCatching {
-                            val obj = org.json.JSONObject(delaysJson)
-                            val map = LinkedHashMap<String, Int>(obj.length())
-                            val keys = obj.keys()
-                            while (keys.hasNext()) {
-                                val k = keys.next()
-                                val v = obj.optInt(k, -1)
-                                if (v > 0) map[k] = v
-                            }
-                            map
-                        }.getOrDefault(emptyMap())
+                    if (!delaysJson.isNullOrBlank()) {
+                        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                            val parsedDelays = runCatching {
+                                val obj = org.json.JSONObject(delaysJson)
+                                val map = LinkedHashMap<String, Int>(obj.length())
+                                val keys = obj.keys()
+                                while (keys.hasNext()) {
+                                    val k = keys.next()
+                                    val v = obj.optInt(k, -1)
+                                    if (v > 0) map[k] = v
+                                }
+                                map
+                            }.getOrDefault(emptyMap())
+                            stateHolder.applyLibboxOutboundStatus(selectedNodeId, parsedDelays)
+                        }
                     } else {
-                        emptyMap()
+                        stateHolder.applyLibboxOutboundStatus(selectedNodeId, emptyMap())
                     }
-                    stateHolder.applyLibboxOutboundStatus(selectedNodeId, parsedDelays)
                 }
                 else -> {
                     val raw = intent?.getStringExtra(SereneVpnService.EXTRA_STATE) ?: return
@@ -126,6 +132,7 @@ class MainActivity : ComponentActivity() {
         stateHolder = app.stateHolder
         networkMonitor = DefaultNetworkMonitor(applicationContext, lifecycleScope)
         stateHolder.syncPersistedVpnState()
+        com.serenity.vpn.data.RuleSetUpdateJobService.schedule(applicationContext)
         requestNotificationPermissionIfNeeded()
 
         lifecycleScope.launch {
@@ -139,11 +146,11 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Honor auto-connect on launch once per process lifetime when permission is granted and subs exist
+        // Honor auto-connect on launch once per process lifetime when permission is granted and nodes exist
         val initialSnap = stateHolder.snapshot.value
         if (app.tryClaimAutoConnect() &&
             initialSnap.settings.autoConnectOnLaunch &&
-            initialSnap.subscriptions.isNotEmpty() &&
+            initialSnap.nodes.isNotEmpty() &&
             stateHolder.vpnState.value == VpnState.DISCONNECTED &&
             VpnService.prepare(this) == null
         ) {
@@ -152,8 +159,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val snapshot by stateHolder.snapshot.collectAsState()
-            androidx.compose.runtime.LaunchedEffect(snapshot.settings.language) {
-                persistAppLanguage(applicationContext, snapshot.settings.language)
+            LaunchedEffect(snapshot.settings.language) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    persistAppLanguage(applicationContext, snapshot.settings.language)
+                }
             }
             ProvideSereneLocale(language = snapshot.settings.language) {
                 SerenityTheme(
@@ -177,12 +186,12 @@ class MainActivity : ComponentActivity() {
             addAction(SereneVpnService.ACTION_STATE_CHANGED)
             addAction(SereneVpnService.ACTION_DELAYS_UPDATED)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(vpnStateReceiver, filter, RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(vpnStateReceiver, filter)
-        }
+        ContextCompat.registerReceiver(
+            this,
+            vpnStateReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     override fun onStop() {
@@ -202,11 +211,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun toggleConnection() {
+    private fun toggleConnection(): Boolean {
         val current = stateHolder.vpnState.value
         if (current == VpnState.CONNECTED || current == VpnState.CONNECTING) {
             stateHolder.stopVpnService()
-            return
+            return true
+        }
+        if (stateHolder.snapshot.value.nodes.isEmpty()) {
+            return false
         }
         val prepare = VpnService.prepare(this)
         if (prepare != null) {
@@ -214,15 +226,17 @@ class MainActivity : ComponentActivity() {
         } else {
             stateHolder.startVpnService()
         }
+        return true
     }
 }
 
 @Composable
 private fun SerenityRoot(
     stateHolder: SerenityStateHolder,
-    onToggleConnection: () -> Unit,
+    onToggleConnection: () -> Boolean,
 ) {
     val palette = LocalSerenePalette.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snapshot by stateHolder.snapshot.collectAsState()
     val vpnState by stateHolder.vpnState.collectAsState()
     val connectedSinceMs by stateHolder.connectedSinceMs.collectAsState()
@@ -230,16 +244,18 @@ private fun SerenityRoot(
     val isBusy by stateHolder.isBusy.collectAsState()
     val isTestingLatency by stateHolder.isTestingLatency.collectAsState()
     val liveLatencies by stateHolder.liveLatencies.collectAsState()
+    val coreSelectedNodeId by stateHolder.coreSelectedNodeId.collectAsState()
     val pingProgress by stateHolder.pingProgress.collectAsState()
     val statusBanner by stateHolder.statusBanner.collectAsState()
     val networkKind by stateHolder.networkKind.collectAsState()
-    val logEntries by stateHolder.lifecycleLog.entriesFlow.collectAsState()
 
     var selectedTab by remember { mutableStateOf(SereneTab.HOME) }
     var visitedTabs by remember { mutableStateOf(setOf(SereneTab.HOME)) }
-    val selectTab: (SereneTab) -> Unit = { tab ->
-        if (tab !in visitedTabs) visitedTabs = visitedTabs + tab
-        selectedTab = tab
+    val selectTab: (SereneTab) -> Unit = remember {
+        { tab ->
+            if (tab !in visitedTabs) visitedTabs = visitedTabs + tab
+            selectedTab = tab
+        }
     }
 
     val primarySub = remember(snapshot.subscriptions) {
@@ -248,17 +264,25 @@ private fun SerenityRoot(
         }
     }
     val trafficSummary = remember(primarySub) {
-        primarySub?.let {
-            "${formatBytesCompact(it.usedBytes!!)} / ${formatBytesCompact(it.totalBytes!!)}"
+        val used = primarySub?.usedBytes
+        val total = primarySub?.totalBytes
+        if (used != null && total != null && total > 0L) {
+            "${formatBytesCompact(used)} / ${formatBytesCompact(total)}"
+        } else {
+            null
         }
     }
     val trafficFraction = remember(primarySub) {
-        primarySub?.let {
-            (it.usedBytes!!.toFloat() / it.totalBytes!!.toFloat()).coerceIn(0f, 1f)
+        val used = primarySub?.usedBytes
+        val total = primarySub?.totalBytes
+        if (used != null && total != null && total > 0L) {
+            (used.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        } else {
+            null
         }
     }
-    val activeNode = remember(snapshot, liveLatencies, networkKind) {
-        stateHolder.activeNode(snapshot, liveLatencies)
+    val activeNode = remember(snapshot, liveLatencies, networkKind, coreSelectedNodeId) {
+        stateHolder.activeNode(snapshot, liveLatencies, currentNodeId = coreSelectedNodeId)
     }
     val activeCountryCode = remember(activeNode) {
         activeNode?.let { node ->
@@ -269,25 +293,31 @@ private fun SerenityRoot(
     val activeLatencyMs = remember(activeNode, liveLatencies) {
         activeNode?.let { stateHolder.effectiveLatency(it, liveLatencies) }
     }
-    val activeLabel = remember(snapshot, liveLatencies, networkKind) {
-        stateHolder.activeNodeLabel(snapshot, liveLatencies)
+    val activeLabel = remember(snapshot, liveLatencies, networkKind, coreSelectedNodeId) {
+        stateHolder.activeNodeLabel(snapshot, liveLatencies, currentNodeId = coreSelectedNodeId)
     }
     val pinnedGroupName = remember(snapshot.groups, snapshot.pinnedGroupId) {
         snapshot.groups.firstOrNull { it.id == snapshot.pinnedGroupId }?.name
     }
 
-    // Periodic background latency check scoped strictly to the currently selected group.
-    androidx.compose.runtime.LaunchedEffect(
+    // Periodic latency check strictly while lifecycle is STARTED, screen is interactive, and scoped to the selected group.
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(
+        lifecycleOwner,
         snapshot.settings.autoLatencyCheckMinutes,
         snapshot.nodes.isNotEmpty(),
         snapshot.pinnedGroupId,
     ) {
         val minutes = snapshot.settings.autoLatencyCheckMinutes
         if (minutes > 0 && snapshot.nodes.isNotEmpty()) {
-            while (true) {
-                kotlinx.coroutines.delay(minutes * 60_000L)
-                if (!stateHolder.isTestingLatency.value && stateHolder.activeGroupNodes().isNotEmpty()) {
-                    stateHolder.pingActiveGroupNodes()
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val powerManager = appContext.getSystemService(android.os.PowerManager::class.java)
+                while (true) {
+                    delay(minutes * 60_000L)
+                    val screenOn = powerManager?.isInteractive != false
+                    if (screenOn && !stateHolder.isTestingLatency.value && stateHolder.activeGroupNodes().isNotEmpty()) {
+                        stateHolder.pingActiveGroupNodes()
+                    }
                 }
             }
         }
@@ -302,7 +332,7 @@ private fun SerenityRoot(
     // Horizontal carousel tab transition:
     // solid, full-opacity screens slide side-by-side driven by one shared spring.
     val tabPosition = remember { androidx.compose.animation.core.Animatable(selectedTab.ordinal.toFloat()) }
-    androidx.compose.runtime.LaunchedEffect(selectedTab) {
+    LaunchedEffect(selectedTab) {
         tabPosition.animateTo(
             targetValue = selectedTab.ordinal.toFloat(),
             animationSpec = com.serenity.vpn.ui.components.SereneMotion.TabSlideSpring,
@@ -337,14 +367,16 @@ private fun SerenityRoot(
                             }
                             .then(
                                 if (!isSelected) {
-                                    Modifier.pointerInput(tab) {
-                                        awaitPointerEventScope {
-                                            while (true) {
-                                                val event = awaitPointerEvent()
-                                                event.changes.forEach { it.consume() }
+                                    Modifier
+                                        .clearAndSetSemantics {}
+                                        .pointerInput(tab) {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    event.changes.forEach { it.consume() }
+                                                }
                                             }
                                         }
-                                    }
                                 } else {
                                     Modifier
                                 },
@@ -360,7 +392,11 @@ private fun SerenityRoot(
                                 trafficFraction = trafficFraction,
                                 statusBanner = statusBanner,
                                 connectedSinceMs = connectedSinceMs,
-                                onToggleConnection = onToggleConnection,
+                                onToggleConnection = {
+                                    if (!onToggleConnection()) {
+                                        selectTab(SereneTab.SUBSCRIPTIONS)
+                                    }
+                                },
                                 onCardClick = {
                                     selectTab(
                                         if (snapshot.subscriptions.isEmpty()) {
@@ -402,31 +438,32 @@ private fun SerenityRoot(
                                 onRefreshAll = stateHolder::refreshAllSubscriptions,
                                 onUpdateSubscription = stateHolder::updateSubscription,
                                 onToggleHwid = stateHolder::toggleSubHwid,
-                                onToggleRouting = stateHolder::toggleSubRouting,
                                 onDeleteSubscription = stateHolder::deleteSubscription,
                             )
-                            SereneTab.SETTINGS -> SettingsScreen(
-                                settings = snapshot.settings,
-                                sampleNodes = snapshot.nodes,
-                                bypassPackages = snapshot.bypassPackages,
-                                privateDnsConflict = privateDnsConflict,
-                                onSelectRouteMode = stateHolder::setRouteMode,
-                                onSelectThemeMode = stateHolder::setThemeMode,
-                                onSelectThemePreset = stateHolder::setThemePreset,
-                                onSelectLanguage = stateHolder::setLanguage,
-                                onSelectIpv6Mode = stateHolder::setIpv6Mode,
-                                onSelectMtu = stateHolder::setTunMtu,
-                                onToggleFakeIp = stateHolder::toggleFakeIp,
-                                onToggleAntiQuic = stateHolder::toggleAntiQuic,
-                                onToggleTlsFragment = stateHolder::toggleTlsFragment,
-                                onToggleAutoConnect = stateHolder::toggleAutoConnect,
-                                onSelectAutoPingMinutes = stateHolder::setAutoLatencyCheckMinutes,
-                                onUpdateDisplaySettings = stateHolder::updateDisplaySettings,
-                                onToggleBypassPackage = stateHolder::toggleBypassPackage,
-                                onApplyRussianBypassPreset = stateHolder::applyRussianBypassPreset,
-                                logEntries = logEntries,
-                                onClearLogs = stateHolder.lifecycleLog::clear,
-                            )
+                            SereneTab.SETTINGS -> {
+                                SettingsScreen(
+                                    settings = snapshot.settings,
+                                    sampleNodes = snapshot.nodes,
+                                    bypassPackages = snapshot.bypassPackages,
+                                    privateDnsConflict = privateDnsConflict,
+                                    onSelectRouteMode = stateHolder::setRouteMode,
+                                    onSelectThemeMode = stateHolder::setThemeMode,
+                                    onSelectThemePreset = stateHolder::setThemePreset,
+                                    onSelectLanguage = stateHolder::setLanguage,
+                                    onSelectIpv6Mode = stateHolder::setIpv6Mode,
+                                    onSelectMtu = stateHolder::setTunMtu,
+                                    onToggleFakeIp = stateHolder::toggleFakeIp,
+                                    onToggleAntiQuic = stateHolder::toggleAntiQuic,
+                                    onToggleTlsFragment = stateHolder::toggleTlsFragment,
+                                    onToggleAutoConnect = stateHolder::toggleAutoConnect,
+                                    onSelectAutoPingMinutes = stateHolder::setAutoLatencyCheckMinutes,
+                                    onUpdateDisplaySettings = stateHolder::updateDisplaySettings,
+                                    onToggleBypassPackage = stateHolder::toggleBypassPackage,
+                                    onApplyRussianBypassPreset = stateHolder::applyRussianBypassPreset,
+                                    logEntriesFlow = stateHolder.lifecycleLog.entriesFlow,
+                                    onClearLogs = stateHolder.lifecycleLog::clear,
+                                )
+                            }
                         }
                     }
                 }

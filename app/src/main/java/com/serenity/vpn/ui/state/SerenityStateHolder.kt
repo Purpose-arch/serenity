@@ -1,9 +1,6 @@
 package com.serenity.vpn.ui.state
 
 import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.provider.Settings
 import androidx.compose.runtime.Stable
 import com.serenity.vpn.R
 import com.serenity.vpn.core.config.SingBoxConfigGenerator
@@ -18,7 +15,6 @@ import com.serenity.vpn.core.model.SelectionMode
 import com.serenity.vpn.core.model.Subscription
 import com.serenity.vpn.core.model.ThemeMode
 import com.serenity.vpn.core.model.VpnState
-import com.serenity.vpn.core.parser.SubscriptionParser
 import com.serenity.vpn.core.subgroup.CompiledNodeGroupRule
 import com.serenity.vpn.core.subgroup.GroupEvaluationResult
 import com.serenity.vpn.core.subgroup.NodeGroupEngine
@@ -26,7 +22,6 @@ import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.data.RussianBypassPresets
 import com.serenity.vpn.data.SerenitySnapshot
 import com.serenity.vpn.data.SerenityStore
-import com.serenity.vpn.data.SubscriptionFetcher
 import com.serenity.vpn.ui.i18n.localizedFor
 import com.serenity.vpn.ui.i18n.persistAppLanguage
 import com.serenity.vpn.vpn.LibboxBridgeLoader
@@ -34,14 +29,12 @@ import com.serenity.vpn.vpn.SereneVpnService
 import com.serenity.vpn.vpn.VpnCoreBridge
 import com.serenity.vpn.vpn.VpnLifecycleLog
 import java.io.File
-import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,6 +64,7 @@ class SerenityStateHolder(
     private val _networkKind = MutableStateFlow(NetworkKind.OTHER)
     val networkKind: StateFlow<NetworkKind> = _networkKind.asStateFlow()
 
+    private val busyCount = AtomicInteger(0)
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
@@ -89,11 +83,46 @@ class SerenityStateHolder(
     private var latencyJob: Job? = null
     private var networkRuleSwitchJob: Job? = null
     private var startVpnJob: Job? = null
+    private var tunnelRestartJob: Job? = null
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
+    private val subscriptionController = SubscriptionController(
+        context = context,
+        scope = scope,
+        store = store,
+        lifecycleLog = lifecycleLog,
+        isBusy = { _isBusy.value },
+        beginBusy = ::beginBusy,
+        endBusy = ::endBusy,
+        setStatusBanner = { _statusBanner.value = it },
+        onNodesUpdated = { pingNodes() },
+        onAllNodesRemoved = {
+            latencyJob?.cancel()
+            _isTestingLatency.value = false
+            _pingProgress.value = null
+            _liveLatencies.value = emptyMap()
+            if (_vpnState.value == VpnState.CONNECTED || _vpnState.value == VpnState.CONNECTING) {
+                stopVpnService()
+            }
+        },
+    )
+
     private fun loc() = context.localizedFor(snapshot.value.settings.language)
+
+    private fun beginBusy() {
+        if (busyCount.incrementAndGet() > 0) {
+            _isBusy.value = true
+        }
+    }
+
+    private fun endBusy() {
+        if (busyCount.decrementAndGet() <= 0) {
+            busyCount.set(0)
+            _isBusy.value = false
+        }
+    }
 
     fun clearBanner() {
         _statusBanner.value = null
@@ -117,7 +146,7 @@ class SerenityStateHolder(
             if (prevRuleId != nextRuleId && snapshot.value.pinnedGroupId == null) {
                 networkRuleSwitchJob?.cancel()
                 networkRuleSwitchJob = scope.launch {
-                    kotlinx.coroutines.delay(2_500L)
+                    delay(2_500L)
                     if (_vpnState.value == VpnState.CONNECTED && activeRule(snapshot.value)?.id == nextRuleId) {
                         lifecycleLog.record("rule_auto_switch", "${prevRuleId ?: "all"}->${nextRuleId ?: "all"}")
                         startVpnService()
@@ -175,6 +204,9 @@ class SerenityStateHolder(
             VpnState.CONNECTED -> connectedSince?.takeIf { it > 0L } ?: _connectedSinceMs.value ?: System.currentTimeMillis()
             else -> null
         }
+        if (state == VpnState.DISCONNECTED || state == VpnState.ERROR) {
+            _coreSelectedNodeId.value = null
+        }
         lifecycleLog.record("vpn_state", "${state.name}${errorMessage?.let { ": $it" }.orEmpty()}")
         when {
             state == VpnState.ERROR && !errorMessage.isNullOrBlank() -> _statusBanner.value = errorMessage
@@ -219,7 +251,7 @@ class SerenityStateHolder(
     fun activeNode(
         snap: SerenitySnapshot = snapshot.value,
         live: Map<String, Int> = _liveLatencies.value,
-        currentNodeId: String? = null,
+        currentNodeId: String? = _coreSelectedNodeId.value,
     ): Node? {
         if (snap.nodes.isEmpty()) return null
         if (snap.globalSelectionMode == SelectionMode.MANUAL && snap.manualNodeId != null) {
@@ -244,7 +276,9 @@ class SerenityStateHolder(
     fun setThemeMode(mode: ThemeMode) = updateSettings { it.copy(themeMode = mode) }
     fun setThemePreset(preset: com.serenity.vpn.core.model.ThemePreset) = updateSettings { it.copy(themePreset = preset) }
     fun setLanguage(lang: AppLanguage) {
-        persistAppLanguage(context, lang)
+        scope.launch(Dispatchers.IO) {
+            persistAppLanguage(context, lang)
+        }
         updateSettings { it.copy(language = lang) }
     }
     fun setIpv6Mode(mode: Ipv6Mode) = updateTunnelSetting { it.copy(ipv6Mode = mode) }
@@ -261,7 +295,14 @@ class SerenityStateHolder(
         scope.launch {
             store.update { it.copy(settings = transform(it.settings)) }
             if (_vpnState.value == VpnState.CONNECTED) {
-                startVpnService()
+                // Debounce rapid tunnel toggle flips so we don't spam restarts or trip CrashLoopBreaker.
+                tunnelRestartJob?.cancel()
+                tunnelRestartJob = scope.launch {
+                    delay(TUNNEL_SETTING_DEBOUNCE_MS)
+                    if (_vpnState.value == VpnState.CONNECTED) {
+                        startVpnService()
+                    }
+                }
             }
         }
     }
@@ -372,7 +413,13 @@ class SerenityStateHolder(
                 snap.copy(bypassPackages = next)
             }
             if (_vpnState.value == VpnState.CONNECTED) {
-                startVpnService()
+                tunnelRestartJob?.cancel()
+                tunnelRestartJob = scope.launch {
+                    delay(TUNNEL_SETTING_DEBOUNCE_MS)
+                    if (_vpnState.value == VpnState.CONNECTED) {
+                        startVpnService()
+                    }
+                }
             }
         }
     }
@@ -389,115 +436,11 @@ class SerenityStateHolder(
         }
     }
 
-    fun importSubscription(titleInput: String, urlOrPayload: String) {
-        val trimmed = urlOrPayload.trim()
-        if (trimmed.isEmpty()) return
-        scope.launch {
-            _isBusy.value = true
-            try {
-                val subId = "sub_${UUID.randomUUID().toString().take(8)}"
-                val isHttp = trimmed.startsWith("http://") || trimmed.startsWith("https://")
-                val (body, headers) = if (isHttp) {
-                    val res = SubscriptionFetcher.fetch(trimmed)
-                    if (res.isFailure) {
-                        val reason = res.exceptionOrNull()?.message ?: loc().getString(R.string.net_other)
-                        _statusBanner.value = loc().getString(R.string.banner_fetch_error, reason)
-                        return@launch
-                    }
-                    val ok = res.getOrThrow()
-                    ok.body to ok.headers
-                } else {
-                    trimmed to emptyMap()
-                }
-                val parsed = SubscriptionParser.parse(body, subId, headers)
-                if (parsed.nodes.isEmpty()) {
-                    _statusBanner.value = loc().getString(R.string.banner_no_valid_nodes)
-                    return@launch
-                }
-                val sub = Subscription(
-                    id = subId,
-                    title = titleInput.trim().ifBlank {
-                        parsed.metadata.title ?: loc().getString(R.string.tab_subscriptions)
-                    },
-                    url = if (isHttp) trimmed else "",
-                    nodeCount = parsed.nodes.size,
-                    usedBytes = parsed.metadata.usedBytes,
-                    totalBytes = parsed.metadata.totalBytes,
-                    expireTimestampSec = parsed.metadata.expireTimestampSec,
-                    updateIntervalHours = parsed.metadata.updateIntervalHours ?: 12,
-                    updatedAtMillis = System.currentTimeMillis(),
-                    requestsHwid = parsed.metadata.requestsHwid,
-                    sendHwidEnabled = false,
-                    hasProviderRouting = parsed.metadata.hasProviderRouting,
-                    useProviderRouting = false,
-                )
-                store.update { snap ->
-                    val mergedNodes = (snap.nodes + parsed.nodes).distinctBy { it.nodeId }
-                    snap.copy(
-                        subscriptions = snap.subscriptions + sub,
-                        nodes = mergedNodes,
-                    )
-                }
-                _statusBanner.value = if (parsed.skipped.isNotEmpty()) {
-                    loc().getString(R.string.banner_nodes_added_skipped, parsed.nodes.size, parsed.skipped.size)
-                } else {
-                    loc().getString(R.string.banner_nodes_added, parsed.nodes.size)
-                }
-                pingNodes()
-            } finally {
-                _isBusy.value = false
-            }
-        }
-    }
+    fun importSubscription(titleInput: String, urlOrPayload: String) =
+        subscriptionController.importSubscription(titleInput, urlOrPayload)
 
-    fun refreshSubscription(sub: Subscription) {
-        if (sub.url.isBlank()) return
-        scope.launch {
-            _isBusy.value = true
-            try {
-                val hwid = if (sub.sendHwidEnabled) {
-                    Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-                } else null
-                val res = SubscriptionFetcher.fetch(sub.url, sub.sendHwidEnabled, hwid)
-                if (res.isFailure) {
-                    _statusBanner.value = loc().getString(
-                        R.string.banner_refresh_error,
-                        res.exceptionOrNull()?.message.orEmpty(),
-                    )
-                    return@launch
-                }
-                val ok = res.getOrThrow()
-                val parsed = SubscriptionParser.parse(ok.body, sub.id, ok.headers)
-                if (parsed.nodes.isEmpty()) {
-                    _statusBanner.value = loc().getString(R.string.banner_refresh_empty)
-                    return@launch
-                }
-                store.update { snap ->
-                    val currentSub = snap.subscriptions.firstOrNull { it.id == sub.id }
-                        ?: return@update snap
-                    val updatedSub = currentSub.copy(
-                        nodeCount = parsed.nodes.size,
-                        usedBytes = parsed.metadata.usedBytes ?: currentSub.usedBytes,
-                        totalBytes = parsed.metadata.totalBytes ?: currentSub.totalBytes,
-                        expireTimestampSec = parsed.metadata.expireTimestampSec ?: currentSub.expireTimestampSec,
-                        updatedAtMillis = System.currentTimeMillis(),
-                        requestsHwid = parsed.metadata.requestsHwid || currentSub.requestsHwid,
-                        hasProviderRouting = parsed.metadata.hasProviderRouting || currentSub.hasProviderRouting,
-                    )
-                    val mergedNodes = (snap.nodes.filterNot { it.subscriptionId == sub.id } + parsed.nodes)
-                        .distinctBy { it.nodeId }
-                    snap.copy(
-                        subscriptions = snap.subscriptions.map { if (it.id == sub.id) updatedSub else it },
-                        nodes = mergedNodes,
-                    )
-                }
-                _statusBanner.value = loc().getString(R.string.banner_refresh_done, parsed.nodes.size)
-                pingNodes()
-            } finally {
-                _isBusy.value = false
-            }
-        }
-    }
+    fun refreshSubscription(sub: Subscription) =
+        subscriptionController.refreshSubscription(sub)
 
     fun pingActiveGroupNodes() {
         pingNodes(activeGroupNodes(snapshot.value))
@@ -514,13 +457,18 @@ class SerenityStateHolder(
             _pingProgress.value = 0 to total
             _liveLatencies.value = emptyMap()
             try {
+                var lastEmitNs = 0L
                 val results = NodeLatencyTester.measureAll(
                     context = context,
                     nodes = currentNodes,
                     onProgress = { partial ->
                         if (latencyJob === currentJob) {
-                            _liveLatencies.value = partial
-                            _pingProgress.value = partial.size to total
+                            val nowNs = System.nanoTime()
+                            if (partial.size >= total || lastEmitNs == 0L || (nowNs - lastEmitNs) >= PING_PROGRESS_THROTTLE_NS) {
+                                lastEmitNs = nowNs
+                                _liveLatencies.value = partial
+                                _pingProgress.value = partial.size to total
+                            }
                         }
                     },
                 )
@@ -633,100 +581,18 @@ class SerenityStateHolder(
         }
     }
 
-    fun refreshAllSubscriptions() {
-        val targets = snapshot.value.subscriptions.filter { it.url.isNotBlank() }
-        if (targets.isEmpty() || _isBusy.value) return
-        scope.launch {
-            _isBusy.value = true
-            var updatedTotal = 0
-            var failedCount = 0
-            try {
-                val results = coroutineScope {
-                    targets.map { sub ->
-                        async(Dispatchers.IO) {
-                            val hwid = if (sub.sendHwidEnabled) {
-                                Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-                            } else null
-                            val res = SubscriptionFetcher.fetch(sub.url, sub.sendHwidEnabled, hwid)
-                            if (res.isFailure) {
-                                lifecycleLog.record("sub_refresh_err", "${sub.title}: ${res.exceptionOrNull()?.message.orEmpty()}")
-                                return@async null
-                            }
-                            val ok = res.getOrThrow()
-                            val parsed = SubscriptionParser.parse(ok.body, sub.id, ok.headers)
-                            if (parsed.nodes.isEmpty()) return@async null
-                            sub to parsed
-                        }
-                    }.awaitAll()
-                }
-                val succeeded = results.filterNotNull()
-                failedCount = results.size - succeeded.size
-                updatedTotal = succeeded.sumOf { it.second.nodes.size }
-                if (succeeded.isNotEmpty()) {
-                    val nowMs = System.currentTimeMillis()
-                    val parsedById = succeeded.associate { (sub, parsed) -> sub.id to parsed }
-                    val refreshedIds = parsedById.keys
-                    store.update { snap ->
-                        val updatedSubs = snap.subscriptions.map { currentSub ->
-                            val parsed = parsedById[currentSub.id] ?: return@map currentSub
-                            currentSub.copy(
-                                nodeCount = parsed.nodes.size,
-                                usedBytes = parsed.metadata.usedBytes ?: currentSub.usedBytes,
-                                totalBytes = parsed.metadata.totalBytes ?: currentSub.totalBytes,
-                                expireTimestampSec = parsed.metadata.expireTimestampSec ?: currentSub.expireTimestampSec,
-                                updatedAtMillis = nowMs,
-                                requestsHwid = parsed.metadata.requestsHwid || currentSub.requestsHwid,
-                                hasProviderRouting = parsed.metadata.hasProviderRouting || currentSub.hasProviderRouting,
-                            )
-                        }
-                        val retainedNodes = snap.nodes.filterNot { it.subscriptionId in refreshedIds }
-                        val incomingNodes = succeeded.flatMap { it.second.nodes }
-                        snap.copy(
-                            subscriptions = updatedSubs,
-                            nodes = (retainedNodes + incomingNodes).distinctBy { it.nodeId },
-                        )
-                    }
-                }
-                _statusBanner.value = loc().getString(R.string.banner_refresh_done, updatedTotal)
-                lifecycleLog.record("sub_refresh_all", "nodes=$updatedTotal failed=$failedCount")
-                if (updatedTotal > 0) pingNodes()
-            } finally {
-                _isBusy.value = false
-            }
-        }
-    }
+    fun refreshAllSubscriptions() =
+        subscriptionController.refreshAllSubscriptions(snapshot.value)
 
-    fun deleteSubscription(subId: String) {
-        scope.launch {
-            store.update { snap ->
-                val remainingNodes = snap.nodes.filterNot { it.subscriptionId == subId }
-                if (remainingNodes.isEmpty()) {
-                    latencyJob?.cancel()
-                    _isTestingLatency.value = false
-                    _pingProgress.value = null
-                    _liveLatencies.value = emptyMap()
-                }
-                val remainingIds = remainingNodes.map { it.nodeId }.toSet()
-                val prunedGroups = snap.groups.map { group ->
-                    if (group.kind == com.serenity.vpn.core.model.GroupKind.DYNAMIC_TOP) {
-                        group.copy(dynamicNodeIds = group.dynamicNodeIds.filter { it in remainingIds })
-                    } else {
-                        group
-                    }
-                }
-                val keepManual = snap.manualNodeId != null && remainingNodes.any { it.nodeId == snap.manualNodeId }
-                snap.copy(
-                    subscriptions = snap.subscriptions.filterNot { it.id == subId },
-                    nodes = remainingNodes,
-                    groups = prunedGroups,
-                    manualNodeId = if (keepManual) snap.manualNodeId else null,
-                    globalSelectionMode = if (keepManual) snap.globalSelectionMode else SelectionMode.AUTO_URLTEST,
-                )
-            }
-        }
-    }
+    fun deleteSubscription(subId: String) =
+        subscriptionController.deleteSubscription(subId)
 
     fun startVpnService() {
+        val snap = snapshot.value
+        if (snap.nodes.isEmpty()) {
+            _statusBanner.value = loc().getString(R.string.status_no_subs)
+            return
+        }
         if (!coreBridge.isAvailable) {
             _vpnState.value = VpnState.ERROR
             _statusBanner.value = loc().getString(R.string.vpn_core_missing)
@@ -735,19 +601,38 @@ class SerenityStateHolder(
         startVpnJob?.cancel()
         startVpnJob = scope.launch {
             launch(Dispatchers.IO) {
-                SerenityVpnLauncher.refreshRulesInBackground(context.filesDir)
+                val updatedCount = SerenityVpnLauncher.refreshRulesInBackground(context.filesDir, context)
+                if (updatedCount > 0) {
+                    lifecycleLog.record("rules_updated", "count=$updatedCount")
+                    if (_vpnState.value == VpnState.CONNECTED) {
+                        val reloadSnap = snapshot.value
+                        val reloadRule = activeRule(reloadSnap)
+                        val reloadNodes = if (reloadRule != null) evaluateRule(reloadRule, reloadSnap).matched else reloadSnap.nodes
+                        if (reloadNodes.isNotEmpty()) {
+                            lifecycleLog.record("rules_hot_reload", "reloading_tunnel")
+                            SerenityVpnLauncher.prepareAndStart(
+                                context = context,
+                                store = store,
+                                snap = reloadSnap,
+                                rule = reloadRule,
+                                evalNodes = reloadNodes,
+                                label = activeNodeLabel(reloadSnap),
+                            )
+                        }
+                    }
+                }
             }
-            val snap = snapshot.value
-            val rule = activeRule(snap)
-            val evalNodes = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
+            val currentSnap = snapshot.value
+            val rule = activeRule(currentSnap)
+            val evalNodes = if (rule != null) evaluateRule(rule, currentSnap).matched else currentSnap.nodes
             _vpnState.value = VpnState.CONNECTING
             val started = SerenityVpnLauncher.prepareAndStart(
                 context = context,
                 store = store,
-                snap = snap,
+                snap = currentSnap,
                 rule = rule,
                 evalNodes = evalNodes,
-                label = activeNodeLabel(snap),
+                label = activeNodeLabel(currentSnap),
             )
             if (started.isFailure) {
                 _vpnState.value = VpnState.ERROR
@@ -758,6 +643,7 @@ class SerenityStateHolder(
 
     fun stopVpnService() {
         startVpnJob?.cancel()
+        tunnelRestartJob?.cancel()
         networkRuleSwitchJob?.cancel()
         _vpnState.value = VpnState.DISCONNECTING
         if (SerenityVpnLauncher.sendStopIntent(context).isFailure) {
@@ -768,9 +654,10 @@ class SerenityStateHolder(
     fun activeNodeLabel(
         snap: SerenitySnapshot = snapshot.value,
         live: Map<String, Int> = _liveLatencies.value,
+        currentNodeId: String? = _coreSelectedNodeId.value,
     ): String {
         val ctx = loc()
-        val chosen = activeNode(snap, live)
+        val chosen = activeNode(snap, live, currentNodeId = currentNodeId)
         if (chosen != null) {
             val ms = effectiveLatency(chosen, live)
             val prefix = if (snap.globalSelectionMode == SelectionMode.MANUAL) {
@@ -790,5 +677,10 @@ class SerenityStateHolder(
         } else {
             ctx.getString(R.string.status_no_subs)
         }
+    }
+
+    companion object {
+        private const val TUNNEL_SETTING_DEBOUNCE_MS = 450L
+        private const val PING_PROGRESS_THROTTLE_NS = 150_000_000L
     }
 }

@@ -36,9 +36,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -104,10 +104,9 @@ fun SereneBottomBar(
     var hoveredIndex by remember { mutableIntStateOf(selectedIndex) }
     var dropPending by remember { mutableStateOf(false) }
 
-    // Reusable paths for zero-allocation clipping inside drawWithContent
-    val lensClipPath = remember { Path() }
-    val fullRectPath = remember { Path() }
-    val outsideClipPath = remember { Path() }
+    // Dedicated clip paths so sibling drawWithContent blocks never mutate the same Path
+    val outsideLensPath = remember { Path() }
+    val insideLensPath = remember { Path() }
 
     // Wake signal so the frame loop uses 0% CPU when all dock springs are at rest
     val wakeChannel = remember { kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED) }
@@ -211,7 +210,6 @@ fun SereneBottomBar(
                 rimBottom = if (palette.isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.10f),
                 rimWidth = 0.8.dp,
                 specularTopAlpha = if (palette.isDark) 0.06f else 0.10f,
-                drawTopHairline = false,
             )
             .drawBehind {
                 val g = glow.value
@@ -219,7 +217,8 @@ fun SereneBottomBar(
                     val reach = glowReachPx * (1f + SereneDockPhysics.GlowSpreadGrowth * glowSpread.value)
                     val glowTint = if (palette.isDark) Color.White else palette.accent
                     val peak = SereneDockPhysics.GlowPeakAlpha * g * g
-                    val cr = CornerRadius(size.height / 2f, size.height / 2f)
+                    val glowR = (size.height * 0.49f).coerceAtLeast(0f)
+                    val cr = CornerRadius(glowR, glowR)
                     drawRoundRect(
                         brush = Brush.radialGradient(
                             colors = listOf(
@@ -333,7 +332,12 @@ fun SereneBottomBar(
                             }
 
                             isDragging = false
-                            dropPending = true
+                            if (releasedNormally) {
+                                dropPending = true
+                            } else {
+                                dropPending = false
+                                lift.springTo(0f, SereneDockPhysics.LiftSpring)
+                            }
 
                             lens.springTo(targetIdx.toFloat(), SereneDockPhysics.TravelSpring)
                             swell.springTo(0f, SereneDockPhysics.PressSpring)
@@ -365,7 +369,10 @@ fun SereneBottomBar(
                     val centerX = (pos + 0.5f) * slotW
                     val left = centerX - lensW / 2f
                     val top = (size.height - lensH) / 2f
-                    val cr = CornerRadius(lensH / 2f, lensH / 2f)
+                    // Keep corner radius strictly below half-height to avoid Skia/HWUI
+                    // horizontal seam artifacts at y = top + lensH / 2f on press.
+                    val pillR = (lensH * 0.49f).coerceAtLeast(0f)
+                    val cr = CornerRadius(pillR, pillR)
                     val topLeft = Offset(left, top)
                     val pillSize = Size(lensW, lensH)
 
@@ -392,48 +399,39 @@ fun SereneBottomBar(
                         )
                     }
 
-                    // 2) Clear lifted glass droplet fill + smooth full-height optical sheen + curved rim
+                    // 2) Single-pass lifted glass fill + inset rim (zero verticalGradient seam,
+                    //    zero per-frame Brush allocation).
                     if (liftedClamped > 0.01f) {
                         drawRoundRect(
                             color = if (palette.isDark) {
-                                Color.White.copy(alpha = 0.09f * liftedClamped)
+                                Color.White.copy(alpha = 0.16f * liftedClamped)
                             } else {
-                                Color.White.copy(alpha = 0.88f * liftedClamped)
+                                Color.White.copy(alpha = 0.92f * liftedClamped)
                             },
                             topLeft = topLeft,
                             size = pillSize,
                             cornerRadius = cr,
                         )
+                        val halfStroke = rimWidthPx * 0.5f
+                        val rimW = (lensW - rimWidthPx).coerceAtLeast(0f)
+                        val rimH = (lensH - rimWidthPx).coerceAtLeast(0f)
+                        val rimR = (rimH * 0.49f).coerceAtLeast(0f)
                         drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = (if (palette.isDark) 0.16f else 0.28f) * liftedClamped),
-                                0.58f to Color.White.copy(alpha = (if (palette.isDark) 0.03f else 0.06f) * liftedClamped),
-                                1f to Color.White.copy(alpha = (if (palette.isDark) 0.08f else 0.12f) * liftedClamped),
-                                startY = top,
-                                endY = top + lensH,
-                            ),
-                            topLeft = topLeft,
-                            size = pillSize,
-                            cornerRadius = cr,
-                        )
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    if (palette.isDark) Color.White.copy(alpha = 0.42f * liftedClamped) else Color.White.copy(alpha = 0.96f * liftedClamped),
-                                    if (palette.isDark) Color.White.copy(alpha = 0.12f * liftedClamped) else Color.Black.copy(alpha = 0.14f * liftedClamped),
-                                ),
-                                startY = top,
-                                endY = top + lensH,
-                            ),
-                            topLeft = topLeft,
-                            size = pillSize,
-                            cornerRadius = cr,
+                            color = if (palette.isDark) {
+                                Color.White.copy(alpha = 0.28f * liftedClamped)
+                            } else {
+                                Color.Black.copy(alpha = 0.09f * liftedClamped)
+                            },
+                            topLeft = Offset(left + halfStroke, top + halfStroke),
+                            size = Size(rimW, rimH),
+                            cornerRadius = CornerRadius(rimR, rimR),
                             style = Stroke(width = rimWidthPx),
                         )
                     }
                 },
         ) {
-            // 1) OUTSIDE layer: muted icons/labels clipped via exact PathOperation.Difference outside the pill.
+            // 1) OUTSIDE layer: muted icons/labels clipped outside the pill via its own Path
+            //    (no Offscreen FBO allocation, no shared Path mutation).
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -450,21 +448,18 @@ fun SereneBottomBar(
                         val centerX = (pos + 0.5f) * slotW
                         val left = centerX - lensW / 2f
                         val top = (size.height - lensH) / 2f
-                        val cr = CornerRadius(lensH / 2f, lensH / 2f)
+                        val pillR = (lensH * 0.49f).coerceAtLeast(0f)
+                        val cr = CornerRadius(pillR, pillR)
 
-                        fullRectPath.reset()
-                        fullRectPath.addRect(Rect(0f, 0f, size.width, size.height))
-                        lensClipPath.reset()
-                        lensClipPath.addRoundRect(
+                        outsideLensPath.reset()
+                        outsideLensPath.addRoundRect(
                             RoundRect(
                                 rect = Rect(left, top, left + lensW, top + lensH),
                                 cornerRadius = cr,
                             ),
                         )
-                        outsideClipPath.reset()
-                        outsideClipPath.op(fullRectPath, lensClipPath, PathOperation.Difference)
 
-                        clipPath(outsideClipPath) {
+                        clipPath(outsideLensPath, clipOp = ClipOp.Difference) {
                             this@drawWithContent.drawContent()
                         }
                     },
@@ -500,10 +495,11 @@ fun SereneBottomBar(
                         val centerX = (pos + 0.5f) * slotW
                         val left = centerX - lensW / 2f
                         val top = (size.height - lensH) / 2f
-                        val cr = CornerRadius(lensH / 2f, lensH / 2f)
+                        val pillR = (lensH * 0.49f).coerceAtLeast(0f)
+                        val cr = CornerRadius(pillR, pillR)
 
-                        lensClipPath.reset()
-                        lensClipPath.addRoundRect(
+                        insideLensPath.reset()
+                        insideLensPath.addRoundRect(
                             RoundRect(
                                 rect = Rect(left, top, left + lensW, top + lensH),
                                 cornerRadius = cr,
@@ -511,7 +507,7 @@ fun SereneBottomBar(
                         )
 
                         val magnify = 1f + SereneDockPhysics.LensMagnify * l.coerceIn(0f, 1f)
-                        clipPath(lensClipPath) {
+                        clipPath(insideLensPath) {
                             withTransform({
                                 scale(
                                     scaleX = magnify,

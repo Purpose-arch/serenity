@@ -4,8 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
-import android.os.Build
 import android.os.UserManager
+import android.util.Log
 import java.io.File
 
 /**
@@ -17,17 +17,16 @@ class VpnBootReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         if (action !in SUPPORTED_ACTIONS) return
 
-        // Avoid accessing credential-encrypted storage before unlock on Direct Boot devices.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            val um = context.getSystemService(UserManager::class.java)
-            if (um != null && !um.isUserUnlocked) return
-        }
+        val um = context.getSystemService(UserManager::class.java)
+        if (um != null && !um.isUserUnlocked) return
 
-        val desired = runCatching { VpnKeepAlive.isDesiredConnected(context) }.getOrDefault(false)
+        val desired = runCatching { VpnKeepAlive.isDesiredConnected(context) }
+            .onFailure { Log.w(LOG_TAG, "isDesiredConnected failed: ${it.message}") }
+            .getOrDefault(false)
         if (!desired) return
 
-        val configFile = runCatching { File(context.filesDir, "last_active_config.json") }.getOrNull() ?: return
-        if (!isReadableJsonConfig(configFile)) return
+        val configFile = runCatching { File(context.filesDir, VpnConfigHelper.ACTIVE_CONFIG_FILE) }.getOrNull() ?: return
+        if (!VpnConfigHelper.isValidConfigFile(configFile)) return
 
         val needsPrepare = runCatching { VpnService.prepare(context) != null }.getOrDefault(true)
         if (needsPrepare) return
@@ -35,25 +34,16 @@ class VpnBootReceiver : BroadcastReceiver() {
         runCatching {
             VpnKeepAlive.scheduleWatchdog(context)
             VpnKeepAlive.startServiceCompat(context)
+        }.onFailure {
+            Log.w(LOG_TAG, "boot restore failed: ${it.message}")
         }
     }
 
-    private fun isReadableJsonConfig(file: File): Boolean = runCatching {
-        if (!file.exists() || file.length() < 10L) return false
-        val head = file.inputStream().use { input ->
-            val buf = ByteArray(64)
-            val n = input.read(buf)
-            if (n <= 0) "" else String(buf, 0, n, Charsets.UTF_8)
-        }
-        head.trimStart().startsWith("{")
-    }.getOrDefault(false)
-
     companion object {
+        private const val LOG_TAG = "VpnBootReceiver"
         private val SUPPORTED_ACTIONS = setOf(
             Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_LOCKED_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
-            "android.intent.action.QUICKBOOT_POWERON",
         )
     }
 }

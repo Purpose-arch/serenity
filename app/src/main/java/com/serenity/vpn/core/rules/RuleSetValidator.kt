@@ -1,6 +1,7 @@
 package com.serenity.vpn.core.rules
 
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * Validates downloaded `.srs` binary rule sets before atomic replacement.
@@ -34,6 +35,7 @@ object RuleSetValidator {
             return false
         }
         targetFile.parentFile?.mkdirs()
+        val staging = File(targetFile.parentFile, "${targetFile.name}.sync.tmp")
         val backup = File(targetFile.parentFile, "${targetFile.name}.bak")
         return runCatching {
             if (tempFile.renameTo(targetFile)) {
@@ -41,18 +43,28 @@ object RuleSetValidator {
             } else {
                 val hasBackup = targetFile.exists() && isValidSrsFile(targetFile) &&
                     runCatching { targetFile.copyTo(backup, overwrite = true); true }.getOrDefault(false)
-                val replaced = runCatching {
-                    tempFile.copyTo(targetFile, overwrite = true)
-                    isValidSrsFile(targetFile)
+                val synced = runCatching {
+                    FileOutputStream(staging).use { out ->
+                        tempFile.inputStream().use { input -> input.copyTo(out) }
+                        out.flush()
+                        out.fd.sync()
+                    }
+                    isValidSrsFile(staging)
                 }.getOrDefault(false)
+                val replaced = synced && (staging.renameTo(targetFile) || runCatching {
+                    if (targetFile.exists()) targetFile.delete()
+                    staging.renameTo(targetFile)
+                }.getOrDefault(false))
                 if (!replaced && hasBackup) {
-                    runCatching { backup.copyTo(targetFile, overwrite = true) }
+                    runCatching { backup.renameTo(targetFile) }
                 }
+                runCatching { staging.delete() }
                 runCatching { tempFile.delete() }
                 runCatching { backup.delete() }
                 replaced
             }
         }.getOrElse {
+            runCatching { staging.delete() }
             runCatching { tempFile.delete() }
             runCatching { backup.delete() }
             false

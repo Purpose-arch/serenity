@@ -55,8 +55,10 @@ private data class InstalledAppItem(
     val isSystem: Boolean,
 )
 
-// Process-wide cache of ALL non-self apps so toggling/presets never miss system apps
+// Process-wide cache of ALL non-self apps, guarded by lock and invalidated on locale change
+private val appCacheLock = Any()
 private var cachedAllApps: List<InstalledAppItem>? = null
+private var cachedAppsLocale: String? = null
 
 @Composable
 fun AppBypassDialog(
@@ -69,11 +71,21 @@ fun AppBypassDialog(
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
     var query by remember { mutableStateOf("") }
-    var apps by remember { mutableStateOf(cachedAllApps) }
+    val currentLocaleTag = context.resources.configuration.locales.get(0)?.toLanguageTag().orEmpty()
+    var apps by remember {
+        mutableStateOf(
+            synchronized(appCacheLock) {
+                if (cachedAppsLocale == currentLocaleTag) cachedAllApps else null
+            },
+        )
+    }
 
-    LaunchedEffect(context) {
-        if (cachedAllApps != null) {
-            apps = cachedAllApps
+    LaunchedEffect(context, currentLocaleTag) {
+        val cached = synchronized(appCacheLock) {
+            if (cachedAppsLocale == currentLocaleTag) cachedAllApps else null
+        }
+        if (cached != null) {
+            apps = cached
             return@LaunchedEffect
         }
         val loaded = withContext(Dispatchers.IO) {
@@ -90,7 +102,10 @@ fun AppBypassDialog(
                     .sortedBy { it.label.lowercase() }
             }.getOrDefault(emptyList())
         }
-        cachedAllApps = loaded
+        synchronized(appCacheLock) {
+            cachedAllApps = loaded
+            cachedAppsLocale = currentLocaleTag
+        }
         apps = loaded
     }
 
@@ -134,7 +149,7 @@ fun AppBypassDialog(
                     if (selectedPackages.isNotEmpty()) {
                         DialogMiniActionPill(
                             label = "${selectedPackages.size}",
-                            onClick = {},
+                            onClick = null,
                             accent = palette.accent,
                             active = true,
                         )

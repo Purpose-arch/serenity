@@ -1,34 +1,37 @@
 package com.serenity.vpn.core.subgroup
 
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Strict word-boundary country/flag/alias matcher.
- * Prevents false positives such as matching `RU` inside `forum`, `group`, or `route`.
+ * Prevents false positives such as matching `RU` inside `forum`, `group`, or `route`,
+ * or `usa` inside `usage` / `reusable` / `sausage`.
  */
 object CountryDictionary {
     private data class CountryEntry(
         val iso: String,
         val flag: String,
         val aliases: Set<String>,
-        val shortAliasRegexes: List<Regex>,
-        val longAliases: List<String>,
+        val aliasRegexes: List<Regex>,
         val isoRegex: Regex,
     )
 
+    private val VALID_ISO_COUNTRIES: Set<String> by lazy {
+        Locale.getISOCountries().map { it.uppercase(Locale.ROOT) }.toSet()
+    }
+
     private fun entry(iso: String, flag: String, vararg aliases: String): CountryEntry {
-        val code = iso.uppercase()
-        val lowered = aliases.map { it.lowercase() }
-        val shortRegexes = lowered.filter { it.length <= 2 }.map { alias ->
+        val code = iso.uppercase(Locale.ROOT)
+        val lowered = aliases.map { it.lowercase(Locale.ROOT) }
+        val aliasRegexes = lowered.map { alias ->
             Regex("""(?<![\p{L}\p{N}])${Regex.escape(alias)}(?![\p{L}\p{N}])""")
         }
-        val longAliases = lowered.filter { it.length > 2 }
         return CountryEntry(
             iso = code,
             flag = flag,
             aliases = lowered.toSet(),
-            shortAliasRegexes = shortRegexes,
-            longAliases = longAliases,
+            aliasRegexes = aliasRegexes,
             isoRegex = Regex("""(?<![A-Za-z])$code(?![A-Za-z])""", RegexOption.IGNORE_CASE),
         )
     }
@@ -39,25 +42,49 @@ object CountryDictionary {
         entry("NL", "🇳🇱", "нидерланды", "голландия", "netherlands", "amsterdam", "амстердам"),
         entry("FI", "🇫🇮", "финляндия", "finland", "helsinki", "хельсинки"),
         entry("SE", "🇸🇪", "швеция", "sweden", "stockholm", "стокгольм"),
+        entry("NO", "🇳🇴", "норвегия", "norway", "oslo", "осло"),
+        entry("DK", "🇩🇰", "дания", "denmark", "copenhagen", "копенгаген"),
         entry("KZ", "🇰🇿", "казахстан", "kazakhstan", "almaty", "алматы", "astana", "астана"),
-        entry("TR", "🇹🇷", "турция", "turkey", "istanbul", "стамбул"),
+        entry("TR", "🇹🇷", "турция", "turkey", "türkiye", "istanbul", "стамбул"),
         entry("PL", "🇵🇱", "польша", "poland", "warsaw", "варшава"),
         entry("GB", "🇬🇧", "великобритания", "англия", "uk", "britain", "london", "лондон"),
-        entry("US", "🇺🇸", "сша", "usa", "united states", "new york", "los angeles", "dallas", "miami", "seattle"),
+        entry("IE", "🇮🇪", "ирландия", "ireland", "dublin", "дублин"),
+        entry("US", "🇺🇸", "сша", "usa", "united states", "new york", "los angeles", "dallas", "miami", "seattle", "chicago", "ashburn"),
         entry("FR", "🇫🇷", "франция", "france", "paris", "париж"),
-        entry("CH", "🇨🇭", "швейцария", "switzerland", "zurich", "цюрих"),
+        entry("CH", "🇨🇭", "швейцария", "switzerland", "zurich", "цюрих", "geneva", "женева"),
         entry("EE", "🇪🇪", "эстония", "estonia", "tallinn", "таллин"),
         entry("LV", "🇱🇻", "латвия", "latvia", "riga", "рига"),
         entry("LT", "🇱🇹", "литва", "lithuania", "vilnius", "вильнюс"),
         entry("SG", "🇸🇬", "сингапур", "singapore"),
-        entry("JP", "🇯🇵", "япония", "japan", "tokyo", "токио"),
+        entry("JP", "🇯🇵", "япония", "japan", "tokyo", "токио", "osaka", "осака"),
+        entry("KR", "🇰🇷", "корея", "korea", "seoul", "сеул"),
         entry("HK", "🇭🇰", "гонконг", "hong kong"),
+        entry("TW", "🇹🇼", "тайвань", "taiwan", "taipei", "тайбэй"),
         entry("AE", "🇦🇪", "оаэ", "uae", "dubai", "дубай"),
         entry("AT", "🇦🇹", "австрия", "austria", "vienna", "вена"),
-        entry("CZ", "🇨🇿", "чехия", "czech", "prague", "прага"),
-        entry("IT", "🇮🇹", "италия", "italy", "milan", "милан"),
-        entry("ES", "🇪🇸", "испания", "spain", "madrid", "мадрид"),
-        entry("CA", "🇨🇦", "канада", "canada", "toronto", "торонто"),
+        entry("CZ", "🇨🇿", "чехия", "czech", "czechia", "prague", "прага"),
+        entry("SK", "🇸🇰", "словакия", "slovakia", "bratislava"),
+        entry("HU", "🇭🇺", "венгрия", "hungary", "budapest", "будапешт"),
+        entry("RO", "🇷🇴", "румыния", "romania", "bucharest", "бухарест"),
+        entry("BG", "🇧🇬", "болгария", "bulgaria", "sofia", "софия"),
+        entry("RS", "🇷🇸", "сербия", "serbia", "belgrade", "белград"),
+        entry("IT", "🇮🇹", "италия", "italy", "milan", "милан", "rome", "рим"),
+        entry("ES", "🇪🇸", "испания", "spain", "madrid", "мадрид", "barcelona", "барселона"),
+        entry("PT", "🇵🇹", "португалия", "portugal", "lisbon", "лиссабон"),
+        entry("BE", "🇧🇪", "бельгия", "belgium", "brussels", "брюссель"),
+        entry("CA", "🇨🇦", "канада", "canada", "toronto", "торонто", "montreal", "монреаль"),
+        entry("AU", "🇦🇺", "австралия", "australia", "sydney", "сидней"),
+        entry("BR", "🇧🇷", "бразилия", "brazil", "sao paulo"),
+        entry("IL", "🇮🇱", "израиль", "israel", "tel aviv", "тель-авив"),
+        entry("IN", "🇮🇳", "индия", "india", "mumbai", "мумбаи"),
+        entry("AM", "🇦🇲", "армения", "armenia", "yerevan", "ереван"),
+        entry("GE", "🇬🇪", "грузия", "georgia", "tbilisi", "тбилиси"),
+        entry("BY", "🇧🇾", "беларусь", "belarus", "minsk", "минск"),
+        entry("UA", "🇺🇦", "украина", "ukraine", "kyiv", "kiev", "киев"),
+        entry("MD", "🇲🇩", "молдова", "moldova", "chisinau"),
+        entry("UZ", "🇺🇿", "узбекистан", "uzbekistan", "tashkent", "ташкент"),
+        entry("CY", "🇨🇾", "кипр", "cyprus", "limassol"),
+        entry("GR", "🇬🇷", "греция", "greece", "athens", "афины"),
     )
 
     private val byIso: Map<String, CountryEntry> = entries.associateBy { it.iso }
@@ -67,9 +94,9 @@ object CountryDictionary {
         for (e in entries) {
             if (text.contains(e.flag)) return e.iso
         }
-        // Decode any regional indicator emoji pair (covers all 249 ISO-3166 countries)
+        // Decode any valid ISO-3166 regional indicator emoji pair
         detectEmojiFlagIso(text)?.let { return it }
-        val lower = text.lowercase()
+        val lower = text.lowercase(Locale.ROOT)
         for (e in entries) {
             if (e.matchesAnyAlias(lower)) return e.iso
         }
@@ -89,7 +116,8 @@ object CountryDictionary {
                 if (cp2 in 0x1F1E6..0x1F1FF) {
                     val c1 = ('A'.code + (cp1 - 0x1F1E6)).toChar()
                     val c2 = ('A'.code + (cp2 - 0x1F1E6)).toChar()
-                    return "$c1$c2"
+                    val candidate = "$c1$c2"
+                    if (candidate in VALID_ISO_COUNTRIES) return candidate
                 }
             }
             i += len1
@@ -98,7 +126,7 @@ object CountryDictionary {
     }
 
     fun matchesCountry(nodeCountryCode: String?, nodeName: String, targetIso: String): Boolean {
-        val code = targetIso.trim().uppercase()
+        val code = targetIso.trim().uppercase(Locale.ROOT)
         if (nodeCountryCode != null && nodeCountryCode.equals(code, ignoreCase = true)) {
             return true
         }
@@ -106,13 +134,11 @@ object CountryDictionary {
             Regex("""(?<![A-Za-z])${Regex.escape(c)}(?![A-Za-z])""", RegexOption.IGNORE_CASE)
         }.containsMatchIn(nodeName)
         if (nodeName.contains(entry.flag)) return true
-        val lower = nodeName.lowercase()
+        val lower = nodeName.lowercase(Locale.ROOT)
         if (entry.matchesAnyAlias(lower)) return true
         return entry.isoRegex.containsMatchIn(nodeName)
     }
 
-    private fun CountryEntry.matchesAnyAlias(lowerText: String): Boolean {
-        if (longAliases.any { lowerText.contains(it) }) return true
-        return shortAliasRegexes.any { it.containsMatchIn(lowerText) }
-    }
+    private fun CountryEntry.matchesAnyAlias(lowerText: String): Boolean =
+        aliasRegexes.any { it.containsMatchIn(lowerText) }
 }

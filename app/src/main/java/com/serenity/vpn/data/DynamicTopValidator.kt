@@ -15,12 +15,13 @@ import kotlinx.coroutines.withContext
  */
 object DynamicTopValidator {
     private const val PROBE_URL = "https://speed.cloudflare.com/__down?bytes=524288"
-    private const val MIN_EXPECTED_BYTES = 262_144
+    private const val MIN_EXPECTED_BYTES = 131_072
     private const val FIRST_WINDOW_BYTES = 131_072
     private const val MIN_ELITE_KBPS = 1_500 // ~12 Mbps sustained floor
     private const val MAX_DROP_RATIO = 0.45  // second window must stay >= 45% of first window
     private const val CONNECT_TIMEOUT_MS = 4_000
     private const val READ_TIMEOUT_MS = 5_000
+    private const val MAX_REDIRECTS = 4
 
     data class SpeedVerdict(
         val throughputKbps: Int,
@@ -31,65 +32,83 @@ object DynamicTopValidator {
     suspend fun probeActiveTunnelSpeed(urlString: String = PROBE_URL): SpeedVerdict? =
         withContext(Dispatchers.IO) {
             try {
-                val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    instanceFollowRedirects = true
-                    setRequestProperty("Cache-Control", "no-store")
-                    setRequestProperty("User-Agent", "Mozilla/5.0")
-                }
-                try {
-                    val code = conn.responseCode
-                    if (code !in 200..299) return@withContext null
+                var currentUrl = URL(urlString)
+                var redirects = 0
+                while (true) {
+                    val isHttps = currentUrl.protocol.equals("https", ignoreCase = true)
+                    val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = CONNECT_TIMEOUT_MS
+                        readTimeout = READ_TIMEOUT_MS
+                        instanceFollowRedirects = false
+                        setRequestProperty("Cache-Control", "no-store")
+                        setRequestProperty("User-Agent", "Mozilla/5.0")
+                    }
+                    try {
+                        val code = conn.responseCode
+                        if (code in setOf(301, 302, 303, 307, 308)) {
+                            val location = conn.getHeaderField("Location") ?: return@withContext null
+                            if (redirects >= MAX_REDIRECTS) return@withContext null
+                            val nextUrl = URL(currentUrl, location)
+                            if (isHttps && nextUrl.protocol.equals("http", ignoreCase = true)) {
+                                return@withContext null
+                            }
+                            currentUrl = nextUrl
+                            redirects++
+                            continue
+                        }
+                        if (code !in 200..299) return@withContext null
 
-                    val buffer = ByteArray(16 * 1024)
-                    var totalBytes = 0L
-                    var firstWindowEndNs = 0L
-                    val transferStartNs = System.nanoTime()
+                        val buffer = ByteArray(16 * 1024)
+                        var totalBytes = 0L
+                        var firstWindowEndNs = 0L
+                        val transferStartNs = System.nanoTime()
 
-                    conn.inputStream.use { input ->
-                        while (true) {
-                            val n = input.read(buffer)
-                            if (n <= 0) break
-                            totalBytes += n
-                            if (firstWindowEndNs == 0L && totalBytes >= FIRST_WINDOW_BYTES) {
-                                firstWindowEndNs = System.nanoTime()
+                        conn.inputStream.use { input ->
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n <= 0) break
+                                totalBytes += n
+                                if (firstWindowEndNs == 0L && totalBytes >= FIRST_WINDOW_BYTES) {
+                                    firstWindowEndNs = System.nanoTime()
+                                }
                             }
                         }
-                    }
 
-                    val endNs = System.nanoTime()
-                    if (totalBytes < MIN_EXPECTED_BYTES) {
+                        val endNs = System.nanoTime()
+                        if (totalBytes < MIN_EXPECTED_BYTES) {
+                            return@withContext SpeedVerdict(
+                                throughputKbps = 0,
+                                stabilityPassed = false,
+                                dropDetected = true,
+                            )
+                        }
+
+                        val totalSec = ((endNs - transferStartNs).coerceAtLeast(1L)) / 1_000_000_000.0
+                        val avgKbps = ((totalBytes / 1024.0) / totalSec).toInt().coerceAtLeast(1)
+
+                        val dropDetected = if (firstWindowEndNs > transferStartNs && totalBytes > FIRST_WINDOW_BYTES) {
+                            val firstSec = ((firstWindowEndNs - transferStartNs).coerceAtLeast(1L)) / 1_000_000_000.0
+                            val restSec = ((endNs - firstWindowEndNs).coerceAtLeast(1L)) / 1_000_000_000.0
+                            val firstKbps = (FIRST_WINDOW_BYTES / 1024.0) / firstSec
+                            val restKbps = ((totalBytes - FIRST_WINDOW_BYTES) / 1024.0) / restSec
+                            firstKbps > 0 && restKbps < firstKbps * MAX_DROP_RATIO
+                        } else {
+                            false
+                        }
+
+                        val passed = avgKbps >= MIN_ELITE_KBPS && !dropDetected
                         return@withContext SpeedVerdict(
-                            throughputKbps = 0,
-                            stabilityPassed = false,
-                            dropDetected = true,
+                            throughputKbps = avgKbps,
+                            stabilityPassed = passed,
+                            dropDetected = dropDetected,
                         )
+                    } finally {
+                        conn.disconnect()
                     }
-
-                    val totalSec = ((endNs - transferStartNs).coerceAtLeast(1L)) / 1_000_000_000.0
-                    val avgKbps = ((totalBytes / 1024.0) / totalSec).toInt().coerceAtLeast(1)
-
-                    val dropDetected = if (firstWindowEndNs > transferStartNs && totalBytes > FIRST_WINDOW_BYTES) {
-                        val firstSec = ((firstWindowEndNs - transferStartNs).coerceAtLeast(1L)) / 1_000_000_000.0
-                        val restSec = ((endNs - firstWindowEndNs).coerceAtLeast(1L)) / 1_000_000_000.0
-                        val firstKbps = (FIRST_WINDOW_BYTES / 1024.0) / firstSec
-                        val restKbps = ((totalBytes - FIRST_WINDOW_BYTES) / 1024.0) / restSec
-                        firstKbps > 0 && restKbps < firstKbps * MAX_DROP_RATIO
-                    } else {
-                        false
-                    }
-
-                    val passed = avgKbps >= MIN_ELITE_KBPS && !dropDetected
-                    SpeedVerdict(
-                        throughputKbps = avgKbps,
-                        stabilityPassed = passed,
-                        dropDetected = dropDetected,
-                    )
-                } finally {
-                    conn.disconnect()
                 }
+                @Suppress("UNREACHABLE_CODE")
+                null
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {

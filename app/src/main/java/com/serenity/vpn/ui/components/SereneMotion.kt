@@ -6,12 +6,18 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
  * Dual-track motion system synthesizing:
@@ -162,28 +168,33 @@ object SereneMotion {
     )
 }
 
-@Volatile
-private var cachedReducedMotion: Boolean? = null
+private fun readReducedMotionSetting(context: android.content.Context): Boolean = try {
+    Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f,
+    ) == 0f
+} catch (_: Throwable) {
+    false
+}
 
 /**
- * Checks Android's system animator scale once per process (no repeated ContentResolver IPC
- * on every button, row, or chip entering composition).
+ * Checks Android's system animator scale with consistent Compose call order and
+ * refreshes the value whenever the host returns to ON_RESUME.
  */
 @Composable
 fun rememberPrefersReducedMotion(): Boolean {
-    cachedReducedMotion?.let { return it }
     val context = LocalContext.current
-    return remember(context) {
-        val value = try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) == 0f
-        } catch (_: Throwable) {
-            false
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var reduced by remember(context) { mutableStateOf(readReducedMotionSetting(context)) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                reduced = readReducedMotionSetting(context)
+            }
         }
-        cachedReducedMotion = value
-        value
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    return reduced
 }

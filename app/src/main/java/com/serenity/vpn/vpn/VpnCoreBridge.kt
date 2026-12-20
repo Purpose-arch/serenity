@@ -1,5 +1,7 @@
 package com.serenity.vpn.vpn
 
+import android.util.Log
+
 /**
  * Clean abstraction over `libbox` (`sing-box 1.14+`) so the compiled AAR can be dropped in
  * without changing `SereneVpnService` or UI code.
@@ -38,7 +40,10 @@ class StubVpnCoreBridge : VpnCoreBridge {
 
     override fun start(configJson: String, tunFd: Int): Result<Unit> = checkConfig(configJson)
 
-    override fun selectOutbound(groupTag: String, outboundTag: String): Result<Unit> = Result.success(Unit)
+    override fun selectOutbound(groupTag: String, outboundTag: String): Result<Unit> {
+        Log.w("StubVpnCoreBridge", "selectOutbound($groupTag, $outboundTag) ignored: core unavailable")
+        return Result.failure(IllegalStateException("vpn_core_missing: libbox.aar not bundled"))
+    }
 
     override fun stop() = Unit
 

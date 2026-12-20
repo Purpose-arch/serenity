@@ -7,10 +7,24 @@ import android.net.VpnService
  * Keeps debug/CI builds compiling cleanly even before the native AAR is bundled.
  */
 object LibboxBridgeLoader {
-    fun isLibboxPresent(): Boolean = runCatching {
-        Class.forName("io.nekohasekai.libbox.Libbox")
-        true
-    }.getOrDefault(false)
+    @Volatile
+    private var cachedLibboxPresent: Boolean? = null
+
+    fun isLibboxPresent(): Boolean {
+        cachedLibboxPresent?.let { return it }
+        // Use initialize = false so the UI process never runs Libbox's static initializer
+        // (which loads libbox.so ~104ms and consumes native heap) on cold start.
+        val present = runCatching {
+            Class.forName(
+                "io.nekohasekai.libbox.Libbox",
+                false,
+                LibboxBridgeLoader::class.java.classLoader,
+            )
+            true
+        }.getOrDefault(false)
+        cachedLibboxPresent = present
+        return present
+    }
 
     fun createDefaultBridge(): VpnCoreBridge = if (isLibboxPresent()) {
         LibboxAvailabilityBridge()

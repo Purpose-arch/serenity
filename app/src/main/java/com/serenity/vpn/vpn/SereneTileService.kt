@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.SystemClock
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.util.Log
+import androidx.core.content.ContextCompat
 import com.serenity.vpn.MainActivity
 import com.serenity.vpn.R
 import com.serenity.vpn.ui.i18n.localizedFor
@@ -29,25 +31,15 @@ class SereneTileService : TileService() {
     private fun readPersistedState(): String {
         val file = File(filesDir, SereneVpnService.TILE_STATE_FILE)
         return if (file.exists()) {
-            runCatching { file.readText(Charsets.UTF_8).trim() }.getOrDefault(SereneVpnService.STATE_DISCONNECTED)
+            runCatching { file.readText(Charsets.UTF_8).trim() }
+                .onFailure { Log.w(LOG_TAG, "readPersistedState failed: ${it.message}") }
+                .getOrDefault(SereneVpnService.STATE_DISCONNECTED)
         } else {
             SereneVpnService.STATE_DISCONNECTED
         }
     }
 
-    private fun hasValidSubscription(): Boolean {
-        val configFile = File(filesDir, "last_active_config.json")
-        if (configFile.exists() && configFile.length() > 10L) {
-            return runCatching {
-                configFile.inputStream().use { input ->
-                    val buf = ByteArray(32)
-                    val n = input.read(buf)
-                    n > 0 && String(buf, 0, n, Charsets.UTF_8).trimStart().startsWith("{")
-                }
-            }.getOrDefault(false)
-        }
-        return File(filesDir, "has_nodes.flag").exists()
-    }
+    private fun hasValidSubscription(): Boolean = VpnConfigHelper.hasValidConfigOrNodes(this)
 
     override fun onClick() {
         super.onClick()
@@ -60,50 +52,63 @@ class SereneTileService : TileService() {
             return
         }
 
-        val prepareIntent = runCatching { VpnService.prepare(this) }.getOrNull()
+        val prepareIntent = runCatching { VpnService.prepare(this) }
+            .onFailure { Log.w(LOG_TAG, "VpnService.prepare failed: ${it.message}") }
+            .getOrNull()
         if (prepareIntent != null) {
             launchMainActivity()
             return
         }
 
         val currentActive = qsTile?.state == Tile.STATE_ACTIVE
-        val svcIntent = Intent(this, SereneVpnService::class.java).apply {
-            action = if (currentActive) SereneVpnService.ACTION_STOP else null
-        }
+        val locCtx = localizedFor()
         if (currentActive) {
-            val stopped = runCatching { startService(svcIntent) }.isSuccess
-            updateTile(isActive = !stopped, subtitleText = null, hasSubscriptions = true)
-        } else {
-            val started = runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(svcIntent)
-                } else {
-                    startService(svcIntent)
-                }
+            val stopIntent = Intent(this, SereneVpnService::class.java).apply {
+                action = SereneVpnService.ACTION_STOP
+            }
+            val stopped = runCatching {
+                ContextCompat.startForegroundService(this, stopIntent)
+            }.onFailure {
+                Log.w(LOG_TAG, "ACTION_STOP failed: ${it.message}")
             }.isSuccess
-            updateTile(
-                isActive = started,
-                subtitleText = if (started) getString(R.string.mode_auto) else null,
-                hasSubscriptions = true,
-            )
+            if (!stopped) {
+                // Keep actual state when stop request fails.
+                val stillAlive = SereneVpnService.isTunnelProcessAlive(this)
+                updateTile(isActive = stillAlive, subtitleText = null, hasSubscriptions = true)
+            }
+        } else {
+            val startIntent = Intent(this, SereneVpnService::class.java).apply {
+                putExtra(SereneVpnService.EXTRA_ACTIVE_LABEL, locCtx.getString(R.string.mode_auto))
+            }
+            val started = runCatching {
+                ContextCompat.startForegroundService(this, startIntent)
+            }.onFailure {
+                Log.w(LOG_TAG, "startForegroundService failed: ${it.message}")
+            }.isSuccess
+            if (!started) {
+                updateTile(isActive = false, subtitleText = null, hasSubscriptions = true)
+            }
         }
     }
 
     private fun launchMainActivity() {
-        val activityIntent = Intent(this, MainActivity::class.java).apply {
+        val activityIntent = Intent(this, VpnPermissionActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        val pi = PendingIntent.getActivity(
+            this,
+            TILE_ACTIVITY_REQ_CODE,
+            activityIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val pi = PendingIntent.getActivity(
-                this,
-                TILE_ACTIVITY_REQ_CODE,
-                activityIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
             runCatching { startActivityAndCollapse(pi) }
+                .onFailure { Log.w(LOG_TAG, "startActivityAndCollapse(PI) failed: ${it.message}") }
         } else {
+            @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
             @Suppress("DEPRECATION")
             runCatching { startActivityAndCollapse(activityIntent) }
+                .onFailure { Log.w(LOG_TAG, "startActivityAndCollapse failed: ${it.message}") }
         }
     }
 
@@ -131,6 +136,7 @@ class SereneTileService : TileService() {
     }
 
     companion object {
+        private const val LOG_TAG = "SereneTileService"
         const val DEBOUNCE_MS = 600L
         private const val TILE_ACTIVITY_REQ_CODE = 4207
     }

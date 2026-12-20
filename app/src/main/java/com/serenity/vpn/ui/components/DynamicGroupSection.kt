@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,7 +75,11 @@ internal fun DynamicGroupSection(
                         .padding(horizontal = 9.dp, vertical = 3.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.subgroup_dynamic_nodes_count, estimatedCount).lowercase(),
+                        text = pluralStringResource(
+                            R.plurals.subgroup_dynamic_nodes_count,
+                            estimatedCount,
+                            estimatedCount,
+                        ).lowercase(),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.accent,

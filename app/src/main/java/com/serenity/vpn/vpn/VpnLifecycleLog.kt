@@ -1,6 +1,7 @@
 package com.serenity.vpn.vpn
 
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,8 +54,9 @@ class VpnLifecycleLog(
                 if (file.exists()) {
                     file.readLines(Charsets.UTF_8).forEach { line ->
                         if (line.isNotBlank()) {
-                            entries.addLast(line)
-                            totalBytes += line.toByteArray(Charsets.UTF_8).size + 1
+                            val normalized = line.trimEnd('\r')
+                            entries.addLast(normalized)
+                            totalBytes += normalized.toByteArray(Charsets.UTF_8).size + 1
                         }
                     }
                     trimLocked()
@@ -81,6 +83,7 @@ class VpnLifecycleLog(
             val removed = entries.removeFirst()
             totalBytes -= (removed.toByteArray(Charsets.UTF_8).size + 1)
         }
+        if (totalBytes < 0) totalBytes = 0
     }
 
     private fun persistLineLocked(line: String) {
@@ -88,7 +91,16 @@ class VpnLifecycleLog(
         runCatching {
             file.parentFile?.mkdirs()
             if (file.exists() && file.length() > maxBytes) {
-                file.writeText(entries.joinToString("\n") + "\n", Charsets.UTF_8)
+                val payload = (entries.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)
+                val tmp = File(file.parentFile, "${file.name}.tmp")
+                FileOutputStream(tmp).use { out ->
+                    out.write(payload)
+                    out.fd.sync()
+                }
+                if (!tmp.renameTo(file)) {
+                    file.writeBytes(payload)
+                    tmp.delete()
+                }
             } else {
                 file.appendText(line + "\n", Charsets.UTF_8)
             }

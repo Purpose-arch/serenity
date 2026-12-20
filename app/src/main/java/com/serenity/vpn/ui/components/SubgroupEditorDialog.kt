@@ -7,8 +7,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,12 +61,8 @@ import java.util.UUID
 private enum class CountryRuleMode { INCLUDE, EXCLUDE }
 
 /**
- * Redesigned from scratch: calm, fast, concentric Liquid Glass group editor.
- * - Live odometer match count + slim animated match ratio bar pinned under header.
- * - Sleek inset `name` field with zero Material floating-label clutter.
- * - Collapsible concentric cards for Countries & Protocols with synchronized exits.
- * - Color-coded include (green dot) / exclude (red dot) keyword rules.
- * - Sticky footer with `delete`/`cancel` and `save`.
+ * Concentric Liquid Glass group editor supporting static filters (countries, include/exclude
+ * protocols, keywords, regex) and dynamic auto top-% rules.
  */
 @Composable
 fun SubgroupEditorDialog(
@@ -84,7 +80,7 @@ fun SubgroupEditorDialog(
 
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var groupKind by remember { mutableStateOf(initial?.kind ?: GroupKind.STATIC) }
-    var topPercent by remember { mutableStateOf(initial?.topPercent ?: 10) }
+    var topPercent by remember { mutableIntStateOf(initial?.topPercent ?: 10) }
     var rebuildSchedule by remember {
         mutableStateOf(initial?.rebuildSchedule ?: DynamicRebuildSchedule.TWICE_DAILY)
     }
@@ -98,102 +94,87 @@ fun SubgroupEditorDialog(
             },
         )
     }
-    var selectedCountries by remember {
-        mutableStateOf(
-            (initial?.include?.countries.orEmpty() + initial?.exclude?.countries.orEmpty()).toSet(),
-        )
-    }
-    var countriesExpanded by remember { mutableStateOf(selectedCountries.isNotEmpty()) }
+    var includeCountries by remember { mutableStateOf(initial?.include?.countries.orEmpty().toSet()) }
+    var excludeCountries by remember { mutableStateOf(initial?.exclude?.countries.orEmpty().toSet()) }
+    val selectedCountries = if (countryMode == CountryRuleMode.INCLUDE) includeCountries else excludeCountries
+    var countriesExpanded by remember { mutableStateOf(includeCountries.isNotEmpty() || excludeCountries.isNotEmpty()) }
     var countryQuery by remember { mutableStateOf("") }
-    var includeKeywords by remember {
-        mutableStateOf(initial?.include?.keywords?.joinToString(", ") ?: "")
-    }
-    var excludeKeywords by remember {
-        mutableStateOf(initial?.exclude?.keywords?.joinToString(", ") ?: "")
-    }
-    var selectedProtocols by remember {
-        mutableStateOf(initial?.include?.protocols?.toSet() ?: emptySet())
-    }
+    var includeKeywords by remember { mutableStateOf(initial?.include?.keywords?.joinToString(", ") ?: "") }
+    var excludeKeywords by remember { mutableStateOf(initial?.exclude?.keywords?.joinToString(", ") ?: "") }
+    var includeRegex by remember { mutableStateOf(initial?.include?.regex.orEmpty()) }
+    var excludeRegex by remember { mutableStateOf(initial?.exclude?.regex.orEmpty()) }
+    var selectedProtocols by remember { mutableStateOf(initial?.include?.protocols?.toSet() ?: emptySet()) }
+    var excludedProtocols by remember { mutableStateOf(initial?.exclude?.protocols?.toSet() ?: emptySet()) }
     var protocolsExpanded by remember { mutableStateOf(selectedProtocols.isNotEmpty()) }
-    var selectedSubIds by remember {
-        mutableStateOf(initial?.selectedSubscriptionIds?.toSet() ?: emptySet())
-    }
+    var excludeProtocolsExpanded by remember { mutableStateOf(excludedProtocols.isNotEmpty()) }
+    var selectedSubIds by remember { mutableStateOf(initial?.selectedSubscriptionIds?.toSet() ?: emptySet()) }
 
     val countryCounts = remember(allNodes) {
         buildMap<String, Int> {
             allNodes.forEach { node ->
                 val code = node.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
                     ?: CountryDictionary.detectCountryCode(node.name)
-                if (code != null) {
-                    put(code, (get(code) ?: 0) + 1)
-                }
+                if (code != null) put(code, (get(code) ?: 0) + 1)
             }
         }
     }
-    val availableCountries = remember(countryCounts) {
-        countryCounts.keys.sortedBy { localizedCountryName(it) }
-    }
+    val availableCountries = remember(countryCounts) { countryCounts.keys.sortedBy { localizedCountryName(it) } }
     val filteredCountries = remember(availableCountries, countryQuery) {
         val q = countryQuery.trim().lowercase()
-        if (q.isEmpty()) {
-            availableCountries
-        } else {
-            availableCountries.filter { code ->
-                val localized = localizedCountryName(code)
-                val english = java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH).lowercase()
-                code.lowercase().contains(q) || localized.contains(q) || english.contains(q)
-            }
+        if (q.isEmpty()) availableCountries else availableCountries.filter { code ->
+            val localized = localizedCountryName(code)
+            val english = java.util.Locale.Builder().setRegion(code).build()
+                .getDisplayCountry(java.util.Locale.ENGLISH).lowercase()
+            code.lowercase().contains(q) || localized.contains(q) || english.contains(q)
         }
     }
-
     val availableProtocols = remember(allNodes) {
-        val detected = allNodes.map { it.protocol }.distinct().sortedBy { it.ordinal }
-        detected.ifEmpty {
+        allNodes.map { it.protocol }.distinct().sortedBy { it.ordinal }.ifEmpty {
             listOf(
                 NodeProtocol.VLESS,
                 NodeProtocol.HYSTERIA2,
                 NodeProtocol.TROJAN,
                 NodeProtocol.SHADOWSOCKS,
                 NodeProtocol.TUIC,
-                NodeProtocol.WIREGUARD,
             )
         }
     }
 
     val draftRule = remember(
-        name,
-        groupKind,
-        topPercent,
-        rebuildSchedule,
-        scope,
-        countryMode,
-        selectedCountries,
-        includeKeywords,
-        excludeKeywords,
-        selectedProtocols,
-        selectedSubIds,
-        defaultName,
+        initial, name, groupKind, topPercent, rebuildSchedule, scope,
+        includeCountries, excludeCountries, includeKeywords, excludeKeywords,
+        includeRegex, excludeRegex, selectedProtocols, excludedProtocols, selectedSubIds, defaultName,
     ) {
         val inKw = includeKeywords.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val exKw = excludeKeywords.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val includeCountries = if (countryMode == CountryRuleMode.INCLUDE) selectedCountries.toList() else emptyList()
-        val excludeCountries = if (countryMode == CountryRuleMode.EXCLUDE) selectedCountries.toList() else emptyList()
-        NodeGroupRule(
-            id = initial?.id ?: "grp_${UUID.randomUUID().toString().take(8)}",
-            name = name.trim().lowercase().ifBlank { defaultName },
+        val newInclude = GroupFilter(
+            countries = includeCountries.toList(),
+            keywords = inKw,
+            regex = includeRegex.trim().takeIf { it.isNotEmpty() },
+            protocols = selectedProtocols.toList(),
+        )
+        val newExclude = GroupFilter(
+            countries = excludeCountries.toList(),
+            keywords = exKw,
+            regex = excludeRegex.trim().takeIf { it.isNotEmpty() },
+            protocols = excludedProtocols.toList(),
+        )
+        val resolvedName = name.trim().lowercase().ifBlank { defaultName }
+        initial?.copy(
+            name = resolvedName,
             networkScope = scope,
-            include = GroupFilter(
-                countries = includeCountries,
-                keywords = inKw,
-                regex = initial?.include?.regex,
-                protocols = selectedProtocols.toList(),
-            ),
-            exclude = GroupFilter(
-                countries = excludeCountries,
-                keywords = exKw,
-                regex = initial?.exclude?.regex,
-                protocols = initial?.exclude?.protocols.orEmpty(),
-            ),
+            include = newInclude,
+            exclude = newExclude,
+            selectedSubscriptionIds = selectedSubIds.toList(),
+            kind = groupKind,
+            topPercent = topPercent,
+            rebuildSchedule = rebuildSchedule,
+        ) ?: NodeGroupRule(
+            id = "grp_${UUID.randomUUID().toString().take(8)}",
+            name = resolvedName,
+            networkScope = scope,
+            include = newInclude,
+            exclude = newExclude,
             selectedSubscriptionIds = selectedSubIds.toList(),
             kind = groupKind,
             topPercent = topPercent,
@@ -214,21 +195,10 @@ fun SubgroupEditorDialog(
     val allText = stringResource(R.string.net_all).lowercase()
     val excludeWord = stringResource(R.string.subgroup_countries_exclude).lowercase()
     val includeWord = stringResource(R.string.subgroup_countries_include).lowercase()
-    val protocolSummary = if (selectedProtocols.isEmpty()) {
-        allText
-    } else {
-        selectedProtocols.sortedBy { it.ordinal }.joinToString(", ") { it.name.lowercase() }
-    }
-
     val countryChevronRot by animateFloatAsState(
         targetValue = if (countriesExpanded) 90f else 0f,
         animationSpec = SereneMotion.SpatialFast,
         label = "CountryChevron",
-    )
-    val protoChevronRot by animateFloatAsState(
-        targetValue = if (protocolsExpanded) 90f else 0f,
-        animationSpec = SereneMotion.SpatialFast,
-        label = "ProtoChevron",
     )
     val modeAccent by animateColorAsState(
         targetValue = if (countryMode == CountryRuleMode.EXCLUDE) palette.danger else palette.accent,
@@ -242,10 +212,7 @@ fun SubgroupEditorDialog(
         onDismissStart = onDismissStart,
         cardModifier = Modifier.heightIn(max = 640.dp),
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap),
-        ) {
-            // Header + live match pill + slim progress track
+        Column(verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -296,22 +263,18 @@ fun SubgroupEditorDialog(
                 }
             }
 
-            // Sleek inline group name field
             DialogInsetTextField(
                 value = name,
                 onValueChange = { name = it },
                 placeholder = stringResource(R.string.subgroup_name_hint).lowercase(),
                 singleLine = true,
                 trailing = if (name.isNotEmpty()) {
-                    {
-                        DialogMiniActionPill(label = "×", onClick = { name = "" })
-                    }
+                    { DialogMiniActionPill(label = "×", onClick = { name = "" }) }
                 } else {
                     null
                 },
             )
 
-            // Group mode: static filters vs dynamic auto top-%
             SereneLiquidSegmentedControl(
                 items = listOf(
                     GroupKind.STATIC to stringResource(R.string.subgroup_kind_static).lowercase(),
@@ -322,7 +285,6 @@ fun SubgroupEditorDialog(
                 height = 38.dp,
             )
 
-            // Scrollable rule cards
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
@@ -337,7 +299,6 @@ fun SubgroupEditorDialog(
                     onSelectPercent = { topPercent = it },
                     onSelectSchedule = { rebuildSchedule = it },
                 )
-                // Countries card
                 if (availableCountries.isNotEmpty()) {
                     DialogInsetCard(
                         borderColor = if (selectedCountries.isNotEmpty()) modeAccent.copy(alpha = 0.36f) else null,
@@ -365,11 +326,7 @@ fun SubgroupEditorDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 if (selectedCountries.isEmpty()) {
-                                    Text(
-                                        text = allText,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = palette.textSecondary,
-                                    )
+                                    Text(text = allText, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                                 } else {
                                     val sorted = selectedCountries.sorted()
                                     Text(
@@ -378,27 +335,17 @@ fun SubgroupEditorDialog(
                                         color = modeAccent,
                                     )
                                     sorted.take(3).forEach { code ->
-                                        CountryFlagBadge(
-                                            countryCode = code,
-                                            height = 12.dp,
-                                            cornerRadius = 2.5.dp,
-                                        )
+                                        CountryFlagBadge(countryCode = code, height = 12.dp, cornerRadius = 2.5.dp)
                                     }
                                     if (sorted.size > 3) {
-                                        Text(
-                                            text = "+${sorted.size - 3}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = modeAccent,
-                                        )
+                                        Text(text = "+${sorted.size - 3}", style = MaterialTheme.typography.labelMedium, color = modeAccent)
                                     }
                                 }
                                 Icon(
                                     imageVector = SereneIcons.ChevronRight,
                                     contentDescription = null,
                                     tint = palette.textSecondary,
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .graphicsLayer { rotationZ = countryChevronRot },
+                                    modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = countryChevronRot },
                                 )
                             }
                         }
@@ -410,10 +357,7 @@ fun SubgroupEditorDialog(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 SereneLiquidSegmentedControl(
-                                    items = listOf(
-                                        CountryRuleMode.EXCLUDE to excludeWord,
-                                        CountryRuleMode.INCLUDE to includeWord,
-                                    ),
+                                    items = listOf(CountryRuleMode.EXCLUDE to excludeWord, CountryRuleMode.INCLUDE to includeWord),
                                     selected = countryMode,
                                     onSelect = { countryMode = it },
                                     height = 36.dp,
@@ -426,28 +370,8 @@ fun SubgroupEditorDialog(
                                         minHeight = 38.dp,
                                         trailing = if (countryQuery.isNotEmpty()) {
                                             { DialogMiniActionPill(label = "×", onClick = { countryQuery = "" }) }
-                                        } else {
-                                            null
-                                        },
+                                        } else null,
                                     )
-                                }
-                                if (selectedCountries.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = "${selectedCountries.size} / ${availableCountries.size}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = modeAccent,
-                                        )
-                                        DialogMiniActionPill(
-                                            label = stringResource(R.string.action_clear).lowercase(),
-                                            accent = modeAccent,
-                                            onClick = { selectedCountries = emptySet() },
-                                        )
-                                    }
                                 }
                                 SereneCountryPickerList(
                                     codes = filteredCountries,
@@ -455,10 +379,10 @@ fun SubgroupEditorDialog(
                                     selected = selectedCountries,
                                     accentColor = modeAccent,
                                     onToggle = { code ->
-                                        selectedCountries = if (code in selectedCountries) {
-                                            selectedCountries - code
+                                        if (countryMode == CountryRuleMode.INCLUDE) {
+                                            includeCountries = if (code in includeCountries) includeCountries - code else includeCountries + code
                                         } else {
-                                            selectedCountries + code
+                                            excludeCountries = if (code in excludeCountries) excludeCountries - code else excludeCountries + code
                                         }
                                     },
                                 )
@@ -467,135 +391,56 @@ fun SubgroupEditorDialog(
                     }
                 }
 
-                // Protocols card
-                DialogInsetCard(
-                    borderColor = if (selectedProtocols.isNotEmpty()) palette.accent.copy(alpha = 0.36f) else null,
-                    contentPadding = 12.dp,
-                    contentSpacing = 10.dp,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { protocolsExpanded = !protocolsExpanded },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.subgroup_protocols_label).lowercase(),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = palette.textPrimary,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            SereneFadingText(
-                                text = protocolSummary,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selectedProtocols.isEmpty()) palette.textSecondary else palette.accent,
-                                maxLines = 1,
-                                fadeWidth = 14.dp,
-                            )
-                            Icon(
-                                imageVector = SereneIcons.ChevronRight,
-                                contentDescription = null,
-                                tint = palette.textSecondary,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .graphicsLayer { rotationZ = protoChevronRot },
-                            )
-                        }
-                    }
-                    AnimatedVisibility(
-                        visible = protocolsExpanded,
-                        enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
-                        exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
-                    ) {
-                        SereneChipGrid(
-                            items = availableProtocols,
-                            columns = 3,
-                            label = { proto -> proto.name.lowercase() },
-                            isSelected = { proto -> proto in selectedProtocols },
-                            accentColor = palette.accent,
-                            onToggle = { proto ->
-                                selectedProtocols = if (proto in selectedProtocols) {
-                                    selectedProtocols - proto
-                                } else {
-                                    selectedProtocols + proto
-                                }
-                            },
-                        )
-                    }
-                }
+                SubgroupProtocolsCard(
+                    title = stringResource(R.string.subgroup_protocols_label).lowercase(),
+                    availableProtocols = availableProtocols,
+                    selectedProtocols = selectedProtocols,
+                    expanded = protocolsExpanded,
+                    accentColor = palette.accent,
+                    allText = allText,
+                    onToggleExpanded = { protocolsExpanded = !protocolsExpanded },
+                    onToggleProtocol = { proto ->
+                        selectedProtocols = if (proto in selectedProtocols) selectedProtocols - proto else selectedProtocols + proto
+                    },
+                )
 
-                // Subscriptions filter card (only when >1 sub exists)
+                SubgroupProtocolsCard(
+                    title = stringResource(R.string.subgroup_protocols_exclude_label).lowercase(),
+                    availableProtocols = availableProtocols,
+                    selectedProtocols = excludedProtocols,
+                    expanded = excludeProtocolsExpanded,
+                    accentColor = palette.danger,
+                    allText = "—",
+                    onToggleExpanded = { excludeProtocolsExpanded = !excludeProtocolsExpanded },
+                    onToggleProtocol = { proto ->
+                        excludedProtocols = if (proto in excludedProtocols) excludedProtocols - proto else excludedProtocols + proto
+                    },
+                )
+
                 if (subscriptions.size > 1) {
-                    DialogInsetCard(
-                        contentPadding = 12.dp,
-                        contentSpacing = 8.dp,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.subgroup_subs_label).lowercase(),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = palette.textPrimary,
-                        )
-                        SereneChipGrid(
-                            items = subscriptions,
-                            columns = 2,
-                            label = { sub -> sub.title.lowercase() },
-                            isSelected = { sub -> sub.id in selectedSubIds },
-                            accentColor = palette.accent,
-                            onToggle = { sub ->
-                                selectedSubIds = if (sub.id in selectedSubIds) {
-                                    selectedSubIds - sub.id
-                                } else {
-                                    selectedSubIds + sub.id
-                                }
-                            },
-                        )
-                    }
+                    SubgroupSubscriptionsCard(
+                        subscriptions = subscriptions,
+                        selectedSubIds = selectedSubIds,
+                        onToggleSub = { id ->
+                            selectedSubIds = if (id in selectedSubIds) selectedSubIds - id else selectedSubIds + id
+                        },
+                    )
                 }
 
-                // Keywords card (include / exclude with subtle color dots)
-                DialogInsetCard(
-                    contentPadding = 12.dp,
-                    contentSpacing = 8.dp,
-                ) {
-                    Text(
-                        text = stringResource(R.string.subgroup_keywords_hint).lowercase(),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = palette.textPrimary,
-                    )
-                    DialogInsetTextField(
-                        value = includeKeywords,
-                        onValueChange = { includeKeywords = it },
-                        placeholder = stringResource(R.string.subgroup_keywords_include_hint).lowercase(),
-                        leadingDotColor = palette.connected,
-                        accentColor = palette.connected,
-                        minHeight = 40.dp,
-                    )
-                    DialogInsetTextField(
-                        value = excludeKeywords,
-                        onValueChange = { excludeKeywords = it },
-                        placeholder = stringResource(R.string.subgroup_keywords_exclude_hint).lowercase(),
-                        leadingDotColor = palette.danger,
-                        accentColor = palette.danger,
-                        minHeight = 40.dp,
-                    )
-                }
+                SubgroupKeywordsAndRegexCard(
+                    includeKeywords = includeKeywords,
+                    excludeKeywords = excludeKeywords,
+                    includeRegex = includeRegex,
+                    excludeRegex = excludeRegex,
+                    onIncludeKeywordsChange = { includeKeywords = it },
+                    onExcludeKeywordsChange = { excludeKeywords = it },
+                    onIncludeRegexChange = { includeRegex = it },
+                    onExcludeRegexChange = { excludeRegex = it },
+                )
             }
 
-            // Sticky footer
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = SereneDialogTokens.FooterTopGap),
+                modifier = Modifier.fillMaxWidth().padding(top = SereneDialogTokens.FooterTopGap),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -604,9 +449,7 @@ fun SubgroupEditorDialog(
                     text = stringResource(if (isEditing) R.string.action_delete else R.string.action_cancel).lowercase(),
                     color = if (isEditing) palette.danger else palette.textSecondary,
                     onClick = {
-                        dismissWithMorph {
-                            if (isEditing) onDelete(initial.id)
-                        }
+                        dismissWithMorph { if (isEditing) onDelete(initial.id) }
                     },
                 )
                 DialogFooterPrimaryButton(

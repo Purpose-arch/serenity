@@ -1,8 +1,5 @@
 package com.serenity.vpn.ui.components
 
-import android.graphics.RenderEffect
-import android.graphics.Shader
-import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -25,14 +22,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
@@ -47,6 +42,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneTokens
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -155,8 +151,10 @@ fun SereneMorphDialog(
                         closeElapsedS.doubleValue = t
                         if (t >= PrismPopupPhysics.DISMISS_DURATION_S) break
                     }
-                    afterClose?.invoke()
-                    onDismiss()
+                    if (isActive) {
+                        afterClose?.invoke()
+                        onDismiss()
+                    }
                 }
             }
         }
@@ -174,7 +172,6 @@ fun SereneMorphDialog(
                     progress = 1.0,
                     contentAlpha = 1f,
                     contentScale = 1f,
-                    contentBlurPx = 0f,
                     scrimAlpha = 1f,
                     fillAlpha = 1f,
                 )
@@ -196,8 +193,6 @@ fun SereneMorphDialog(
             }
         }
     }
-
-    val settledShape = remember { RoundedCornerShape(SereneTokens.DialogRadius) }
 
     Dialog(
         onDismissRequest = { morphScope.dismissWithMorph() },
@@ -278,7 +273,6 @@ fun SereneMorphDialog(
                                 shape = RoundedCornerShape(clipRadiusPx.toDp())
                                 clip = isAnimating
                                 alpha = frame.contentAlpha
-                                renderEffect = null
                             } else {
                                 alpha = 1f
                             }

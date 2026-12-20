@@ -25,7 +25,6 @@ fun Modifier.sereneGlass(
     rimBottom: Color,
     rimWidth: Dp = 0.75.dp,
     specularTopAlpha: Float = 0.08f,
-    @Suppress("UNUSED_PARAMETER") drawTopHairline: Boolean = false,
 ): Modifier = this
     .clip(shape)
     .background(color = fillColor, shape = shape)
@@ -35,7 +34,6 @@ fun Modifier.sereneGlass(
         val rimBrush = Brush.verticalGradient(colors = listOf(rimTop, rimBottom))
         val sheenBrush = Brush.verticalGradient(
             0f to Color.White.copy(alpha = specularTopAlpha),
-            0.55f to Color.White.copy(alpha = specularTopAlpha * 0.14f),
             1f to Color.Transparent,
             startY = 0f,
             endY = size.height,
@@ -72,3 +70,25 @@ fun Modifier.sereneRowSurface(
             Modifier
         },
     )
+
+/**
+ * Clean indication-free clickable modifier avoiding repeated
+ * `remember { MutableInteractionSource() }` boilerplate across screens.
+ */
+@androidx.compose.runtime.Composable
+fun Modifier.sereneClickable(
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+): Modifier {
+    val interactionSource = androidx.compose.runtime.remember {
+        androidx.compose.foundation.interaction.MutableInteractionSource()
+    }
+    return this.then(
+        androidx.compose.foundation.clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick,
+        ),
+    )
+}

@@ -59,7 +59,7 @@ object SingBoxConfigGenerator {
         val uniqueNodes = allNodes
             .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
             .distinctBy { it.nodeId }
-        val reservedTags = hashSetOf("proxy", "direct", activeGroupTag)
+        val reservedTags = hashSetOf("proxy", "direct", "block", "dns", "tun-in", "remote-dns", "local-dns", "fakeip", activeGroupTag)
         val tagMap = LinkedHashMap<String, String>(uniqueNodes.size)
         val usedTags = HashSet<String>(reservedTags)
         for (node in uniqueNodes) {
@@ -158,7 +158,6 @@ object SingBoxConfigGenerator {
 
             putJsonObject("dns") {
                 put("strategy", strategy)
-                put("independent_cache", true)
                 putJsonArray("servers") {
                     addJsonObject {
                         put("tag", "remote-dns")
@@ -467,6 +466,16 @@ object SingBoxConfigGenerator {
                     put("password", decoded.substring(sep + 1))
                 } else if (decoded.isNotBlank()) {
                     put("password", decoded)
+                }
+                val pluginRaw = p["plugin"].orEmpty().trim()
+                if (pluginRaw.isNotEmpty()) {
+                    val semiIdx = pluginRaw.indexOf(';')
+                    val pluginName = if (semiIdx >= 0) pluginRaw.substring(0, semiIdx).trim() else pluginRaw
+                    val pluginOpts = if (semiIdx >= 0) pluginRaw.substring(semiIdx + 1).trim() else p["plugin-opts"].orEmpty().trim()
+                    if (pluginName.isNotEmpty()) {
+                        put("plugin", pluginName)
+                        if (pluginOpts.isNotEmpty()) put("plugin_opts", pluginOpts)
+                    }
                 }
             }
             NodeProtocol.HYSTERIA2 -> {

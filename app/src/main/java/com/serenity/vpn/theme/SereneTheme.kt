@@ -146,10 +146,6 @@ data class SerenePalette(
     val warning: Color,
     val danger: Color,
     val glow: Color,
-    val ambientIdle: Color,
-    val ambientConnecting: Color,
-    val ambientConnected: Color,
-    val ambientError: Color,
 )
 
 /**
@@ -186,10 +182,6 @@ private fun iosClassicPalette(dark: Boolean): SerenePalette = if (dark) {
         warning = Color(0xFFFFD60A),
         danger = Color(0xFFFF453A),
         glow = Color.White,
-        ambientIdle = Color(0xFF0A84FF),
-        ambientConnecting = Color(0xFF5E5CE6),
-        ambientConnected = Color(0xFF30D158),
-        ambientError = Color(0xFFFF9F0A),
     )
 } else {
     SerenePalette(
@@ -210,10 +202,6 @@ private fun iosClassicPalette(dark: Boolean): SerenePalette = if (dark) {
         warning = Color(0xFFFF9500),
         danger = Color(0xFFFF3B30),
         glow = Color(0xFF007AFF),
-        ambientIdle = Color(0xFF007AFF),
-        ambientConnecting = Color(0xFF5856D6),
-        ambientConnected = Color(0xFF34C759),
-        ambientError = Color(0xFFFF9500),
     )
 }
 
@@ -236,10 +224,6 @@ private fun ios26GlassPalette(dark: Boolean): SerenePalette = if (dark) {
         warning = Color(0xFFFFB454),
         danger = Color(0xFFFF453A),
         glow = Color.White,
-        ambientIdle = Color(0xFF1E3A6E),
-        ambientConnecting = Color(0xFF0A84FF),
-        ambientConnected = Color(0xFF10B981),
-        ambientError = Color(0xFFD97706),
     )
 } else {
     SerenePalette(
@@ -260,10 +244,6 @@ private fun ios26GlassPalette(dark: Boolean): SerenePalette = if (dark) {
         warning = Color(0xFFD97706),
         danger = Color(0xFFE5484D),
         glow = Color(0xFF007AFF),
-        ambientIdle = Color(0xFF6BA6FF),
-        ambientConnecting = Color(0xFF007AFF),
-        ambientConnected = Color(0xFF34D399),
-        ambientError = Color(0xFFF59E0B),
     )
 }
 
@@ -285,10 +265,6 @@ private fun graphitePalette(): SerenePalette = SerenePalette(
     warning = Color(0xFFFFD60A),
     danger = Color(0xFFFF453A),
     glow = Color.White,
-    ambientIdle = Color(0xFF242B38),
-    ambientConnecting = Color(0xFF0A84FF),
-    ambientConnected = Color(0xFF1C7A4A),
-    ambientError = Color(0xFF9A5A0A),
 )
 
 private fun oledPurePalette(): SerenePalette = SerenePalette(
@@ -309,10 +285,6 @@ private fun oledPurePalette(): SerenePalette = SerenePalette(
     warning = Color(0xFFFFD60A),
     danger = Color(0xFFFF453A),
     glow = Color.White,
-    ambientIdle = Color(0xFF000000),
-    ambientConnecting = Color(0xFF062547),
-    ambientConnected = Color(0xFF06331F),
-    ambientError = Color(0xFF3A1F04),
 )
 
 private fun materialYouPalette(context: Context, dark: Boolean): SerenePalette {
@@ -351,10 +323,6 @@ private fun materialYouPalette(context: Context, dark: Boolean): SerenePalette {
         warning = if (dark) Color(0xFFFBBF24) else Color(0xFFD97706),
         danger = scheme.error,
         glow = scheme.primary,
-        ambientIdle = bg,
-        ambientConnecting = scheme.primary,
-        ambientConnected = scheme.tertiary,
-        ambientError = scheme.errorContainer,
     )
 }
 
@@ -428,7 +396,7 @@ fun SerenityTheme(
             ThemeMode.LIGHT -> false
         }
     }
-    androidx.compose.runtime.SideEffect {
+    androidx.compose.runtime.LaunchedEffect(useDark, view, context) {
         if (!view.isInEditMode) {
             val window = (context as? android.app.Activity)?.window
             if (window != null) {
@@ -441,24 +409,26 @@ fun SerenityTheme(
     val palette = remember(context, themePreset, useDark) {
         resolveSerenePalette(context, themePreset, useDark)
     }
-    val colorScheme = if (useDark) {
-        darkColorScheme(
-            background = palette.background,
-            surface = palette.surfaceRow,
-            primary = palette.accent,
-            onPrimary = Color.White,
-            onBackground = palette.textPrimary,
-            onSurface = palette.textPrimary,
-        )
-    } else {
-        lightColorScheme(
-            background = palette.background,
-            surface = palette.surfaceRow,
-            primary = palette.accent,
-            onPrimary = Color.White,
-            onBackground = palette.textPrimary,
-            onSurface = palette.textPrimary,
-        )
+    val colorScheme = remember(palette, useDark) {
+        if (useDark) {
+            darkColorScheme(
+                background = palette.background,
+                surface = palette.surfaceRow,
+                primary = palette.accent,
+                onPrimary = Color.White,
+                onBackground = palette.textPrimary,
+                onSurface = palette.textPrimary,
+            )
+        } else {
+            lightColorScheme(
+                background = palette.background,
+                surface = palette.surfaceRow,
+                primary = palette.accent,
+                onPrimary = Color.White,
+                onBackground = palette.textPrimary,
+                onSurface = palette.textPrimary,
+            )
+        }
     }
 
     CompositionLocalProvider(LocalSerenePalette provides palette) {

@@ -3,6 +3,7 @@ package com.serenity.vpn.vpn
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import java.io.File
 
 /**
@@ -12,16 +13,19 @@ import java.io.File
  */
 class VpnWatchdogReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        val desired = runCatching { VpnKeepAlive.isDesiredConnected(context) }.getOrDefault(false)
+        val desired = runCatching { VpnKeepAlive.isDesiredConnected(context) }
+            .onFailure { Log.w(LOG_TAG, "isDesiredConnected failed: ${it.message}") }
+            .getOrDefault(false)
         if (!desired) {
             runCatching { VpnKeepAlive.cancelWatchdog(context) }
             return
         }
 
-        val configFile = runCatching { File(context.filesDir, "last_active_config.json") }.getOrNull() ?: return
-        if (!isValidConfigFile(configFile)) return
+        val configFile = runCatching { File(context.filesDir, VpnConfigHelper.ACTIVE_CONFIG_FILE) }.getOrNull() ?: return
+        if (!VpnConfigHelper.isValidConfigFile(configFile)) return
 
         runCatching { VpnKeepAlive.scheduleWatchdog(context) }
+            .onFailure { Log.w(LOG_TAG, "scheduleWatchdog failed: ${it.message}") }
 
         val state = runCatching {
             File(context.filesDir, SereneVpnService.TILE_STATE_FILE).readText(Charsets.UTF_8).trim()
@@ -36,20 +40,13 @@ class VpnWatchdogReceiver : BroadcastReceiver() {
 
         runCatching {
             VpnKeepAlive.startServiceCompat(context, action = SereneVpnService.ACTION_RECONNECT)
+        }.onFailure {
+            Log.w(LOG_TAG, "watchdog restart failed: ${it.message}")
         }
     }
 
-    private fun isValidConfigFile(file: File): Boolean = runCatching {
-        if (!file.exists() || file.length() < 10L) return false
-        val head = file.inputStream().use { input ->
-            val buf = ByteArray(64)
-            val n = input.read(buf)
-            if (n <= 0) "" else String(buf, 0, n, Charsets.UTF_8)
-        }
-        head.trimStart().startsWith("{")
-    }.getOrDefault(false)
-
     companion object {
+        private const val LOG_TAG = "VpnWatchdogReceiver"
         const val ACTION_HEARTBEAT = "com.serenity.vpn.action.WATCHDOG_HEARTBEAT"
         const val ACTION_RESTART_NOW = "com.serenity.vpn.action.WATCHDOG_RESTART_NOW"
     }

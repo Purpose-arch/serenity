@@ -15,7 +15,7 @@ import kotlin.math.sqrt
 
 /**
  * Spring & morph physics for Liquid Glass popup transitions
- * (droplet opening, blur curve, and return morph).
+ * (droplet opening and return morph).
  */
 internal object PrismPopupPhysics {
     const val OPEN_DURATION_S = 0.450
@@ -23,9 +23,6 @@ internal object PrismPopupPhysics {
     const val CORNERS_DELAY_S = 0.07
     const val CORNERS_REACH_PER_WIDTH = 0.48
     const val PLATTER_IN_CONTROL = 0.41
-    const val OPEN_CONTENT_BLUR = 3.2
-    const val OPEN_BLUR_BUMP = 1.6
-    const val MAX_CONTENT_BLUR = 3.6
     const val DROPLET_CONTENT_OUT_S = 0.16
 
     /** `_open`: SpringDescription.withDampingRatio(mass: 1, stiffness: 400, ratio: 0.754) */
@@ -79,13 +76,12 @@ internal object PrismPopupPhysics {
         val progress: Double,
         val contentAlpha: Float,
         val contentScale: Float,
-        val contentBlurPx: Float,
         val scrimAlpha: Float,
         val fillAlpha: Float,
     )
 
     /**
-     * Computes opening morph geometry, blur, and alpha for the popup card.
+     * Computes opening morph geometry and alpha for the popup card.
      */
     fun computeOpenFrame(
         timeS: Double,
@@ -102,14 +98,12 @@ internal object PrismPopupPhysics {
             val h = card.height * scale
             val cx = card.center.x
             val cy = card.center.y
-            val blurSigma = (OPEN_CONTENT_BLUR * (1.0 - settled)).toFloat() * density * 0.38f
             return MorphFrameState(
                 platter = Rect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f),
                 radiusPx = cardRadiusPx * scale,
                 progress = progress,
                 contentAlpha = (settled * 1.4).coerceIn(0.0, 1.0).toFloat(),
                 contentScale = scale,
-                contentBlurPx = blurSigma.coerceAtLeast(0f),
                 scrimAlpha = settled.toFloat(),
                 fillAlpha = (settled * 2.0).coerceIn(0.0, 1.0).toFloat(),
             )
@@ -145,11 +139,6 @@ internal object PrismPopupPhysics {
         val cornersVal = cornersSpring.x(max(0.0, timeS - CORNERS_DELAY_S))
         val corners = cardRadiusPx + card.width * CORNERS_REACH_PER_WIDTH * cornersVal
         val radius = max(0.0, min(height / 2.0, corners) * scale).toFloat()
-        val blurSigma = sqrt(
-            (OPEN_CONTENT_BLUR * (1.0 - settled)).pow(2.0) +
-                (OPEN_BLUR_BUMP * riseAndFall(timeS, 0.069, 2.1)).pow(2.0),
-        ).toFloat() * density * 0.40f
-
         val contentScale = (platterW / max(1f, card.width)).coerceIn(0.18f, 1.12f)
         return MorphFrameState(
             platter = platter,
@@ -157,7 +146,6 @@ internal object PrismPopupPhysics {
             progress = progress,
             contentAlpha = settled.toFloat(),
             contentScale = contentScale,
-            contentBlurPx = blurSigma.coerceAtLeast(0f),
             scrimAlpha = settled.toFloat(),
             fillAlpha = (settled * 2.4).coerceIn(0.0, 1.0).toFloat(),
         )
@@ -191,14 +179,12 @@ internal object PrismPopupPhysics {
             val cx = from.center.x
             val cy = from.center.y
             val fadeOut = (1.0 - easeOut((timeS / 0.22).coerceIn(0.0, 1.0))).toFloat()
-            val blurSigma = (MAX_CONTENT_BLUR * clampedProgress).toFloat() * density * 0.32f
             return MorphFrameState(
                 platter = Rect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f),
                 radiusPx = (fromRadius + 8f * density * clampedProgress.toFloat()) * scale,
                 progress = progress,
                 contentAlpha = (startOpening?.contentAlpha ?: 1f) * fadeOut,
                 contentScale = scale,
-                contentBlurPx = blurSigma.coerceAtLeast(0f),
                 scrimAlpha = remaining,
                 fillAlpha = fadeOut,
             )
@@ -236,7 +222,6 @@ internal object PrismPopupPhysics {
             (1.0 - easeOut((timeS / DROPLET_CONTENT_OUT_S).coerceIn(0.0, 1.0)))
         // Keep the glass droplet opaque while traveling, fading out only during final merge (0.62 -> 1.0)
         val fillFade = (1.0 - easeIn(((clampedProgress - 0.62) / 0.38).coerceIn(0.0, 1.0))).toFloat()
-        val blurSigma = (MAX_CONTENT_BLUR * (1.0 - reveal)).toFloat() * density * 0.32f
         val contentScale = min(platterW / max(1f, card.width), platterH / max(1f, card.height))
             .coerceIn(0.16f, 1.05f)
         return MorphFrameState(
@@ -245,7 +230,6 @@ internal object PrismPopupPhysics {
             progress = progress,
             contentAlpha = reveal.toFloat().coerceIn(0f, 1f),
             contentScale = contentScale,
-            contentBlurPx = blurSigma.coerceAtLeast(0f),
             scrimAlpha = remaining,
             fillAlpha = fillFade.coerceIn(0f, 1f),
         )
@@ -264,7 +248,7 @@ internal class DampedSpring(
 ) {
     private val omega0 = sqrt(stiffness / mass)
     private val delta = start - end
-    private val omegaD = omega0 * sqrt(max(1e-6, 1.0 - dampingRatio * dampingRatio))
+    private val omegaD = if (dampingRatio < 1.0) omega0 * sqrt(max(1e-6, 1.0 - dampingRatio * dampingRatio)) else 0.0
     private val decay = dampingRatio * omega0
 
     fun x(t: Double): Double {

@@ -1,5 +1,6 @@
 package com.serenity.vpn.data
 
+import android.util.Log
 import com.serenity.vpn.core.model.AppSettings
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeGroupRule
@@ -21,6 +22,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+
+enum class StoreLoadError {
+    KEYSTORE_DECRYPTION_FAILED,
+    CORRUPT_JSON,
+}
 
 @Serializable
 data class SerenitySnapshot(
@@ -66,6 +72,10 @@ class SerenityStore(
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val persistQueue = Channel<SerenitySnapshot>(capacity = Channel.CONFLATED)
     private val writeMutex = Mutex()
+    private val activeConfigMutex = Mutex()
+
+    private val _loadError = MutableStateFlow<StoreLoadError?>(null)
+    val loadError: StateFlow<StoreLoadError?> = _loadError.asStateFlow()
 
     private val _snapshot = MutableStateFlow(loadSync())
     val snapshot: StateFlow<SerenitySnapshot> = _snapshot.asStateFlow()
@@ -78,46 +88,96 @@ class SerenityStore(
             for (latest in persistQueue) {
                 runCatching {
                     writeMutex.withLock {
-                        filesDir.mkdirs()
-                        val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
-                        val persisted = runCatching { cipher.encryptToString(encoded) }.getOrDefault(encoded)
-                        writeAtomic(persisted, tempFile, storeFile, backupFile)
-                        updateHasNodesFlag(latest.nodes.isNotEmpty())
+                        persistSnapshotLocked(latest)
                     }
+                }.onFailure {
+                    Log.e(LOG_TAG, "background persist failed: ${it.message}", it)
                 }
             }
         }
     }
 
+    fun dismissLoadError() {
+        _loadError.value = null
+    }
+
+    private fun persistSnapshotLocked(latest: SerenitySnapshot) {
+        filesDir.mkdirs()
+        val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
+        val persisted = runCatching { cipher.encryptToString(encoded) }
+            .onFailure { Log.e(LOG_TAG, "Keystore encryption failed, falling back to plaintext: ${it.message}", it) }
+            .getOrDefault(encoded)
+        writeAtomic(persisted, tempFile, storeFile, backupFile)
+        updateHasNodesFlag(latest.nodes.isNotEmpty())
+    }
+
     private fun updateHasNodesFlag(hasNodes: Boolean) {
         runCatching {
             if (hasNodes) {
-                if (!hasNodesFlag.exists()) hasNodesFlag.writeText("1", Charsets.UTF_8)
+                if (!hasNodesFlag.exists()) {
+                    val tmp = File(filesDir, "has_nodes.flag.tmp")
+                    writeAtomic("1", tmp, hasNodesFlag, null)
+                }
             } else if (hasNodesFlag.exists()) {
                 hasNodesFlag.delete()
             }
+        }.onFailure {
+            Log.w(LOG_TAG, "updateHasNodesFlag failed: ${it.message}")
         }
     }
 
+    private sealed interface DecodeResult {
+        data class Ok(val snapshot: SerenitySnapshot) : DecodeResult
+        data object Missing : DecodeResult
+        data object DecryptionFailed : DecodeResult
+        data object CorruptJson : DecodeResult
+    }
+
     private fun loadSync(): SerenitySnapshot {
-        decodeFile(storeFile)?.let { return it }
-        decodeFile(backupFile)?.let { return it }
-        // Preserve corrupted/incompatible state instead of silently overwriting user data.
-        if (storeFile.exists() && storeFile.length() >= 2L) {
-            runCatching {
-                storeFile.copyTo(File(filesDir, "serenity_state.json.corrupt"), overwrite = true)
+        val primary = decodeFile(storeFile)
+        if (primary is DecodeResult.Ok) return primary.snapshot
+
+        val backup = decodeFile(backupFile)
+        if (backup is DecodeResult.Ok) return backup.snapshot
+
+        if (primary is DecodeResult.DecryptionFailed || backup is DecodeResult.DecryptionFailed) {
+            _loadError.value = StoreLoadError.KEYSTORE_DECRYPTION_FAILED
+            Log.e(LOG_TAG, "Keystore decryption failed for persisted state; preserving original file")
+            if (storeFile.exists() && storeFile.length() >= 2L) {
+                runCatching {
+                    storeFile.copyTo(File(filesDir, "serenity_state.json.keylost"), overwrite = true)
+                }
+            }
+            return SerenitySnapshot()
+        }
+
+        if (primary is DecodeResult.CorruptJson || backup is DecodeResult.CorruptJson) {
+            _loadError.value = StoreLoadError.CORRUPT_JSON
+            if (storeFile.exists() && storeFile.length() >= 2L) {
+                runCatching {
+                    storeFile.copyTo(File(filesDir, "serenity_state.json.corrupt"), overwrite = true)
+                }
             }
         }
         return SerenitySnapshot()
     }
 
-    private fun decodeFile(file: File): SerenitySnapshot? {
-        if (!file.exists() || file.length() < 2L) return null
+    private fun decodeFile(file: File): DecodeResult {
+        if (!file.exists() || file.length() < 2L) return DecodeResult.Missing
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return DecodeResult.CorruptJson
+        val isEncrypted = raw.startsWith("ENC1:")
+        val plaintext = try {
+            cipher.decryptFromString(raw)
+        } catch (t: Throwable) {
+            Log.w(LOG_TAG, "decryptFromString failed for ${file.name}: ${t.message}")
+            return if (isEncrypted) DecodeResult.DecryptionFailed else DecodeResult.CorruptJson
+        }
         return runCatching {
-            val raw = file.readText(Charsets.UTF_8)
-            val plaintext = cipher.decryptFromString(raw)
-            json.decodeFromString(SerenitySnapshot.serializer(), plaintext)
-        }.getOrNull()
+            DecodeResult.Ok(json.decodeFromString(SerenitySnapshot.serializer(), plaintext))
+        }.getOrElse {
+            Log.w(LOG_TAG, "JSON decode failed for ${file.name}: ${it.message}")
+            DecodeResult.CorruptJson
+        }
     }
 
     fun update(transform: (SerenitySnapshot) -> SerenitySnapshot) {
@@ -130,23 +190,54 @@ class SerenityStore(
         val latest = _snapshot.value
         withContext(Dispatchers.IO) {
             writeMutex.withLock {
-                filesDir.mkdirs()
-                val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
-                val persisted = runCatching { cipher.encryptToString(encoded) }.getOrDefault(encoded)
-                writeAtomic(persisted, tempFile, storeFile, backupFile)
-                updateHasNodesFlag(latest.nodes.isNotEmpty())
+                persistSnapshotLocked(latest)
             }
         }
+    }
+
+    /** Exports the current snapshot as pretty-printed JSON for user backup. */
+    fun exportSnapshotJson(): String {
+        val backupJson = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+            prettyPrint = true
+        }
+        return backupJson.encodeToString(SerenitySnapshot.serializer(), _snapshot.value)
+    }
+
+    /** Imports and persists a snapshot JSON backup, returning the loaded snapshot. */
+    fun importSnapshotJson(rawJson: String): Result<SerenitySnapshot> = runCatching {
+        val trimmed = rawJson.trim()
+        require(trimmed.startsWith("{")) { "invalid backup JSON" }
+        val parsed = json.decodeFromString(SerenitySnapshot.serializer(), trimmed)
+        _snapshot.value = parsed
+        persistQueue.trySend(parsed)
+        parsed
     }
 
     suspend fun saveActiveConfig(configJson: String) {
         val trimmed = configJson.trim()
         if (!trimmed.startsWith("{") || trimmed.length < 10) return
         withContext(Dispatchers.IO) {
-            filesDir.mkdirs()
-            val tmp = File(filesDir, "last_active_config.json.tmp")
-            val bak = File(filesDir, "last_active_config.json.bak")
-            writeAtomic(trimmed, tmp, lastActiveConfigFile, bak)
+            activeConfigMutex.withLock {
+                filesDir.mkdirs()
+                val tmp = File(filesDir, "last_active_config.json.tmp")
+                val bak = File(filesDir, "last_active_config.json.bak")
+                writeAtomic(trimmed, tmp, lastActiveConfigFile, bak)
+            }
+        }
+    }
+
+    /** Removes persisted active config and metadata when no nodes/subscriptions remain. */
+    suspend fun clearActiveConfig() {
+        withContext(Dispatchers.IO) {
+            activeConfigMutex.withLock {
+                runCatching { lastActiveConfigFile.delete() }
+                runCatching { File(filesDir, "last_active_config.json.bak").delete() }
+                runCatching { File(filesDir, ACTIVE_META_FILE).delete() }
+                runCatching { File(filesDir, "$ACTIVE_META_FILE.bak").delete() }
+                runCatching { hasNodesFlag.delete() }
+            }
         }
     }
 
@@ -162,33 +253,35 @@ class SerenityStore(
         nodeIdByTag: Map<String, String>,
     ) {
         withContext(Dispatchers.IO) {
-            filesDir.mkdirs()
-            val meta = ActiveTunnelMeta(
-                activeLabel = activeLabel,
-                bypassPackages = bypassPackages.toList(),
-                mtu = mtu,
-                activeGroupTag = activeGroupTag,
-                nodeIdByTag = nodeIdByTag,
-            )
-            val encoded = json.encodeToString(ActiveTunnelMeta.serializer(), meta)
-            val target = File(filesDir, ACTIVE_META_FILE)
-            val tmp = File(filesDir, "$ACTIVE_META_FILE.tmp")
-            val bak = File(filesDir, "$ACTIVE_META_FILE.bak")
-            writeAtomic(encoded, tmp, target, bak)
-            runCatching {
-                File(filesDir, "bypass_packages.txt").writeText(bypassPackages.joinToString("\n"), Charsets.UTF_8)
+            activeConfigMutex.withLock {
+                filesDir.mkdirs()
+                val meta = ActiveTunnelMeta(
+                    activeLabel = activeLabel,
+                    bypassPackages = bypassPackages.toList(),
+                    mtu = mtu,
+                    activeGroupTag = activeGroupTag,
+                    nodeIdByTag = nodeIdByTag,
+                )
+                val encoded = json.encodeToString(ActiveTunnelMeta.serializer(), meta)
+                val target = File(filesDir, ACTIVE_META_FILE)
+                val tmp = File(filesDir, "$ACTIVE_META_FILE.tmp")
+                val bak = File(filesDir, "$ACTIVE_META_FILE.bak")
+                writeAtomic(encoded, tmp, target, bak)
+                val bypassTarget = File(filesDir, "bypass_packages.txt")
+                val bypassTmp = File(filesDir, "bypass_packages.txt.tmp")
+                writeAtomic(bypassPackages.joinToString("\n"), bypassTmp, bypassTarget, null)
             }
         }
     }
 
-    private fun writeAtomic(content: String, tmp: File, target: File, backup: File) {
+    private fun writeAtomic(content: String, tmp: File, target: File, backup: File?) {
         runCatching {
             FileOutputStream(tmp).use { out ->
                 out.write(content.toByteArray(Charsets.UTF_8))
                 out.flush()
                 out.fd.sync()
             }
-            if (target.exists() && target.length() >= 2L) {
+            if (backup != null && target.exists() && target.length() >= 2L) {
                 runCatching { target.copyTo(backup, overwrite = true) }
             }
             if (!tmp.renameTo(target)) {
@@ -196,11 +289,13 @@ class SerenityStore(
                 tmp.delete()
             }
         }.onFailure {
+            Log.w(LOG_TAG, "writeAtomic failed for ${target.name}: ${it.message}")
             runCatching { tmp.delete() }
         }
     }
 
     companion object {
+        private const val LOG_TAG = "SerenityStore"
         const val ACTIVE_META_FILE = "active_tunnel_meta.json"
     }
 }

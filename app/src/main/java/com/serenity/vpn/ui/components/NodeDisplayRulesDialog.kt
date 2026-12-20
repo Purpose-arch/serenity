@@ -14,9 +14,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +55,7 @@ private enum class DisplayRulesTab { CLEANUP, SUBTITLE, BADGES }
  *   replacing the long vertical stack so every option is readable in a single glance.
  * - Sticky footer with `cancel` and `save`.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NodeDisplayRulesDialog(
     initial: NodeDisplaySettings,
@@ -166,17 +170,20 @@ fun NodeDisplayRulesDialog(
                             )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .background(palette.connected.copy(alpha = 0.14f), SereneShapes.Capsule)
-                            .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.servers_ms, 42).lowercase(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.connected,
-                            maxLines = 1,
-                        )
+                    val badgeMs = previewNode.latencyMs?.takeIf { it > 0 }
+                    if (badgeMs != null) {
+                        Box(
+                            modifier = Modifier
+                                .background(palette.connected.copy(alpha = 0.14f), SereneShapes.Capsule)
+                                .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.servers_ms, badgeMs).lowercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.connected,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -197,6 +204,7 @@ fun NodeDisplayRulesDialog(
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
+                    .imePadding()
                     .verticalScroll(rememberScrollState()),
             ) {
                 AnimatedContent(
@@ -252,27 +260,25 @@ fun NodeDisplayRulesDialog(
                                 style = MaterialTheme.typography.titleSmall,
                                 color = palette.textPrimary,
                             )
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 SereneGlassPillChip(
                                     label = stringResource(R.string.display_show_protocol).lowercase(),
                                     selected = draft.showProtocol,
                                     onClick = { draft = draft.copy(showProtocol = !draft.showProtocol) },
-                                    modifier = Modifier.weight(1f),
                                 )
                                 SereneGlassPillChip(
                                     label = stringResource(R.string.display_show_transport).lowercase(),
                                     selected = draft.showTransport,
                                     onClick = { draft = draft.copy(showTransport = !draft.showTransport) },
-                                    modifier = Modifier.weight(1f),
                                 )
                                 SereneGlassPillChip(
                                     label = stringResource(R.string.display_show_security).lowercase(),
                                     selected = draft.showSecurity,
                                     onClick = { draft = draft.copy(showSecurity = !draft.showSecurity) },
-                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }

@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +38,8 @@ import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.ui.icons.SereneIcons
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class FlagAsset(
     val image: ImageBitmap,
@@ -44,7 +48,15 @@ private data class FlagAsset(
     val rightEdge: Color?,
 )
 
-private val flagAssetCache = LruCache<String, FlagAsset>(96)
+private val flagAssetCache = LruCache<String, FlagAsset>(160)
+private val missingFlagCodes = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
+
+/** Evicts cached flag bitmaps under memory pressure (e.g. from Application/Activity.onTrimMemory). */
+fun clearFlagAssetCache() {
+    flagAssetCache.evictAll()
+    missingFlagCodes.clear()
+}
 
 /**
  * Short localized overrides for countries where JDK `Locale.getDisplayCountry`
@@ -93,7 +105,9 @@ fun localizedCountryName(iso: String?): String? {
     }
     val activeLocale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
     return remember(code, activeLocale) {
-        val raw = runCatching { Locale("", code).getDisplayCountry(activeLocale) }.getOrNull().orEmpty()
+        val raw = runCatching {
+            Locale.Builder().setRegion(code).build().getDisplayCountry(activeLocale)
+        }.getOrNull().orEmpty()
         raw.takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) }?.lowercase(activeLocale)
     }
 }
@@ -109,11 +123,7 @@ private fun sampleEdgeColor(bitmap: Bitmap, x: Int, y: Int): Color? {
 
 /**
  * Rounded-rectangle official flag badge supporting ALL 252 ISO-3166 countries offline
- * from bundled `assets/flags/<iso>.png` (`w160`, vibrant accurate official colors & emblems).
- *
- * Non-3:2 square/tall flags (e.g. Switzerland `CH` 1:1, Vatican `VA` 1:1, Nepal `NP`,
- * Belgium `BE`, Monaco `MC`, Denmark `DK`) are rendered with `ContentScale.Fit` on top
- * of their sampled left/right edge colors so crosses and emblems keep exact proportions.
+ * from bundled `assets/flags/<iso>.png`, decoded off the main thread on `Dispatchers.IO`.
  */
 @Composable
 fun CountryFlagBadge(
@@ -128,28 +138,35 @@ fun CountryFlagBadge(
     val width = height * 1.5f
     val shape = RoundedCornerShape(cornerRadius)
 
-    val asset = remember(code, context) {
-        if (code == null) return@remember null
-        flagAssetCache.get(code) ?: runCatching {
-            context.assets.open("flags/$code.png").use { stream ->
-                BitmapFactory.decodeStream(stream)?.let { bmp ->
-                    val ratio = if (bmp.height > 0) bmp.width.toFloat() / bmp.height.toFloat() else 1.5f
-                    val midY = bmp.height / 2
-                    val inset = (bmp.width / 16).coerceAtLeast(1)
-                    val left = if (ratio < 1.38f) sampleEdgeColor(bmp, inset, midY) else null
-                    val right = if (ratio < 1.38f) sampleEdgeColor(bmp, bmp.width - 1 - inset, midY) else null
-                    FlagAsset(
-                        image = bmp.asImageBitmap(),
-                        aspectRatio = ratio,
-                        leftEdge = left,
-                        rightEdge = right,
-                    )
+    val cachedAsset = remember(code) { code?.let { flagAssetCache.get(it) } }
+    val assetState = remember(code, context) { mutableStateOf(cachedAsset) }
+    LaunchedEffect(code, context) {
+        if (code == null || assetState.value != null || code in missingFlagCodes) return@LaunchedEffect
+        val loaded = flagAssetCache.get(code) ?: withContext(Dispatchers.IO) {
+            runCatching {
+                context.assets.open("flags/$code.png").use { stream ->
+                    BitmapFactory.decodeStream(stream)?.let { bmp ->
+                        val ratio = if (bmp.height > 0) bmp.width.toFloat() / bmp.height.toFloat() else 1.5f
+                        val midY = bmp.height / 2
+                        val inset = (bmp.width / 16).coerceAtLeast(1)
+                        val left = if (ratio < 1.38f) sampleEdgeColor(bmp, inset, midY) else null
+                        val right = if (ratio < 1.38f) sampleEdgeColor(bmp, bmp.width - 1 - inset, midY) else null
+                        FlagAsset(
+                            image = bmp.asImageBitmap(),
+                            aspectRatio = ratio,
+                            leftEdge = left,
+                            rightEdge = right,
+                        )
+                    }
                 }
-            }
-        }.getOrNull()?.also { loaded ->
-            flagAssetCache.put(code, loaded)
+            }.getOrNull()
+        }?.also { flagAssetCache.put(code, it) }
+        if (loaded == null) {
+            missingFlagCodes.add(code)
         }
+        assetState.value = loaded
     }
+    val asset = assetState.value
 
     val rimBrush = remember(palette.isDark) {
         Brush.verticalGradient(
@@ -225,22 +242,8 @@ fun CountryFlagBadge(
  */
 fun stripFlagEmojis(raw: String): String {
     if (raw.isEmpty()) return raw
-    val sb = StringBuilder(raw.length)
-    var i = 0
-    while (i < raw.length) {
-        val cp = raw.codePointAt(i)
-        val charCount = Character.charCount(cp)
-        val isRegionalIndicator = cp in 0x1F1E6..0x1F1FF
-        val isTagChar = cp in 0xE0020..0xE007F
-        val isCommonFlag = cp == 0x1F3F3 || cp == 0x1F3F4 || cp == 0x1F3C1 || cp == 0x1F6A9 || cp == 0x1F38C
-        val isJoinerOrSelector = cp == 0xFE0F || cp == 0xFE0E || cp == 0x200D || cp == 0x2620
-        if (!isRegionalIndicator && !isTagChar && !isCommonFlag && !isJoinerOrSelector) {
-            sb.appendCodePoint(cp)
-        }
-        i += charCount
-    }
-    return sb.toString()
-        .replace(Regex("\\s{2,}"), " ")
+    return com.serenity.vpn.core.subgroup.NodeDisplayFormatter.stripFlags(raw)
+        .replace(MULTI_SPACE_REGEX, " ")
         .trim()
         .trimStart('-', '|', '·', '—', '–', '•', ':')
         .trim()

@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -235,13 +235,13 @@ internal fun <T> SereneChipGrid(
  * Resolves a human-readable lowercase country name for an ISO-3166 code
  * using the active device locale, falling back to the lowercase ISO code.
  */
-internal fun localizedCountryName(code: String): String {
+internal fun localizedCountryName(code: String, locale: Locale = Locale.getDefault()): String {
     val iso = code.trim().uppercase(Locale.US)
-    val name = Locale("", iso).getDisplayCountry(Locale.getDefault())
+    val name = runCatching { Locale.Builder().setRegion(iso).build().getDisplayCountry(locale) }.getOrDefault("")
     return if (name.isBlank() || name.equals(iso, ignoreCase = true)) {
         iso.lowercase(Locale.US)
     } else {
-        name.lowercase(Locale.getDefault())
+        name.lowercase(locale)
     }
 }
 
@@ -259,15 +259,15 @@ internal fun SereneCountryPickerList(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSerenePalette.current
-    Column(
+    val activeLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
+    LazyColumn(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(max = 228.dp)
-            .verticalScroll(rememberScrollState()),
+            .heightIn(max = 228.dp),
     ) {
-        codes.forEachIndexed { index, code ->
+        itemsIndexed(codes, key = { _, code -> code }) { index, code ->
             val active = code in selected
-            val displayName = remember(code) { localizedCountryName(code) }
+            val displayName = remember(code, activeLocale) { localizedCountryName(code, activeLocale) }
             val count = counts[code] ?: 0
             val interaction = remember { MutableInteractionSource() }
             val pressed by interaction.collectIsPressedAsState()

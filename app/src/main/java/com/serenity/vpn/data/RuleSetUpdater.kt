@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
  * Downloads and atomically updates local `sing-box` binary `.srs` rule sets into `filesDir/rules/`.
  *
  * Security & reliability invariants:
- * - HTTPS-only (blocks HTTP redirects / downgrades)
+ * - HTTPS-only with host allowlist (blocks HTTP redirects / downgrades and arbitrary hosts)
  * - Bounded download size (`RuleSetValidator.MAX_VALID_BYTES`)
  * - Validates `SRS` magic bytes and replaces atomically via [RuleSetValidator.atomicReplace]
  * - Throttled to once per [UPDATE_INTERVAL_MS] unless forced or a file is missing
@@ -26,12 +26,19 @@ object RuleSetUpdater {
     private const val UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L
     private const val STAMP_FILE = ".last_update_ms"
 
+    private val ALLOWED_HOSTS = setOf(
+        "github.com",
+        "raw.githubusercontent.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "cdn.jsdelivr.net",
+    )
+
     private val running = AtomicBoolean(false)
 
     val DEFAULT_RULE_SOURCES: List<Pair<String, List<String>>> = listOf(
         "antizapret.srs" to listOf(
             "https://github.com/savely-krasovsky/antizapret-sing-box/releases/latest/download/antizapret.srs",
-            "https://krasovs.ky/sing-box/antizapret.srs",
         ),
         "russia-blocked-geoip.srs" to listOf(
             "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/sing-box/rule-set-geoip/geoip-ru-blocked.srs",
@@ -78,12 +85,16 @@ object RuleSetUpdater {
             }
 
             var updated = 0
+            val extraAllowedHosts = sources.flatMap { (_, urls) ->
+                urls.mapNotNull { runCatching { URL(it).host.lowercase() }.getOrNull() }
+            }.toSet()
+            val allowedHosts = ALLOWED_HOSTS + extraAllowedHosts
             for ((fileName, urls) in sources) {
                 val target = File(dir, fileName)
                 if (!force && RuleSetValidator.isValidSrsFile(target) && (now - lastUpdate) < UPDATE_INTERVAL_MS) {
                     continue
                 }
-                if (downloadFirstValid(urls, dir, target)) {
+                if (downloadFirstValid(urls, dir, target, allowedHosts)) {
                     updated++
                 }
             }
@@ -96,11 +107,16 @@ object RuleSetUpdater {
         }
     }
 
-    private fun downloadFirstValid(urls: List<String>, dir: File, target: File): Boolean {
+    private fun downloadFirstValid(
+        urls: List<String>,
+        dir: File,
+        target: File,
+        allowedHosts: Set<String>,
+    ): Boolean {
         for (url in urls) {
             val temp = File(dir, "${target.name}.tmp")
             val ok = runCatching {
-                val bytes = fetchHttpsBytes(url)
+                val bytes = fetchHttpsBytes(url, allowedHosts)
                 if (!RuleSetValidator.isValidSrsBytes(bytes)) return@runCatching false
                 temp.writeBytes(bytes)
                 RuleSetValidator.atomicReplace(temp, target)
@@ -113,12 +129,16 @@ object RuleSetUpdater {
         return false
     }
 
-    private fun fetchHttpsBytes(initialUrl: String): ByteArray {
+    private fun fetchHttpsBytes(initialUrl: String, allowedHosts: Set<String>): ByteArray {
         var currentUrl = URL(initialUrl)
         var redirects = 0
         while (true) {
             require(currentUrl.protocol.equals("https", ignoreCase = true)) {
                 "only HTTPS allowed for rule sets"
+            }
+            val host = currentUrl.host.lowercase()
+            require(host in allowedHosts) {
+                "disallowed rule set host: $host"
             }
             val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"

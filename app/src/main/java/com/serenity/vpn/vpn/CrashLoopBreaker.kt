@@ -1,6 +1,7 @@
 package com.serenity.vpn.vpn
 
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * Circuit breaker preventing infinite `:bg` restart loops.
@@ -51,16 +52,21 @@ class CrashLoopBreaker(
     private fun pruneOld(nowMs: Long) {
         val newest = failureTimestamps.lastOrNull()
         if (newest != null && nowMs < newest) {
-            // Clock jumped backwards (NTP/timezone); clear stale timestamps so breaker won't wedge.
+            // Clock jumped backwards (NTP/timezone) or stale future timestamp; clear so breaker won't wedge.
             failureTimestamps.clear()
             persistToDisk()
             return
         }
         val cutoff = nowMs - windowDurationMs
         var removed = false
-        while (failureTimestamps.isNotEmpty() && failureTimestamps.first() < cutoff) {
-            failureTimestamps.removeFirst()
-            removed = true
+        while (failureTimestamps.isNotEmpty()) {
+            val first = failureTimestamps.first()
+            if (first < cutoff || first > nowMs + MAX_FUTURE_SKEW_MS) {
+                failureTimestamps.removeFirst()
+                removed = true
+            } else {
+                break
+            }
         }
         if (removed) persistToDisk()
     }
@@ -68,9 +74,11 @@ class CrashLoopBreaker(
     private fun loadFromDisk() {
         val file = storageFile ?: return
         if (!file.exists()) return
+        val nowMs = System.currentTimeMillis()
         runCatching {
             file.readLines(Charsets.UTF_8)
                 .mapNotNull { it.trim().toLongOrNull() }
+                .filter { it in 0L..(nowMs + MAX_FUTURE_SKEW_MS) }
                 .sorted()
                 .takeLast(maxFailureCount)
                 .forEach { failureTimestamps.addLast(it) }
@@ -84,8 +92,21 @@ class CrashLoopBreaker(
             if (failureTimestamps.isEmpty()) {
                 file.delete()
             } else {
-                file.writeText(failureTimestamps.joinToString("\n"), Charsets.UTF_8)
+                val content = failureTimestamps.joinToString("\n").toByteArray(Charsets.UTF_8)
+                val tmp = File(file.parentFile, "${file.name}.tmp")
+                FileOutputStream(tmp).use { out ->
+                    out.write(content)
+                    out.fd.sync()
+                }
+                if (!tmp.renameTo(file)) {
+                    file.writeBytes(content)
+                    tmp.delete()
+                }
             }
         }
+    }
+
+    companion object {
+        private const val MAX_FUTURE_SKEW_MS = 10_000L
     }
 }

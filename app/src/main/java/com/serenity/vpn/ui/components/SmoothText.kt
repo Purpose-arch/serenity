@@ -18,10 +18,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,8 +52,9 @@ fun SmoothRollingText(
 ) {
     val reducedMotion = rememberPrefersReducedMotion()
     var displayed by remember { mutableStateOf(text) }
-    LaunchedEffect(text) {
-        if (coalesceMs > 0L && text != displayed) {
+    val currentDisplayed by rememberUpdatedState(displayed)
+    LaunchedEffect(text, coalesceMs) {
+        if (coalesceMs > 0L && text != currentDisplayed) {
             delay(coalesceMs)
         }
         displayed = text
@@ -96,7 +100,8 @@ fun SmoothRollingText(
 /**
  * Per-character odometer ticker for hero numeric displays (uptime clock, home latency,
  * active banner latency, match pill, bypass count).
- * Uses tabular numerals (`tnum`) so static digits never wobble horizontally.
+ * Keys digits from right to left so length changes (e.g. `99 ms` -> `100 ms`) keep the
+ * units and low-order digits aligned, and exposes a single merged accessibility string.
  */
 @Composable
 fun SmoothOdometerText(
@@ -110,13 +115,14 @@ fun SmoothOdometerText(
     val reducedMotion = rememberPrefersReducedMotion()
     var displayed by remember { mutableStateOf(text) }
     var previous by remember { mutableStateOf(text) }
+    val currentDisplayed by rememberUpdatedState(displayed)
 
-    LaunchedEffect(text) {
-        if (coalesceMs > 0L && text != displayed) {
+    LaunchedEffect(text, coalesceMs) {
+        if (coalesceMs > 0L && text != currentDisplayed) {
             delay(coalesceMs)
         }
-        if (text != displayed) {
-            previous = displayed
+        if (text != currentDisplayed) {
+            previous = currentDisplayed
             displayed = text
         }
     }
@@ -126,12 +132,18 @@ fun SmoothOdometerText(
     }
 
     Row(
-        modifier = modifier,
+        modifier = modifier.clearAndSetSemantics {
+            contentDescription = displayed
+        },
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val len = displayed.length
+        val prevLen = previous.length
         displayed.forEachIndexed { index, ch ->
-            key(index) {
-                val prevChar = previous.getOrNull(index)
+            val keyFromEnd = len - 1 - index
+            key(keyFromEnd) {
+                val prevIndex = prevLen - 1 - keyFromEnd
+                val prevChar = if (prevIndex >= 0) previous.getOrNull(prevIndex) else null
                 val slideUp = when {
                     prevChar == null -> true
                     ch.isDigit() && prevChar.isDigit() -> ch >= prevChar
@@ -153,7 +165,7 @@ fun SmoothOdometerText(
                             (enter togetherWith exit).using(SizeTransform(clip = false))
                         }
                     },
-                    label = "OdometerChar_$index",
+                    label = "OdometerChar_$keyFromEnd",
                 ) { char ->
                     Text(
                         text = char.toString(),

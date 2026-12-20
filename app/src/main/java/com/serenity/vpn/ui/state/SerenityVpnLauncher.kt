@@ -2,7 +2,7 @@ package com.serenity.vpn.ui.state
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import androidx.core.content.ContextCompat
 import com.serenity.vpn.core.config.SingBoxConfigGenerator
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeGroupRule
@@ -72,17 +72,16 @@ internal object SerenityVpnLauncher {
             )
         }
         return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            ContextCompat.startForegroundService(context, intent)
         }
     }
 
-    suspend fun refreshRulesInBackground(filesDir: File) {
-        withContext(Dispatchers.IO) {
-            runCatching { RuleSetUpdater.ensureUpdated(filesDir) }
+    suspend fun refreshRulesInBackground(filesDir: File, context: Context? = null): Int {
+        return withContext(Dispatchers.IO) {
+            if (context != null) {
+                runCatching { com.serenity.vpn.data.RuleSetAssetsInstaller.installIfMissing(context.applicationContext) }
+            }
+            runCatching { RuleSetUpdater.ensureUpdated(filesDir) }.getOrDefault(0)
         }
     }
 
@@ -90,6 +89,6 @@ internal object SerenityVpnLauncher {
         val intent = Intent(context, SereneVpnService::class.java).apply {
             action = SereneVpnService.ACTION_STOP
         }
-        return runCatching { context.startService(intent) }.map { }
+        return runCatching { ContextCompat.startForegroundService(context, intent) }.map { }
     }
 }

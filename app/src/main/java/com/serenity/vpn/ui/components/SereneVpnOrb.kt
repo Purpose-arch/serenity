@@ -28,6 +28,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.core.model.VpnState
 import com.serenity.vpn.theme.LocalSerenePalette
@@ -53,6 +57,7 @@ fun SereneVpnOrb(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSerenePalette.current
+    val reducedMotion = rememberPrefersReducedMotion()
     val isConnected = vpnState == VpnState.CONNECTED
     val isConnecting = vpnState == VpnState.CONNECTING
     val isDisconnecting = vpnState == VpnState.DISCONNECTING
@@ -108,9 +113,9 @@ fun SereneVpnOrb(
             )
         }
 
-        // Single refined ring: rotating hairline arc (connecting) or soft breathing ring (connected)
-        if (isActiveTab && (isConnected || isConnecting)) {
-            val transition = rememberInfiniteTransition(label = "MinimalVpnOrb")
+        // Single refined ring: only the active state runs its infinite transition
+        if (!reducedMotion && isActiveTab && isConnected) {
+            val transition = rememberInfiniteTransition(label = "MinimalVpnOrbConnected")
             val connectedPulse by transition.animateFloat(
                 initialValue = 0f,
                 targetValue = 1f,
@@ -120,6 +125,20 @@ fun SereneVpnOrb(
                 ),
                 label = "ConnectedPulse",
             )
+            Canvas(modifier = Modifier.size(SereneTokens.OrbStageSize)) {
+                val orbRadius = buttonSize.toPx() / 2f
+                val expand = 18.dp.toPx() * connectedPulse
+                val alpha = (1f - connectedPulse) * 0.28f
+                if (alpha > 0.005f) {
+                    drawCircle(
+                        color = accentColor.copy(alpha = alpha),
+                        radius = orbRadius + expand,
+                        style = Stroke(width = 1.25.dp.toPx()),
+                    )
+                }
+            }
+        } else if (!reducedMotion && isActiveTab && isConnecting) {
+            val transition = rememberInfiniteTransition(label = "MinimalVpnOrbConnecting")
             val spinnerAngle by transition.animateFloat(
                 initialValue = 0f,
                 targetValue = 360f,
@@ -129,38 +148,24 @@ fun SereneVpnOrb(
                 ),
                 label = "SpinnerAngle",
             )
-
             Canvas(modifier = Modifier.size(SereneTokens.OrbStageSize)) {
                 val orbRadius = buttonSize.toPx() / 2f
-
-                if (isConnected) {
-                    val expand = 18.dp.toPx() * connectedPulse
-                    val alpha = (1f - connectedPulse) * 0.28f
-                    if (alpha > 0.005f) {
-                        drawCircle(
-                            color = accentColor.copy(alpha = alpha),
-                            radius = orbRadius + expand,
-                            style = Stroke(width = 1.25.dp.toPx()),
-                        )
-                    }
-                } else {
-                    val arcRadius = orbRadius + 5.dp.toPx()
-                    val strokePx = 2.dp.toPx()
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            0f to Color.Transparent,
-                            0.65f to accentColor.copy(alpha = 0.85f),
-                            1f to Color.Transparent,
-                            center = center,
-                        ),
-                        startAngle = spinnerAngle,
-                        sweepAngle = 110f,
-                        useCenter = false,
-                        topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
-                        size = Size(arcRadius * 2f, arcRadius * 2f),
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    )
-                }
+                val arcRadius = orbRadius + 5.dp.toPx()
+                val strokePx = 2.dp.toPx()
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        0f to Color.Transparent,
+                        0.65f to accentColor.copy(alpha = 0.85f),
+                        1f to Color.Transparent,
+                        center = center,
+                    ),
+                    startAngle = spinnerAngle,
+                    sweepAngle = 110f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
+                    size = Size(arcRadius * 2f, arcRadius * 2f),
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
             }
         }
 
@@ -169,6 +174,10 @@ fun SereneVpnOrb(
         Box(
             modifier = Modifier
                 .size(buttonSize)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = statusText
+                }
                 .sereneTactileCapsule(
                     shape = SereneShapes.Capsule,
                     pressScale = 1.07f,
@@ -187,7 +196,6 @@ fun SereneVpnOrb(
                     rimBottom = if (isConnected) accentColor.copy(alpha = 0.28f) else palette.rimBottom,
                     rimWidth = if (isConnected) 1.25.dp else 0.9.dp,
                     specularTopAlpha = if (palette.isDark) 0.10f else 0.18f,
-                    drawTopHairline = false,
                 )
                 .clickable(
                     interactionSource = interaction,
@@ -198,7 +206,7 @@ fun SereneVpnOrb(
         ) {
             Icon(
                 imageVector = SereneIcons.Power,
-                contentDescription = statusText,
+                contentDescription = null,
                 tint = iconTint,
                 modifier = Modifier
                     .size(SereneTokens.OrbIconSize)

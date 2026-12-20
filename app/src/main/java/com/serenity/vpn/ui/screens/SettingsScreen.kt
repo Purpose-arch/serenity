@@ -21,6 +21,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -29,14 +30,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,10 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -73,10 +78,8 @@ import com.serenity.vpn.theme.resolveSerenePalette
 import com.serenity.vpn.ui.components.AppBypassDialog
 import com.serenity.vpn.ui.components.LogsDialog
 import com.serenity.vpn.ui.components.NodeDisplayRulesDialog
-import com.serenity.vpn.ui.components.SereneGlassSwitch
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
-import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.components.sereneTactileCapsule
@@ -85,7 +88,6 @@ import com.serenity.vpn.ui.icons.SereneIcons
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
-    sampleNodes: List<Node> = emptyList(),
     bypassPackages: Set<String>,
     privateDnsConflict: Boolean,
     onSelectRouteMode: (RouteMode) -> Unit,
@@ -102,9 +104,11 @@ fun SettingsScreen(
     onUpdateDisplaySettings: (NodeDisplaySettings) -> Unit,
     onToggleBypassPackage: (String) -> Unit,
     onApplyRussianBypassPreset: () -> Unit,
-    logEntries: List<String> = emptyList(),
-    onClearLogs: () -> Unit = {},
     modifier: Modifier = Modifier,
+    sampleNodes: List<Node> = emptyList(),
+    logEntries: List<String> = emptyList(),
+    logEntriesFlow: kotlinx.coroutines.flow.StateFlow<List<String>>? = null,
+    onClearLogs: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
@@ -131,7 +135,8 @@ fun SettingsScreen(
             }.getOrDefault(false),
         )
     }
-    var resumeTick by remember { mutableStateOf(0) }
+    var resumeTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var installedRuleCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -146,13 +151,28 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = SereneTokens.ScreenPaddingH, vertical = SereneTokens.ScreenPaddingTop),
+    androidx.compose.runtime.LaunchedEffect(context, resumeTick) {
+        installedRuleCount = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val rulesDir = java.io.File(context.filesDir, "rules")
+            RuleSetValidator.BUNDLED_RULE_SETS.count { name ->
+                RuleSetValidator.isValidSrsFile(java.io.File(rulesDir, name))
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            horizontal = SereneTokens.ScreenPaddingH,
+            vertical = SereneTokens.ScreenPaddingTop,
+        ),
         verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
     ) {
+        item(key = "settings_body") {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
+            ) {
         // Unified header bar matching every other tab
         Row(
             modifier = Modifier
@@ -170,15 +190,21 @@ fun SettingsScreen(
 
         // Theme brightness (locked to dark for OLED Pure & Graphite)
         val brightnessLocked = settings.themePreset == ThemePreset.GRAPHITE || settings.themePreset == ThemePreset.OLED_PURE
+        val themeAutoLabel = stringResource(R.string.settings_theme_auto).lowercase()
+        val themeDarkLabel = stringResource(R.string.settings_theme_dark).lowercase()
+        val themeLightLabel = stringResource(R.string.settings_theme_light).lowercase()
+        val themeModeItems = remember(themeAutoLabel, themeDarkLabel, themeLightLabel) {
+            listOf(
+                ThemeMode.AUTO to themeAutoLabel,
+                ThemeMode.DARK to themeDarkLabel,
+                ThemeMode.LIGHT to themeLightLabel,
+            )
+        }
         SettingsCard(
             title = stringResource(R.string.settings_theme),
         ) {
             SereneLiquidSegmentedControl(
-                items = listOf(
-                    ThemeMode.AUTO to stringResource(R.string.settings_theme_auto).lowercase(),
-                    ThemeMode.DARK to stringResource(R.string.settings_theme_dark).lowercase(),
-                    ThemeMode.LIGHT to stringResource(R.string.settings_theme_light).lowercase(),
-                ),
+                items = themeModeItems,
                 selected = if (brightnessLocked) ThemeMode.DARK else settings.themeMode,
                 onSelect = onSelectThemeMode,
                 height = SereneTokens.SegmentedHeight,
@@ -216,6 +242,10 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                        .semantics {
+                            role = Role.RadioButton
+                            selected = active
+                        }
                         .sereneTactileCapsule(
                             shape = rowShape,
                             pressScale = 1.015f,
@@ -234,8 +264,9 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val swatches = remember(preview) { listOf(preview.background, preview.surfaceRow, preview.accent) }
                     Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-                        listOf(preview.background, preview.surfaceRow, preview.accent).forEach { swatch ->
+                        swatches.forEach { swatch ->
                             Box(
                                 modifier = Modifier
                                     .size(18.dp)
@@ -271,15 +302,21 @@ fun SettingsScreen(
         }
 
         // Language
+        val langAutoLabel = stringResource(R.string.settings_lang_auto).lowercase()
+        val langRuLabel = stringResource(R.string.settings_lang_ru).lowercase()
+        val langEnLabel = stringResource(R.string.settings_lang_en).lowercase()
+        val languageItems = remember(langAutoLabel, langRuLabel, langEnLabel) {
+            listOf(
+                AppLanguage.AUTO to langAutoLabel,
+                AppLanguage.RU to langRuLabel,
+                AppLanguage.EN to langEnLabel,
+            )
+        }
         SettingsCard(
             title = stringResource(R.string.settings_language),
         ) {
             SereneLiquidSegmentedControl(
-                items = listOf(
-                    AppLanguage.AUTO to stringResource(R.string.settings_lang_auto).lowercase(),
-                    AppLanguage.RU to stringResource(R.string.settings_lang_ru).lowercase(),
-                    AppLanguage.EN to stringResource(R.string.settings_lang_en).lowercase(),
-                ),
+                items = languageItems,
                 selected = settings.language,
                 onSelect = onSelectLanguage,
                 height = SereneTokens.SegmentedHeight,
@@ -287,15 +324,21 @@ fun SettingsScreen(
         }
 
         // Routing
+        val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase()
+        val routeGlobalLabel = stringResource(R.string.settings_route_global).lowercase()
+        val routeDirectLabel = stringResource(R.string.settings_route_direct).lowercase()
+        val routeModeItems = remember(routeRuleLabel, routeGlobalLabel, routeDirectLabel) {
+            listOf(
+                RouteMode.RULE to routeRuleLabel,
+                RouteMode.GLOBAL to routeGlobalLabel,
+                RouteMode.DIRECT to routeDirectLabel,
+            )
+        }
         SettingsCard(
             title = stringResource(R.string.settings_routing),
         ) {
             SereneLiquidSegmentedControl(
-                items = listOf(
-                    RouteMode.RULE to stringResource(R.string.settings_route_rule).lowercase(),
-                    RouteMode.GLOBAL to stringResource(R.string.settings_route_global).lowercase(),
-                    RouteMode.DIRECT to stringResource(R.string.settings_route_direct).lowercase(),
-                ),
+                items = routeModeItems,
                 selected = settings.routeMode,
                 onSelect = onSelectRouteMode,
                 height = SereneTokens.SegmentedHeight,
@@ -314,6 +357,29 @@ fun SettingsScreen(
         }
 
         // Network & DNS
+        val autoPingOff = stringResource(R.string.settings_auto_ping_off).lowercase()
+        val autoPing1 = stringResource(R.string.settings_auto_ping_min, 1).lowercase()
+        val autoPing5 = stringResource(R.string.settings_auto_ping_min, 5).lowercase()
+        val autoPing10 = stringResource(R.string.settings_auto_ping_min, 10).lowercase()
+        val autoPing30 = stringResource(R.string.settings_auto_ping_min, 30).lowercase()
+        val autoPingItems = remember(autoPingOff, autoPing1, autoPing5, autoPing10, autoPing30) {
+            listOf(0 to autoPingOff, 1 to autoPing1, 5 to autoPing5, 10 to autoPing10, 30 to autoPing30)
+        }
+        val ipv6Off = stringResource(R.string.settings_ipv6_off).lowercase()
+        val ipv6PreferV4 = stringResource(R.string.settings_ipv6_prefer_v4).lowercase()
+        val ipv6Auto = stringResource(R.string.settings_ipv6_auto).lowercase()
+        val ipv6On = stringResource(R.string.settings_ipv6_on).lowercase()
+        val ipv6Items = remember(ipv6Off, ipv6PreferV4, ipv6Auto, ipv6On) {
+            listOf(
+                Ipv6Mode.OFF to ipv6Off,
+                Ipv6Mode.PREFER_IPV4 to ipv6PreferV4,
+                Ipv6Mode.AUTO to ipv6Auto,
+                Ipv6Mode.ON to ipv6On,
+            )
+        }
+        val mtuItems = remember {
+            listOf(1280 to "1280", 1360 to "1360", 1400 to "1400", 1420 to "1420", 1500 to "1500")
+        }
         SettingsCard(
             title = stringResource(R.string.settings_network_dns),
         ) {
@@ -331,13 +397,7 @@ fun SettingsScreen(
                 color = palette.textSecondary,
             )
             SereneLiquidSegmentedControl(
-                items = listOf(
-                    0 to stringResource(R.string.settings_auto_ping_off).lowercase(),
-                    1 to stringResource(R.string.settings_auto_ping_min, 1).lowercase(),
-                    5 to stringResource(R.string.settings_auto_ping_min, 5).lowercase(),
-                    10 to stringResource(R.string.settings_auto_ping_min, 10).lowercase(),
-                    30 to stringResource(R.string.settings_auto_ping_min, 30).lowercase(),
-                ),
+                items = autoPingItems,
                 selected = settings.autoLatencyCheckMinutes,
                 onSelect = onSelectAutoPingMinutes,
                 height = SereneTokens.SegmentedCompactHeight,
@@ -348,12 +408,7 @@ fun SettingsScreen(
                 color = palette.textSecondary,
             )
             SereneLiquidSegmentedControl(
-                items = listOf(
-                    Ipv6Mode.OFF to stringResource(R.string.settings_ipv6_off).lowercase(),
-                    Ipv6Mode.PREFER_IPV4 to stringResource(R.string.settings_ipv6_prefer_v4).lowercase(),
-                    Ipv6Mode.AUTO to stringResource(R.string.settings_ipv6_auto).lowercase(),
-                    Ipv6Mode.ON to stringResource(R.string.settings_ipv6_on).lowercase(),
-                ),
+                items = ipv6Items,
                 selected = settings.ipv6Mode,
                 onSelect = onSelectIpv6Mode,
                 height = SereneTokens.SegmentedCompactHeight,
@@ -364,17 +419,11 @@ fun SettingsScreen(
                 color = palette.textSecondary,
             )
             SereneLiquidSegmentedControl(
-                items = listOf(1280 to "1280", 1360 to "1360", 1400 to "1400", 1420 to "1420", 1500 to "1500"),
+                items = mtuItems,
                 selected = settings.tunMtu,
                 onSelect = onSelectMtu,
                 height = SereneTokens.SegmentedCompactHeight,
             )
-            val installedRuleCount = remember(context, resumeTick) {
-                val rulesDir = java.io.File(context.filesDir, "rules")
-                RuleSetValidator.BUNDLED_RULE_SETS.count { name ->
-                    RuleSetValidator.isValidSrsFile(java.io.File(rulesDir, name))
-                }
-            }
             Text(
                 text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(),
                 style = MaterialTheme.typography.labelMedium,
@@ -387,128 +436,34 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
         ) {
             val groupCount = if (isBatteryUnrestricted) 2 else 3
-            val displayShape = SereneShapes.expressiveGroupShape(0, groupCount)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                    .onGloballyPositioned { coords ->
-                        displayRowBounds = coords.boundsInRoot()
-                    }
-                    .sereneTactileCapsule(
-                        shape = displayShape,
-                        pressScale = 1.015f,
-                        maxDragDp = 3f,
-                        glowColor = palette.accent,
-                        glowAlpha = 0.14f,
-                    )
-                    .sereneRowSurface(
-                        shape = displayShape,
-                        fillColor = palette.surfaceRow,
-                    )
-                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { showDisplayDialog = true }
-                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                ) {
-                    Icon(
-                        imageVector = SereneIcons.Servers,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(SereneTokens.IconRow),
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_display_rules).lowercase(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.textPrimary,
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space4 + 2.dp),
-                ) {
-                    SmoothOdometerText(
-                        text = "${settings.display.badgeRules.size}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.accent,
-                    )
-                    Icon(
-                        imageVector = SereneIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(SereneTokens.IconInline),
-                    )
-                }
-            }
+            SettingsNavRow(
+                icon = SereneIcons.Servers,
+                label = stringResource(R.string.settings_display_rules),
+                shape = SereneShapes.expressiveGroupShape(0, groupCount),
+                badgeCount = "${settings.display.badgeRules.size}",
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    displayRowBounds = coords.boundsInRoot()
+                },
+                onClick = { showDisplayDialog = true },
+            )
 
-            val bypassShape = SereneShapes.expressiveGroupShape(1, groupCount)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                    .onGloballyPositioned { coords ->
-                        bypassRowBounds = coords.boundsInRoot()
-                    }
-                    .sereneTactileCapsule(
-                        shape = bypassShape,
-                        pressScale = 1.015f,
-                        maxDragDp = 3f,
-                        glowColor = palette.accent,
-                        glowAlpha = 0.14f,
-                    )
-                    .sereneRowSurface(
-                        shape = bypassShape,
-                        fillColor = palette.surfaceRow,
-                    )
-                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { showBypassDialog = true }
-                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                ) {
-                    Icon(
-                        imageVector = SereneIcons.Apps,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(SereneTokens.IconRow),
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_app_exclusions).lowercase(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.textPrimary,
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space4 + 2.dp),
-                ) {
-                    SmoothOdometerText(
-                        text = "${bypassPackages.size}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.accent,
-                    )
-                    Icon(
-                        imageVector = SereneIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(SereneTokens.IconInline),
-                    )
-                }
-            }
+            SettingsNavRow(
+                icon = SereneIcons.Apps,
+                label = stringResource(R.string.settings_app_exclusions),
+                shape = SereneShapes.expressiveGroupShape(1, groupCount),
+                badgeCount = "${bypassPackages.size}",
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    bypassRowBounds = coords.boundsInRoot()
+                },
+                onClick = { showBypassDialog = true },
+            )
 
             AnimatedVisibility(
                 visible = !isBatteryUnrestricted,
                 enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(200)),
                 exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
             ) {
-                val batteryShape = SereneShapes.expressiveGroupShape(2, 3)
+                val batteryShape = SereneShapes.expressiveGroupShape(groupCount - 1, groupCount)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -573,53 +528,15 @@ fun SettingsScreen(
         Column(
             verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
         ) {
-            val logsShape = SereneShapes.expressiveGroupShape(0, 2)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                    .onGloballyPositioned { coords ->
-                        logsRowBounds = coords.boundsInRoot()
-                    }
-                    .sereneTactileCapsule(
-                        shape = logsShape,
-                        pressScale = 1.015f,
-                        maxDragDp = 3f,
-                        glowColor = palette.accent,
-                        glowAlpha = 0.14f,
-                    )
-                    .sereneRowSurface(
-                        shape = logsShape,
-                        fillColor = palette.surfaceRow,
-                    )
-                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { showLogsDialog = true }
-                    .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                ) {
-                    Icon(
-                        imageVector = SereneIcons.Document,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(SereneTokens.IconRow),
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_logs).lowercase(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.textPrimary,
-                    )
-                }
-                Icon(
-                    imageVector = SereneIcons.ChevronRight,
-                    contentDescription = null,
-                    tint = palette.textSecondary,
-                    modifier = Modifier.size(SereneTokens.IconInline),
-                )
-            }
+            SettingsNavRow(
+                icon = SereneIcons.Document,
+                label = stringResource(R.string.settings_logs),
+                shape = SereneShapes.expressiveGroupShape(0, 2),
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    logsRowBounds = coords.boundsInRoot()
+                },
+                onClick = { showLogsDialog = true },
+            )
 
             val versionShape = SereneShapes.expressiveGroupShape(1, 2)
             Row(
@@ -658,7 +575,9 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(SereneTokens.BottomBarClearance))
+                Spacer(modifier = Modifier.height(SereneTokens.BottomBarClearance))
+            }
+        }
     }
 
     if (showDisplayDialog) {
@@ -682,94 +601,13 @@ fun SettingsScreen(
     }
 
     if (showLogsDialog) {
+        val activeLogEntries by (logEntriesFlow?.collectAsState()
+            ?: remember(logEntries) { androidx.compose.runtime.mutableStateOf(logEntries) })
         LogsDialog(
-            entries = logEntries,
+            entries = activeLogEntries,
             anchorBoundsInRoot = logsRowBounds,
             onClear = onClearLogs,
             onDismiss = { showLogsDialog = false },
-        )
-    }
-}
-
-@Composable
-private fun SettingsHairlineDivider() {
-    val palette = LocalSerenePalette.current
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(0.6.dp)
-            .background(palette.rimTop.copy(alpha = 0.5f)),
-    )
-}
-
-@Composable
-private fun SettingsCard(
-    title: String,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val palette = LocalSerenePalette.current
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = title.lowercase(),
-            style = MaterialTheme.typography.titleSmall,
-            color = palette.textSecondary,
-            modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset + 10.dp),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .sereneRowSurface(
-                    shape = SereneShapes.Outer,
-                    fillColor = palette.surfaceRow,
-                    borderColor = palette.rimTop,
-                )
-                .padding(SereneTokens.CardPadding),
-            verticalArrangement = Arrangement.spacedBy(SereneTokens.CardInnerGap),
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun ToggleRow(
-    label: String,
-    checked: Boolean,
-    onToggle: () -> Unit,
-) {
-    val palette = LocalSerenePalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 36.dp)
-            .sereneTactileCapsule(
-                shape = SereneShapes.Small,
-                pressScale = 1.015f,
-                maxDragDp = 2f,
-                glowColor = palette.accent,
-                glowAlpha = 0.08f,
-            )
-            .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                onClick = onToggle,
-            ),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label.lowercase(),
-            style = MaterialTheme.typography.bodyLarge,
-            color = palette.textPrimary,
-            modifier = Modifier.weight(1f),
-        )
-        SereneGlassSwitch(
-            checked = checked,
-            onCheckedChange = { onToggle() },
         )
     }
 }

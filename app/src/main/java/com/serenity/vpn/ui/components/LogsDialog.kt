@@ -4,15 +4,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,7 +40,7 @@ import kotlinx.coroutines.delay
 
 /**
  * Refined diagnostics dialog displaying runtime status and VPN lifecycle log entries
- * with crisp single-layer padding, version pill, and non-shifting copy confirmation.
+ * in a virtualized LazyColumn with level filtering, version pill, and two-step clear confirmation.
  */
 @Composable
 fun LogsDialog(
@@ -54,6 +53,8 @@ fun LogsDialog(
     val palette = LocalSerenePalette.current
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var filterErrorsOnly by remember { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -62,13 +63,33 @@ fun LogsDialog(
         }
     }
 
-    val fullText = remember(entries) {
+    LaunchedEffect(confirmClear) {
+        if (confirmClear) {
+            delay(3000L)
+            confirmClear = false
+        }
+    }
+
+    val filteredEntries = remember(entries, filterErrorsOnly) {
+        if (!filterErrorsOnly) {
+            entries
+        } else {
+            entries.filter { line ->
+                line.contains("ERR", ignoreCase = true) ||
+                    line.contains("FAIL", ignoreCase = true) ||
+                    line.contains("WARN", ignoreCase = true) ||
+                    line.contains("CRASH", ignoreCase = true)
+            }
+        }
+    }
+
+    val fullText = remember(filteredEntries) {
         buildString {
             append("serenity ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n")
-            if (entries.isEmpty()) {
+            if (filteredEntries.isEmpty()) {
                 append("(no entries)")
             } else {
-                entries.forEach { append(it).append('\n') }
+                filteredEntries.forEach { append(it).append('\n') }
             }
         }.trimEnd()
     }
@@ -104,37 +125,70 @@ fun LogsDialog(
                         color = palette.textPrimary,
                     )
                 }
-                DialogMiniActionPill(
-                    label = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    onClick = {},
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DialogMiniActionPill(
+                        label = if (filterErrorsOnly) "warn/err" else "all",
+                        onClick = { filterErrorsOnly = !filterErrorsOnly },
+                        accent = if (filterErrorsOnly) palette.warning else palette.textSecondary,
+                        active = filterErrorsOnly,
+                    )
+                    DialogMiniActionPill(
+                        label = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        onClick = null,
+                    )
+                }
             }
 
             DialogInsetCard(
                 contentPadding = 14.dp,
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 140.dp, max = 340.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    if (entries.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.logs_empty).lowercase(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary,
-                        )
-                    } else {
-                        Text(
-                            text = fullText,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                lineHeight = 16.5.sp,
-                            ),
-                            color = palette.textPrimary,
-                        )
+                if (filteredEntries.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.logs_empty).lowercase(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 140.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 140.dp, max = 340.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        item(key = "header") {
+                            Text(
+                                text = "serenity ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                                color = palette.textSecondary,
+                                modifier = Modifier.padding(bottom = 4.dp),
+                            )
+                        }
+                        itemsIndexed(
+                            items = filteredEntries,
+                            key = { index, line -> "$index:${line.hashCode()}" },
+                        ) { _, line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                                color = when {
+                                    line.contains("ERR", ignoreCase = true) ||
+                                        line.contains("FAIL", ignoreCase = true) ||
+                                        line.contains("CRASH", ignoreCase = true) -> palette.danger
+                                    line.contains("WARN", ignoreCase = true) -> palette.warning
+                                    else -> palette.textPrimary
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -151,9 +205,22 @@ fun LogsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DialogFooterGhostButton(
-                        text = stringResource(R.string.action_clear).lowercase(),
+                        text = if (confirmClear) {
+                            "${stringResource(R.string.action_clear).lowercase()}?"
+                        } else {
+                            stringResource(R.string.action_clear).lowercase()
+                        },
                         color = palette.danger,
-                        onClick = { if (entries.isNotEmpty()) onClear() },
+                        onClick = {
+                            if (entries.isNotEmpty()) {
+                                if (confirmClear) {
+                                    confirmClear = false
+                                    onClear()
+                                } else {
+                                    confirmClear = true
+                                }
+                            }
+                        },
                         modifier = Modifier.graphicsLayer { alpha = if (entries.isNotEmpty()) 1f else 0.42f },
                     )
                     DialogFooterGhostButton(

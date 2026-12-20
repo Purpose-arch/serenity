@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,7 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,16 +42,19 @@ fun EditSubscriptionDialog(
     onSave: (title: String, url: String) -> Unit,
 ) {
     val palette = LocalSerenePalette.current
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     var title by remember(subscription.id) { mutableStateOf(subscription.title) }
     var url by remember(subscription.id) { mutableStateOf(subscription.url) }
-    val canSave = title.isNotBlank() && (subscription.url.isBlank() || url.isNotBlank())
+    val urlValid = remember(url, subscription.url) {
+        subscription.url.isBlank() || isValidSubscriptionHttpUrl(url)
+    }
+    val canSave = title.isNotBlank() && urlValid
     val detectedFormat = remember(url) {
         val trimmed = url.trim()
         when {
+            !isValidSubscriptionHttpUrl(trimmed) -> null
             trimmed.startsWith("https://", ignoreCase = true) -> "https"
-            trimmed.startsWith("http://", ignoreCase = true) -> "http"
-            else -> null
+            else -> "http"
         }
     }
 
@@ -81,7 +86,7 @@ fun EditSubscriptionDialog(
                     if (detectedFormat != null) {
                         DialogMiniActionPill(
                             label = detectedFormat,
-                            onClick = {},
+                            onClick = null,
                             accent = palette.accent,
                             active = true,
                         )
@@ -120,8 +125,10 @@ fun EditSubscriptionDialog(
                             DialogMiniActionPill(
                                 label = stringResource(R.string.action_paste).lowercase(),
                                 onClick = {
-                                    clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                                        url = it
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    val text = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                                    if (!text.isNullOrEmpty()) {
+                                        url = text
                                     }
                                 },
                                 accent = palette.accent,

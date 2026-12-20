@@ -4,6 +4,7 @@ import com.serenity.vpn.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,7 +16,8 @@ data class SubscriptionFetchResponse(
 
 /**
  * Fetches remote subscription links with strict timeouts (6s connect / 12s read),
- * bounded body size (4 MiB), explicit 301-308 redirect handling (blocking HTTPS->HTTP downgrade),
+ * bounded body size (4 MiB), SSRF protection (blocks localhost/loopback/RFC1918),
+ * explicit 301-308 redirect handling (blocking HTTPS->HTTP downgrade),
  * and UTF-8 BOM stripping.
  * Never sends HWID over cleartext HTTP or across cross-host redirects.
  */
@@ -24,6 +26,28 @@ object SubscriptionFetcher {
     private const val READ_TIMEOUT_MS = 12_000
     private const val MAX_BODY_BYTES = 4 * 1024 * 1024
     private const val MAX_REDIRECTS = 4
+
+    internal fun isBlockedSsrfHost(rawHost: String): Boolean {
+        val host = rawHost.trim().trim('[', ']').lowercase()
+        if (host.isEmpty()) return true
+        if (host == "localhost" || host.endsWith(".localhost") || host == "0.0.0.0" || host == "::1") {
+            return true
+        }
+        val ipv4Parts = host.split('.')
+        if (ipv4Parts.size == 4 && ipv4Parts.all { it.toIntOrNull() in 0..255 }) {
+            val a = ipv4Parts[0].toInt()
+            val b = ipv4Parts[1].toInt()
+            if (a == 127 || a == 10 || a == 0) return true
+            if (a == 169 && b == 254) return true
+            if (a == 192 && b == 168) return true
+            if (a == 172 && b in 16..31) return true
+            return false
+        }
+        return runCatching {
+            val addr = InetAddress.getByName(host)
+            addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isLinkLocalAddress || addr.isSiteLocalAddress
+        }.getOrDefault(false)
+    }
 
     suspend fun fetch(
         url: String,
@@ -36,6 +60,9 @@ object SubscriptionFetcher {
             val initialHost = currentUrl.host
             require(currentUrl.protocol == "https" || currentUrl.protocol == "http") {
                 "unsupported scheme: ${currentUrl.protocol}"
+            }
+            require(!isBlockedSsrfHost(currentUrl.host)) {
+                "blocked local or private host: ${currentUrl.host}"
             }
 
             var redirects = 0
@@ -67,6 +94,9 @@ object SubscriptionFetcher {
                         if (isHttps && nextUrl.protocol.equals("http", ignoreCase = true)) {
                             error("insecure HTTPS to HTTP redirect blocked")
                         }
+                        require(!isBlockedSsrfHost(nextUrl.host)) {
+                            "blocked redirect to local or private host: ${nextUrl.host}"
+                        }
                         currentUrl = nextUrl
                         redirects++
                         continue
@@ -79,7 +109,7 @@ object SubscriptionFetcher {
                     val headers = LinkedHashMap<String, String>()
                     conn.headerFields.forEach { (key, values) ->
                         if (!key.isNullOrBlank() && !values.isNullOrEmpty()) {
-                            headers[key.lowercase()] = values.first()
+                            headers[key.lowercase()] = values.filterNotNull().joinToString(", ")
                         }
                     }
                     return@runCatching SubscriptionFetchResponse(body = body, headers = headers)
@@ -91,6 +121,33 @@ object SubscriptionFetcher {
         }.onFailure { throwable ->
             if (throwable is kotlinx.coroutines.CancellationException) throw throwable
         }
+    }
+
+    /**
+     * Fetches a subscription URL with one automatic retry using a fresh connection (`Connection: close`)
+     * and extended timeouts. Helps when a direct connection stalls/resets or when an active VPN tunnel
+     * just became ready after a provider block.
+     */
+    suspend fun fetchWithRetry(
+        url: String,
+        sendHwid: Boolean = false,
+        deviceHwid: String? = null,
+        maxRetries: Int = 1,
+        onRetry: ((attempt: Int, reason: String) -> Unit)? = null,
+    ): Result<SubscriptionFetchResponse> {
+        var lastResult = fetch(url = url, sendHwid = sendHwid, deviceHwid = deviceHwid)
+        var attempt = 0
+        while (lastResult.isFailure && attempt < maxRetries) {
+            val error = lastResult.exceptionOrNull()
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            // Do not retry deterministic validation/SSRF errors.
+            if (error is IllegalArgumentException) break
+            attempt++
+            onRetry?.invoke(attempt, error?.message.orEmpty())
+            kotlinx.coroutines.delay(500L * attempt)
+            lastResult = fetch(url = url, sendHwid = sendHwid, deviceHwid = deviceHwid)
+        }
+        return lastResult
     }
 
     private fun readLimited(stream: InputStream, maxBytes: Int): ByteArray {

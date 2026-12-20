@@ -3,10 +3,7 @@ package com.serenity.vpn.ui.components
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
@@ -54,10 +51,12 @@ fun Modifier.fadingEdgeEnd(
         }
 }
 
+private class OverflowRef(var overflowing: Boolean = false)
+
 /**
  * Lightweight drop-in replacement for single- or multi-line [Text] that never shows `...`.
- * Zero animation coroutines allocated per row; offscreen GPU layer activates strictly
- * when text actually overflows its layout width.
+ * Reads overflow state strictly inside the draw phase so there is zero recomposition or
+ * double layout pass when text overflows its container width.
  */
 @Composable
 fun SereneFadingText(
@@ -70,7 +69,7 @@ fun SereneFadingText(
     maxLines: Int = 1,
     fadeWidth: Dp = 22.dp,
 ) {
-    var isOverflowing by remember(text) { mutableStateOf(false) }
+    val overflowRef = remember(text) { OverflowRef(false) }
 
     Text(
         text = text,
@@ -82,13 +81,24 @@ fun SereneFadingText(
         softWrap = maxLines > 1,
         overflow = TextOverflow.Clip,
         onTextLayout = { result ->
-            val next = result.hasVisualOverflow || result.didOverflowWidth
-            if (next != isOverflowing) isOverflowing = next
+            overflowRef.overflowing = result.hasVisualOverflow || result.didOverflowWidth
         },
-        modifier = if (isOverflowing) {
-            modifier.fadingEdgeEnd(width = fadeWidth, strength = 1f)
-        } else {
-            modifier
-        },
+        modifier = modifier
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithCache {
+                val fadePx = fadeWidth.toPx().coerceAtMost(size.width * 0.6f)
+                val startX = (size.width - fadePx).coerceAtLeast(0f)
+                val brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    startX = startX,
+                    endX = size.width,
+                )
+                onDrawWithContent {
+                    drawContent()
+                    if (overflowRef.overflowing && fadePx > 0f && size.width > 0f) {
+                        drawRect(brush = brush, blendMode = BlendMode.DstIn)
+                    }
+                }
+            },
     )
 }

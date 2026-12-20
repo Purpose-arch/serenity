@@ -26,9 +26,6 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Ensure gradlew is executable
-        run: chmod +x gradlew
-
       - name: Download verified libbox.aar (sing-box 1.14.9-lx.56)
         run: |
           mkdir -p app/libs
@@ -56,6 +53,20 @@ jobs:
 
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Run Android Lint
+        run: ./gradlew :app:lintDebug --no-daemon
+
+      - name: Generate Compose stability reports
+        run: ./gradlew :app:compileDebugKotlin -PcomposeReports=true --no-daemon
+
+      - name: Upload Compose stability reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-stability-reports
+          path: app/build/compose_compiler/
+          if-no-files-found: ignore
 
       - name: Build release APK (arm64-v8a)
         env:
@@ -105,7 +116,7 @@ jobs:
         run: |
           CURRENT_TAG="${GITHUB_REF_NAME}"
           OLD_TAGS=$(gh release list --limit 100 --json tagName,isPrerelease \
-            --jq ".[] | select(.isPrerelease == true and .tagName != \"${CURRENT_TAG}\") | .tagName")
+            --jq ".[] | select(.isPrerelease == true and (.tagName | contains(\"beta\")) and .tagName != \"${CURRENT_TAG}\") | .tagName")
           for TAG in $OLD_TAGS; do
             echo "Deleting old beta pre-release: $TAG"
             gh release delete "$TAG" --yes --cleanup-tag || true

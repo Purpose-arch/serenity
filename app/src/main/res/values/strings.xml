@@ -11,18 +11,12 @@
     <string name="status_disconnecting">disconnecting</string>
     <string name="status_disconnected">disconnected</string>
     <string name="status_error">error</string>
-    <string name="status_ready">ready</string>
     <string name="status_loading">loading…</string>
     <string name="status_no_subs">no subs</string>
     <string name="status_auto_count">auto (%1$d)</string>
-    <string name="status_rule_auto">%1$s · auto</string>
 
     <string name="mode_auto">auto</string>
     <string name="mode_manual">manual</string>
-
-    <string name="net_wifi">wi-fi</string>
-    <string name="net_lte">lte</string>
-    <string name="net_portal">portal</string>
     <string name="net_other">net</string>
     <string name="net_all">all</string>
 
@@ -44,7 +38,6 @@
     <string name="servers_empty">no servers yet</string>
     <string name="servers_ms">%1$d ms</string>
     <string name="servers_ms_timeout">timeout</string>
-    <string name="servers_ms_unknown"></string>
     <string name="servers_active_label">selected</string>
     <string name="servers_ping_progress">testing %1$d / %2$d</string>
 
@@ -52,8 +45,6 @@
     <string name="subs_nodes_count">%1$d</string>
     <string name="subs_hwid_on">hwid on</string>
     <string name="subs_hwid_off">hwid off</string>
-    <string name="subs_routing_on">routing on</string>
-    <string name="subs_routing_off">routing off</string>
     <string name="subs_dialog_title">add sub</string>
     <string name="subs_dialog_name_hint">name</string>
     <string name="subs_dialog_payload_hint">link, base64 or uri</string>
@@ -62,21 +53,25 @@
     <string name="subgroup_edit_title">edit group</string>
     <string name="subgroup_name_hint">name</string>
     <string name="subgroup_default_name">group</string>
-    <string name="subgroup_scope_label">network</string>
     <string name="subgroup_mode_label">countries</string>
     <string name="subgroup_countries_include">include</string>
     <string name="subgroup_countries_exclude">exclude</string>
     <string name="subgroup_keywords_hint">keywords</string>
     <string name="subgroup_keywords_include_hint">include keywords</string>
     <string name="subgroup_keywords_exclude_hint">exclude keywords</string>
+    <string name="subgroup_regex_include_hint">include regex (optional)</string>
+    <string name="subgroup_regex_exclude_hint">exclude regex (optional)</string>
     <string name="subgroup_protocols_label">protocols</string>
+    <string name="subgroup_protocols_exclude_label">exclude protocols</string>
     <string name="subgroup_subs_label">subs</string>
-    <string name="subgroup_preview_count">%1$d / %2$d</string>
     <string name="subgroup_kind_static">filters</string>
     <string name="subgroup_kind_dynamic">auto top</string>
     <string name="subgroup_dynamic_title">dynamic top</string>
     <string name="subgroup_dynamic_percent">top share</string>
-    <string name="subgroup_dynamic_nodes_count">~%1$d nodes</string>
+    <plurals name="subgroup_dynamic_nodes_count">
+        <item quantity="one">~%1$d node</item>
+        <item quantity="other">~%1$d nodes</item>
+    </plurals>
     <string name="subgroup_dynamic_schedule">rebuild</string>
     <string name="subgroup_sched_twice_daily">morning &amp; evening</string>
     <string name="subgroup_sched_daily">once a day</string>
@@ -104,10 +99,8 @@
     <string name="settings_ipv6_on">on</string>
     <string name="settings_tun_mtu">mtu</string>
     <string name="settings_rules_info">.srs: %1$d (24h)</string>
-    <string name="settings_bypass_section">bypass</string>
     <string name="settings_app_exclusions">apps</string>
     <string name="settings_battery_disable">ignore battery limits</string>
-    <string name="settings_battery_unrestricted">battery unrestricted</string>
     <string name="settings_display_rules">server names</string>
 
     <string name="display_title">server names</string>
@@ -154,7 +147,10 @@
     <string name="banner_preset_added">preset added</string>
     <string name="banner_fetch_error">error: %1$s</string>
     <string name="banner_no_valid_nodes">no nodes</string>
-    <string name="banner_nodes_added">+%1$d nodes</string>
+    <plurals name="banner_nodes_added">
+        <item quantity="one">+%1$d node</item>
+        <item quantity="other">+%1$d nodes</item>
+    </plurals>
     <string name="banner_nodes_added_skipped">+%1$d (skip %2$d)</string>
     <string name="banner_refresh_error">error: %1$s</string>
     <string name="banner_refresh_empty">empty response</string>
@@ -197,11 +193,9 @@
     <string name="action_refresh_all">refresh all</string>
     <string name="subs_edit_title">edit sub</string>
     <string name="subs_expires">expires %1$s</string>
-    <string name="subs_updated_at">updated %1$s</string>
     <string name="settings_logs">logs</string>
     <string name="settings_version">version</string>
     <string name="logs_title">logs</string>
     <string name="logs_empty">no events yet</string>
-    <string name="logs_copied">logs copied</string>
     <string name="home_add_sub_hint">tap to add your first subscription</string>
 </resources>

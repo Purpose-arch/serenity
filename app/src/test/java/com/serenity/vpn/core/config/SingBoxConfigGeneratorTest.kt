@@ -37,7 +37,7 @@ class SingBoxConfigGeneratorTest {
 
         assertTrue(json.contains("\"stack\":\"gvisor\""))
         assertTrue(json.contains("\"level\":\"info\""))
-        assertTrue(json.contains("\"independent_cache\":true"))
+        assertFalse(json.contains("\"independent_cache\""))
         assertTrue(json.contains("\"type\":\"https\",\"server\":\"1.1.1.1\""))
         assertFalse(json.contains("\"remote-dns-backup\""))
         assertTrue(json.contains("\"interrupt_exist_connections\":false"))

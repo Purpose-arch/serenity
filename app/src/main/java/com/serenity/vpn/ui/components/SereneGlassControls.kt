@@ -52,6 +52,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -62,6 +68,14 @@ import com.serenity.vpn.theme.SereneTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+
+private val GlassPillFillDark = Color(0x3DFFFFFF)
+private val GlassPillRimTopDark = Color(0x42FFFFFF)
+private val GlassPillRimTopLight = Color(0x18000000)
+private val GlassPillRimBottomDark = Color(0x14FFFFFF)
+private val GlassPillRimBottomLight = Color(0x14000000)
+private val GlassSwitchThumbRimBottom = Color(0x22000000)
+private val GlassPrimaryRimTop = Color(0x66FFFFFF)
 
 /**
  * Draggable Liquid Glass segmented control.
@@ -153,7 +167,9 @@ fun <T> SereneLiquidSegmentedControl(
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) {
-                                    releasedNormally = true
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val slopY = 24.dp.toPx()
+                                    releasedNormally = change.position.y in -slopY..(h + slopY)
                                     break
                                 }
                                 if (!moved && abs(change.position.x - startX) > dragSlopPx) {
@@ -218,9 +234,9 @@ fun <T> SereneLiquidSegmentedControl(
                         )
                         .sereneGlass(
                             shape = SereneShapes.Capsule,
-                            fillColor = if (palette.isDark) Color(0x3DFFFFFF) else Color(0xFFFFFFFF),
-                            rimTop = if (palette.isDark) Color(0x42FFFFFF) else Color(0x18000000),
-                            rimBottom = if (palette.isDark) Color(0x14FFFFFF) else Color(0x14000000),
+                            fillColor = if (palette.isDark) GlassPillFillDark else Color(0xFFFFFFFF),
+                            rimTop = if (palette.isDark) GlassPillRimTopDark else GlassPillRimTopLight,
+                            rimBottom = if (palette.isDark) GlassPillRimBottomDark else GlassPillRimBottomLight,
                             rimWidth = 0.7.dp,
                             specularTopAlpha = if (palette.isDark) 0.10f else 0.04f,
                         ),
@@ -246,7 +262,11 @@ fun <T> SereneLiquidSegmentedControl(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
+                            .semantics {
+                                role = Role.Tab
+                                this.selected = isActive
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         SereneFadingText(
@@ -307,6 +327,10 @@ fun SereneGlassSwitch(
     Box(
         modifier = modifier
             .size(width = 52.dp, height = 30.dp)
+            .semantics {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+            }
             .clip(SereneShapes.Capsule)
             .background(trackColor, SereneShapes.Capsule)
             .pointerInput(Unit) {
@@ -319,7 +343,10 @@ fun SereneGlassSwitch(
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
-                                if (!change.isConsumed) {
+                                val slop = 24.dp.toPx()
+                                val inBounds = change.position.x in -slop..(size.width + slop) &&
+                                    change.position.y in -slop..(size.height + slop)
+                                if (!change.isConsumed && inBounds) {
                                     releasedNormally = true
                                     change.consume()
                                 }
@@ -352,7 +379,7 @@ fun SereneGlassSwitch(
                     shape = SereneShapes.Capsule,
                     fillColor = Color.White,
                     rimTop = Color.White,
-                    rimBottom = Color(0x22000000),
+                    rimBottom = GlassSwitchThumbRimBottom,
                     rimWidth = 0.5.dp,
                     specularTopAlpha = 0.16f,
                 ),
@@ -386,9 +413,17 @@ fun SereneGlassCheckbox(
         label = "CheckScale",
     )
 
+    val checkPath = remember { Path() }
+    val segmentPath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
+
     Box(
         modifier = modifier
             .size(24.dp)
+            .semantics {
+                role = Role.Checkbox
+                toggleableState = ToggleableState(checked)
+            }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -400,7 +435,6 @@ fun SereneGlassCheckbox(
                 rimBottom = if (checked) palette.accent else palette.textSecondary.copy(alpha = 0.35f),
                 rimWidth = 1.2.dp,
                 specularTopAlpha = if (checked) 0.12f else 0f,
-                drawTopHairline = false,
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -411,17 +445,15 @@ fun SereneGlassCheckbox(
     ) {
         if (progress > 0.01f) {
             Canvas(modifier = Modifier.size(13.dp)) {
-                val path = Path().apply {
-                    moveTo(size.width * 0.16f, size.height * 0.52f)
-                    lineTo(size.width * 0.41f, size.height * 0.78f)
-                    lineTo(size.width * 0.85f, size.height * 0.24f)
-                }
-                val pm = PathMeasure()
-                pm.setPath(path, false)
-                val out = Path()
-                pm.getSegment(0f, pm.length * progress, out, true)
+                checkPath.reset()
+                checkPath.moveTo(size.width * 0.16f, size.height * 0.52f)
+                checkPath.lineTo(size.width * 0.41f, size.height * 0.78f)
+                checkPath.lineTo(size.width * 0.85f, size.height * 0.24f)
+                pathMeasure.setPath(checkPath, false)
+                segmentPath.reset()
+                pathMeasure.getSegment(0f, pathMeasure.length * progress, segmentPath, true)
                 drawPath(
-                    path = out,
+                    path = segmentPath,
                     color = Color.White,
                     style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
@@ -438,6 +470,7 @@ fun SereneGlassPrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     containerColor: Color = LocalSerenePalette.current.accent,
     contentColor: Color = Color.White,
 ) {
@@ -445,7 +478,10 @@ fun SereneGlassPrimaryButton(
     Box(
         modifier = modifier
             .height(SereneTokens.IconButtonSize)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .semantics { role = Role.Button }
             .sereneTactileCapsule(
+                enabled = enabled,
                 shape = SereneShapes.Capsule,
                 pressScale = 1.12f,
                 maxDragDp = 8f,
@@ -455,15 +491,15 @@ fun SereneGlassPrimaryButton(
             .sereneGlass(
                 shape = SereneShapes.Capsule,
                 fillColor = containerColor,
-                rimTop = Color(0x66FFFFFF),
-                rimBottom = Color(0x14000000),
+                rimTop = GlassPrimaryRimTop,
+                rimBottom = GlassPillRimBottomLight,
                 rimWidth = 0.65.dp,
                 specularTopAlpha = 0.12f,
-                drawTopHairline = false,
             )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
+                enabled = enabled,
                 onClick = onClick,
             )
             .padding(horizontal = 24.dp),

@@ -29,10 +29,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -145,6 +150,7 @@ internal fun DialogInsetTextField(
         animationSpec = SereneMotion.ColorTween,
         label = "DialogFieldBg",
     )
+    val focusRequester = remember { FocusRequester() }
     val resolvedStyle = (textStyle ?: MaterialTheme.typography.bodyMedium).copy(
         color = palette.textPrimary,
     )
@@ -156,6 +162,10 @@ internal fun DialogInsetTextField(
             .clip(SereneDialogTokens.FieldShape)
             .background(bg, SereneDialogTokens.FieldShape)
             .border(if (focused || isError) 1.dp else 0.65.dp, border, SereneDialogTokens.FieldShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { runCatching { focusRequester.requestFocus() } }
             .padding(horizontal = 14.dp, vertical = if (singleLine) 11.dp else 12.dp),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -188,6 +198,7 @@ internal fun DialogInsetTextField(
                 keyboardActions = keyboardActions,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRequester(focusRequester)
                     .onFocusChanged { focused = it.isFocused },
             )
         }
@@ -198,18 +209,99 @@ internal fun DialogInsetTextField(
 }
 
 /**
+ * [androidx.compose.ui.text.input.TextFieldValue] variant for cursor-aware insertion
+ * (e.g., template variable chips in cleanup & badge rule editors).
+ */
+@Composable
+internal fun DialogInsetTextFieldValue(
+    value: androidx.compose.ui.text.input.TextFieldValue,
+    onValueChange: (androidx.compose.ui.text.input.TextFieldValue) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true,
+    minHeight: Dp = 44.dp,
+    maxLines: Int = if (singleLine) 1 else 5,
+    isError: Boolean = false,
+    accentColor: Color? = null,
+    textStyle: TextStyle? = null,
+) {
+    val palette = LocalSerenePalette.current
+    var focused by remember { mutableStateOf(false) }
+    val activeAccent = if (isError) palette.danger else accentColor ?: palette.accent
+    val border by animateColorAsState(
+        targetValue = when {
+            isError -> palette.danger.copy(alpha = 0.75f)
+            focused -> activeAccent.copy(alpha = 0.72f)
+            else -> palette.rimTop.copy(alpha = if (palette.isDark) 0.40f else 0.65f)
+        },
+        animationSpec = SereneMotion.ColorTween,
+        label = "DialogFieldValueBorder",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (palette.isDark) {
+            if (focused) palette.background.copy(alpha = 0.65f) else palette.background.copy(alpha = 0.42f)
+        } else {
+            if (focused) Color.White else Color.White.copy(alpha = 0.72f)
+        },
+        animationSpec = SereneMotion.ColorTween,
+        label = "DialogFieldValueBg",
+    )
+    val focusRequester = remember { FocusRequester() }
+    val resolvedStyle = (textStyle ?: MaterialTheme.typography.bodyMedium).copy(color = palette.textPrimary)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeight)
+            .clip(SereneDialogTokens.FieldShape)
+            .background(bg, SereneDialogTokens.FieldShape)
+            .border(if (focused || isError) 1.dp else 0.65.dp, border, SereneDialogTokens.FieldShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { runCatching { focusRequester.requestFocus() } }
+            .padding(horizontal = 14.dp, vertical = if (singleLine) 11.dp else 12.dp),
+        verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            if (value.text.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = resolvedStyle.copy(color = palette.textSecondary.copy(alpha = 0.72f)),
+                    maxLines = if (singleLine) 1 else 2,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = singleLine,
+                maxLines = maxLines,
+                textStyle = resolvedStyle,
+                cursorBrush = SolidColor(activeAccent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { focused = it.isFocused },
+            )
+        }
+    }
+}
+
+/**
  * Tactile mini pill action inside dialog headers or text fields (e.g., paste, clear, reset).
  */
 @Composable
 internal fun DialogMiniActionPill(
     label: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     accent: Color? = null,
     active: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val palette = LocalSerenePalette.current
     val resolvedAccent = accent ?: palette.accent
+    val isInteractive = onClick != null && enabled
     val bg by animateColorAsState(
         targetValue = if (active) resolvedAccent.copy(alpha = 0.20f) else palette.surfaceRow.copy(alpha = 0.85f),
         animationSpec = SereneMotion.ColorTween,
@@ -227,11 +319,17 @@ internal fun DialogMiniActionPill(
     )
     Box(
         modifier = modifier
-            .sereneTactileCapsule(
-                shape = SereneShapes.Capsule,
-                pressScale = 1.07f,
-                glowColor = resolvedAccent,
-                glowAlpha = 0.16f,
+            .then(
+                if (isInteractive) {
+                    Modifier.sereneTactileCapsule(
+                        shape = SereneShapes.Capsule,
+                        pressScale = 1.07f,
+                        glowColor = resolvedAccent,
+                        glowAlpha = 0.16f,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .sereneRowSurface(
                 shape = SereneShapes.Capsule,
@@ -239,11 +337,21 @@ internal fun DialogMiniActionPill(
                 borderColor = border,
                 borderWidth = 0.65.dp,
             )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .semantics { role = Role.Button }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = enabled,
+                            onClick = onClick,
+                        )
+                } else {
+                    Modifier
+                },
             )
+            .graphicsLayer { alpha = if (enabled) 1f else 0.48f }
             .padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

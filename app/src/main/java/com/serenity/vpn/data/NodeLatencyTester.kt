@@ -1,5 +1,6 @@
 package com.serenity.vpn.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -86,11 +87,19 @@ object NodeLatencyTester {
         val httpPath: String,
     )
 
+    /**
+     * Timing-only SSLSocketFactory used strictly when `strictCertVerify == false`
+     * (REALITY masquerade domains, literal IPs, or nodes with explicit allowInsecure=true).
+     * Standard verified TLS nodes always use [SSLSocketFactory.getDefault].
+     */
     private val timingSslFactory: SSLSocketFactory? by lazy {
         runCatching {
             val trustAll = arrayOf<TrustManager>(
+                @SuppressLint("CustomX509TrustManager")
                 object : X509TrustManager {
+                    @SuppressLint("TrustAllX509TrustManager")
                     override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) = Unit
+                    @SuppressLint("TrustAllX509TrustManager")
                     override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) = Unit
                     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
                 },
@@ -125,9 +134,9 @@ object NodeLatencyTester {
 
         fun maybeEmit(force: Boolean = false) {
             val callback = onProgress ?: return
-            val now = System.currentTimeMillis()
+            val now = android.os.SystemClock.elapsedRealtime()
             val prev = lastEmitMs.get()
-            if (!force && now - prev < PROGRESS_INTERVAL_MS) return
+            if (!force && prev > 0L && now - prev < PROGRESS_INTERVAL_MS) return
             if (!emitting.compareAndSet(false, true)) return
             try {
                 lastEmitMs.set(now)
@@ -137,9 +146,30 @@ object NodeLatencyTester {
             }
         }
 
-        // Only TCP-capable nodes should be probed via TCP/TLS sockets.
+        // Probe UDP-only protocols (Hysteria2 / TUIC) via lightweight DNS + UDP datagram check
+        // so groups containing only QUIC nodes don't return an empty latency map.
+        val udpNodes = uniqueNodes.filter { isUdpOnlyProtocol(it.protocol) }
         val tcpNodes = uniqueNodes.filter { !isUdpOnlyProtocol(it.protocol) }
-        if (tcpNodes.isEmpty()) return@withContext emptyMap()
+        if (udpNodes.isNotEmpty()) {
+            coroutineScope {
+                udpNodes.map { node ->
+                    async {
+                        semaphore.withPermit {
+                            currentCoroutineContext().ensureActive()
+                            val rtt = probeUdpReachability(node, physicalNetwork, timeoutMs)
+                            if (rtt != null && rtt > 0) {
+                                results[node.nodeId] = rtt
+                                maybeEmit(force = false)
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+        if (tcpNodes.isEmpty()) {
+            maybeEmit(force = true)
+            return@withContext HashMap(results)
+        }
 
         // Pre-resolve unique hosts in parallel with per-host timeout.
         val uniqueHosts = tcpNodes
@@ -292,6 +322,40 @@ object NodeLatencyTester {
 
     private fun isUdpOnlyProtocol(protocol: NodeProtocol): Boolean =
         protocol == NodeProtocol.HYSTERIA2 || protocol == NodeProtocol.TUIC
+
+    /**
+     * Best-effort pre-tunnel probe for QUIC-based protocols (`HYSTERIA2`, `TUIC`).
+     * Uses a minimal QUIC Initial-like UDP datagram on the physical network to measure
+     * round-trip timing when the server replies; full authenticated RTT is refreshed by
+     * `libbox` once the tunnel is active.
+     */
+    private fun probeUdpReachability(
+        node: Node,
+        physicalNetwork: Network?,
+        timeoutMs: Int,
+    ): Int? = runCatching {
+        val host = node.server.trim()
+        val port = node.port
+        if (host.isBlank() || port !in 1..65535) return@runCatching null
+        val startNs = System.nanoTime()
+        val address = resolvePublicAddress(host, physicalNetwork) ?: return@runCatching null
+        java.net.DatagramSocket().use { socket ->
+            physicalNetwork?.bindSocket(socket)
+            socket.soTimeout = timeoutMs.coerceIn(400, 1_500)
+            socket.connect(InetSocketAddress(address, port))
+            val probe = ByteArray(16).apply { this[0] = 0xC0.toByte() }
+            val packet = java.net.DatagramPacket(probe, probe.size)
+            socket.send(packet)
+            val reply = ByteArray(64)
+            val replyPacket = java.net.DatagramPacket(reply, reply.size)
+            try {
+                socket.receive(replyPacket)
+            } catch (_: java.net.SocketTimeoutException) {
+                return@runCatching null
+            }
+            ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
+        }
+    }.getOrNull()
 
     private fun findPhysicalNetwork(context: Context): Network? =
         context.getSystemService(ConnectivityManager::class.java)?.let {
@@ -477,7 +541,7 @@ object NodeLatencyTester {
         out.write(request.toByteArray(Charsets.US_ASCII))
         out.flush()
         val input = ssl.inputStream
-        val buf = ByteArray(64)
+        val buf = ByteArray(256)
         var readTotal = 0
         while (readTotal < buf.size) {
             val n = input.read(buf, readTotal, buf.size - readTotal)
@@ -499,7 +563,7 @@ object NodeLatencyTester {
         val spaceIdx = statusLine.indexOf(' ')
         if (spaceIdx < 0 || spaceIdx + 4 > statusLine.length) return false
         val code = statusLine.substring(spaceIdx + 1, spaceIdx + 4).toIntOrNull() ?: return false
-        return code !in 502..504 && code !in 520..526
+        return code != 403 && code != 429 && code !in 500..504 && code !in 520..526
     }
 
     private fun resolvePublicAddress(host: String, physicalNetwork: Network?): InetAddress? {
@@ -533,11 +597,8 @@ object NodeLatencyTester {
     private fun isPrivateLan(addr: InetAddress): Boolean =
         addr.isSiteLocalAddress || addr.isLinkLocalAddress
 
-    private fun isLiteralIp(host: String): Boolean {
-        val ipv4 = host.split(".")
-        if (ipv4.size == 4 && ipv4.all { it.toIntOrNull() in 0..255 }) return true
-        return host.contains(":")
-    }
+    private fun isLiteralIp(host: String): Boolean =
+        com.serenity.vpn.vpn.AndroidNetworkHelper.isIpLiteral(host)
 
     private fun isValidSniHost(host: String): Boolean {
         if (host.isBlank() || host.length > 253) return false

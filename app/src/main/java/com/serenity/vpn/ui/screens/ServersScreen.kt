@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +60,9 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
@@ -94,9 +99,6 @@ fun ServersScreen(
     selectionMode: SelectionMode,
     manualNodeId: String?,
     isTestingLatency: Boolean,
-    liveLatencies: Map<String, Int> = emptyMap(),
-    pingProgress: Pair<Int, Int>? = null,
-    displaySettings: NodeDisplaySettings = NodeDisplaySettings(),
     onSetSelectionMode: (SelectionMode) -> Unit,
     onSelectNode: (String) -> Unit,
     onPinGroup: (String?) -> Unit,
@@ -104,6 +106,9 @@ fun ServersScreen(
     onDeleteGroup: (String) -> Unit,
     onPingNodes: (List<Node>) -> Unit,
     modifier: Modifier = Modifier,
+    liveLatencies: Map<String, Int> = emptyMap(),
+    pingProgress: Pair<Int, Int>? = null,
+    displaySettings: NodeDisplaySettings = NodeDisplaySettings(),
 ) {
     val palette = LocalSerenePalette.current
     val haptics = LocalHapticFeedback.current
@@ -118,14 +123,21 @@ fun ServersScreen(
     var wasTestingLatency by remember { mutableStateOf(false) }
     var scrollTopPendingAfterTest by remember { mutableStateOf(false) }
     LaunchedEffect(isTestingLatency) {
-        if (isTestingLatency && !wasTestingLatency) {
+        if (!isTestingLatency && wasTestingLatency) {
             scrollTopPendingAfterTest = true
-            listState.animateScrollToItem(0)
-        } else if (!isTestingLatency && wasTestingLatency) {
-            scrollTopPendingAfterTest = true
-            listState.animateScrollToItem(0)
         }
         wasTestingLatency = isTestingLatency
+    }
+
+    val nodeIdSignature = remember(nodes) {
+        nodes.asSequence().map { it.nodeId }.sorted().joinToString("|").hashCode()
+    }
+    var previousNodeSignature by remember { androidx.compose.runtime.mutableIntStateOf(nodeIdSignature) }
+    LaunchedEffect(nodeIdSignature) {
+        if (nodeIdSignature != previousNodeSignature) {
+            autoPingedGroups = emptySet()
+            previousNodeSignature = nodeIdSignature
+        }
     }
 
     val plusRotation by animateFloatAsState(
@@ -145,14 +157,14 @@ fun ServersScreen(
         }
     }
     val groupNodes = evaluation?.matched ?: uniqueNodes
-    val visibleNodes = remember(groupNodes, isTestingLatency, manualNodeId) {
+    val visibleNodes = remember(groupNodes, liveLatencies, isTestingLatency, manualNodeId) {
         val healthy = groupNodes.filter { node ->
-            val ms = node.latencyMs
+            val ms = liveLatencies[node.nodeId] ?: node.latencyMs
             isTestingLatency || ms == null || ms > 0 || node.nodeId == manualNodeId
         }
         val source = if (healthy.isNotEmpty() || groupNodes.isEmpty()) healthy else groupNodes
         source.sortedBy { node ->
-            val ms = node.latencyMs
+            val ms = liveLatencies[node.nodeId] ?: node.latencyMs
             if (ms != null && ms > 0) ms else Int.MAX_VALUE
         }
     }
@@ -254,6 +266,7 @@ fun ServersScreen(
                     Box(
                         modifier = Modifier
                             .size(SereneTokens.IconButtonSize)
+                            .semantics(mergeDescendants = true) { role = Role.Button }
                             .sereneTactileCapsule(
                                 shape = SereneShapes.Capsule,
                                 pressScale = 1.09f,
@@ -284,6 +297,7 @@ fun ServersScreen(
                 Box(
                     modifier = Modifier
                         .size(SereneTokens.IconButtonSize)
+                        .semantics(mergeDescendants = true) { role = Role.Button }
                         .onGloballyPositioned { coords ->
                             plusButtonBounds = coords.boundsInRoot()
                         }
@@ -396,7 +410,13 @@ fun ServersScreen(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            val heroDisplay = remember(selectedNode, displaySettings) {
+                            val heroDisplay = remember(
+                                selectedNode.nodeId,
+                                selectedNode.name,
+                                selectedNode.protocol,
+                                selectedNode.countryCode,
+                                displaySettings,
+                            ) {
                                 NodeDisplayFormatter.format(selectedNode, displaySettings)
                             }
                             SmoothRollingText(
@@ -459,20 +479,20 @@ fun ServersScreen(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = SereneTokens.ScreenPaddingH, vertical = 6.dp),
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = SereneTokens.ScreenPaddingH, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
         ) {
-            SubgroupPill(
-                label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
-                selected = pinnedGroupId == null,
-                onClick = { onPinGroup(null) },
-                onLongClick = {},
-            )
-            groups.forEach { group ->
+            item(key = "__all__") {
+                SubgroupPill(
+                    label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
+                    selected = pinnedGroupId == null,
+                    onClick = { onPinGroup(null) },
+                    onLongClick = {},
+                )
+            }
+            items(groups, key = { it.id }) { group ->
                 val count = groupCounts[group.id] ?: 0
                 SubgroupPill(
                     label = "${group.name.lowercase()} ($count)",
@@ -616,7 +636,7 @@ fun ServersScreen(
                                     scaleY = flagScale
                                 },
                             )
-                            val rowDisplay = remember(node, displaySettings) {
+                            val rowDisplay = remember(node.nodeId, node.name, node.protocol, node.countryCode, displaySettings) {
                                 NodeDisplayFormatter.format(node, displaySettings)
                             }
                             Column(

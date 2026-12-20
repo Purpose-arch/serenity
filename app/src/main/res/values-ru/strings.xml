@@ -11,18 +11,12 @@
     <string name="status_disconnecting">отключение</string>
     <string name="status_disconnected">отключено</string>
     <string name="status_error">ошибка</string>
-    <string name="status_ready">готово</string>
     <string name="status_loading">загрузка…</string>
     <string name="status_no_subs">нет подписок</string>
     <string name="status_auto_count">авто (%1$d)</string>
-    <string name="status_rule_auto">%1$s · авто</string>
 
     <string name="mode_auto">авто</string>
     <string name="mode_manual">вручную</string>
-
-    <string name="net_wifi">wi-fi</string>
-    <string name="net_lte">lte</string>
-    <string name="net_portal">портал</string>
     <string name="net_other">сеть</string>
     <string name="net_all">все</string>
 
@@ -44,7 +38,6 @@
     <string name="servers_empty">нет серверов</string>
     <string name="servers_ms">%1$d мс</string>
     <string name="servers_ms_timeout">таймаут</string>
-    <string name="servers_ms_unknown"></string>
     <string name="servers_active_label">выбран</string>
     <string name="servers_ping_progress">замер %1$d / %2$d</string>
 
@@ -52,8 +45,6 @@
     <string name="subs_nodes_count">%1$d</string>
     <string name="subs_hwid_on">hwid вкл</string>
     <string name="subs_hwid_off">hwid выкл</string>
-    <string name="subs_routing_on">роутинг вкл</string>
-    <string name="subs_routing_off">роутинг выкл</string>
     <string name="subs_dialog_title">добавить</string>
     <string name="subs_dialog_name_hint">название</string>
     <string name="subs_dialog_payload_hint">ссылка, base64 или uri</string>
@@ -62,21 +53,27 @@
     <string name="subgroup_edit_title">группа</string>
     <string name="subgroup_name_hint">название</string>
     <string name="subgroup_default_name">группа</string>
-    <string name="subgroup_scope_label">сеть</string>
     <string name="subgroup_mode_label">страны</string>
     <string name="subgroup_countries_include">включить</string>
     <string name="subgroup_countries_exclude">исключить</string>
     <string name="subgroup_keywords_hint">слова</string>
     <string name="subgroup_keywords_include_hint">включить слова</string>
     <string name="subgroup_keywords_exclude_hint">исключить слова</string>
+    <string name="subgroup_regex_include_hint">regex включения (необязательно)</string>
+    <string name="subgroup_regex_exclude_hint">regex исключения (необязательно)</string>
     <string name="subgroup_protocols_label">протоколы</string>
+    <string name="subgroup_protocols_exclude_label">исключить протоколы</string>
     <string name="subgroup_subs_label">подписки</string>
-    <string name="subgroup_preview_count">%1$d / %2$d</string>
     <string name="subgroup_kind_static">фильтры</string>
     <string name="subgroup_kind_dynamic">авто топ</string>
     <string name="subgroup_dynamic_title">динамический топ</string>
     <string name="subgroup_dynamic_percent">размер топа</string>
-    <string name="subgroup_dynamic_nodes_count">~%1$d нод</string>
+    <plurals name="subgroup_dynamic_nodes_count">
+        <item quantity="one">~%1$d узел</item>
+        <item quantity="few">~%1$d узла</item>
+        <item quantity="many">~%1$d узлов</item>
+        <item quantity="other">~%1$d узлов</item>
+    </plurals>
     <string name="subgroup_dynamic_schedule">пересборка</string>
     <string name="subgroup_sched_twice_daily">утром и вечером</string>
     <string name="subgroup_sched_daily">раз в день</string>
@@ -104,10 +101,8 @@
     <string name="settings_ipv6_on">вкл</string>
     <string name="settings_tun_mtu">mtu</string>
     <string name="settings_rules_info">.srs: %1$d (24ч)</string>
-    <string name="settings_bypass_section">обход</string>
     <string name="settings_app_exclusions">приложения</string>
     <string name="settings_battery_disable">без ограничений батареи</string>
-    <string name="settings_battery_unrestricted">фон без ограничений</string>
     <string name="settings_display_rules">имена серверов</string>
 
     <string name="display_title">имена серверов</string>
@@ -154,7 +149,12 @@
     <string name="banner_preset_added">пресет добавлен</string>
     <string name="banner_fetch_error">ошибка: %1$s</string>
     <string name="banner_no_valid_nodes">нет нод</string>
-    <string name="banner_nodes_added">+%1$d нод</string>
+    <plurals name="banner_nodes_added">
+        <item quantity="one">+%1$d узел</item>
+        <item quantity="few">+%1$d узла</item>
+        <item quantity="many">+%1$d узлов</item>
+        <item quantity="other">+%1$d узлов</item>
+    </plurals>
     <string name="banner_nodes_added_skipped">+%1$d (пропущено %2$d)</string>
     <string name="banner_refresh_error">ошибка: %1$s</string>
     <string name="banner_refresh_empty">пустой ответ</string>
@@ -197,11 +197,9 @@
     <string name="action_refresh_all">обновить все</string>
     <string name="subs_edit_title">подписка</string>
     <string name="subs_expires">до %1$s</string>
-    <string name="subs_updated_at">обновлено %1$s</string>
     <string name="settings_logs">логи</string>
     <string name="settings_version">версия</string>
     <string name="logs_title">логи</string>
     <string name="logs_empty">пока нет событий</string>
-    <string name="logs_copied">логи скопированы</string>
     <string name="home_add_sub_hint">нажмите, чтобы добавить подписку</string>
 </resources>

@@ -1,25 +1,34 @@
-# SereneVPN (`Serenity`) — Мастер-план архитектуры и реализации (v2 + актуальный статус)
+# SereneVPN (`Serenity`) — Мастер-план архитектуры и реализации (актуализировано 20 декабря 2026)
 
-> Обновлено 18 декабря 2026 года по результатам аудита репозитория `Serenity`.
+> Актуализировано по реальному состоянию репозитория `Serenity`.
 
-## Сводка статуса по фазам
+## Архитектурный обзор
 
-| Фаза | Статус | Что уже в репозитории | Что осталось |
-|---|---|---|---|
-| **1. Каркас и `Serene Design Code`** | Выполнено | `compileSdk`/`targetSdk = 35`, `minSdk = 26`, JVM `17`, `arm64-v8a`, `R8` + `shrinkResources`, `useLegacyPackaging = false`, `allowBackup="false"`, `data_extraction_rules.xml`, изоляция `:bg` в `SerenityApp`, 4 вкладки, все `.kt` `< 800` строк (макс. `334`) | `Baseline Profile` + `Startup Profile`, подключение `Compose` stability report в CI |
-| **2. `:bg` и `libbox 1.14+`** | Частично | `SereneVpnService` (`specialUse`), `startForeground()` первым шагом, `CrashLoopBreaker` (`3/60s`), `VpnLifecycleLog`, `onRevoke()`, `onTrimMemory`, `ACTION_SCREEN_OFF/ON`, MTU fallback из `last_active_config.json`, `tile_state.txt` | Подключить реальный `app/libs/libbox.aar` (`sing-box 1.14+`) вместо `StubVpnCoreBridge`, `GOMEMLIMIT=96MiB`, `DefaultNetworkMonitor` → `CommandClient` |
-| **3. Парсер, мигратор и `.srs`** | Частично | `SubscriptionParser` (URI/base64, карантин битых нод, `nodeId`, метаданные/`hwid`), `SingBoxMigrator` (`1.8–1.11` → `1.14+`), `RuleSetValidator` (`>= 1024B` + `SRS` magic), `SubscriptionFetcher` (`6s`/`12s`, `hwid` opt-in) | Добавить вшитые `app/src/main/assets/rules/*.srs`, `WorkManager` (обновление раз в `12ч`), retry через туннель, парсеры `Xray` JSON и `Clash/Mihomo` YAML |
-| **4. Подгруппы и 4 экрана** | Выполнено (с базовым хранилищем) | `NodeGroupEngine`, `CompiledNodeGroupRule`, `CountryDictionary`, `2500ms` debounce в `DefaultNetworkMonitor`, `HomeScreen`, `ServersScreen`, `SubscriptionsScreen`, `SettingsScreen` (добавлены MTU `1500`, `private dns конфликт`, язык `авто/ru/en`, статус `.srs`) | `Room` (WAL) + `DataStore` вместо `SerenityStore` (атомарный JSON), QR-сканер (`CAMERA`), импорт из файла/буфера, живое переключение локали по `AppLanguage` |
-| **5. Плитка, виджет, CI и `README.md`** | Частично | `SereneTileService` (`600ms` дебаунс, чтение `tile_state.txt` и проверка наличия подписок), `README.md` с честной таблицей ограничений без root, `.github/workflows/android-ci.yml` (`SHA-256`, релиз по `v*`) | `Glance`-виджеты `2x1` и `4x1`, отдельный прозрачный `VpnPermissionActivity` для плитки, локальная сборка/тесты с Android SDK |
+- **Ядро:** реальный `app/libs/libbox.aar` (`sing-box-lx 1.14.9-lx.56`), работающий в изолированном процессе `:bg` (`SereneVpnService`).
+- **Ленивая загрузка в UI:** `LibboxBridgeLoader.isLibboxPresent()` использует `Class.forName(..., initialize = false)`, поэтому `libbox.so` не загружается в UI-процесс на холодном старте.
+- **Память Go:** задаётся `GOMEMLIMIT=96MiB` перед `Libbox.setup()`.
+- **Платформа:** `compileSdk`/`targetSdk = 35`, `minSdk = 26`, JVM `17`, `arm64-v8a`, `R8` + `shrinkResources`, `useLegacyPackaging = false`, `allowBackup="false"`, `data_extraction_rules.xml` + `full_backup_rules.xml`.
+- **Объём кодовой базы:** ~18 000 строк Kotlin (`app/src/main/java`), модульное разделение по пакетам `core/`, `data/`, `theme/`, `ui/`, `vpn/`.
 
-## Внесённые исправления (18 декабря 2026)
+## Статус по подсистемам
 
-- **`SettingsScreen.kt`:** добавлен дискретный вариант TUN MTU **`1500`**, однострочный статус **`private dns конфликт`**, строка состояния наборов правил **`.srs` (`3 набора, 12ч`)** и переключатель языка (**`авто` / `ru` / `en`**).
-- **`SerenityStateHolder.kt` и `MainActivity.kt`:** проброшен `DefaultNetworkMonitor.privateDnsConflict` в UI (`StateFlow<Boolean>`) и передан колбэк `onSelectLanguage`.
-- **`SereneVpnService.kt`:** зарегистрированы `ACTION_SCREEN_OFF` / `ACTION_SCREEN_ON` в `:bg` с учётом `10`-минутного окна устаревания кеша пинга, добавлен fallback чтения `mtu` из `last_active_config.json` при холодном Always-on старте и запись `tile_state.txt`.
-- **`SereneTileService.kt`:** убраны захардкоженные `isActive = false` и `hasSubscriptions = true` — плитка теперь читает `tile_state.txt` и проверяет наличие подписок/конфига перед обновлением и запуском.
+| Подсистема | Статус | Ключевые компоненты |
+|---|---|---|
+| **Ядро `:bg` и сеть** | Выполнено | `LibboxVpnCoreBridge`, `SereneVpnService`, `DefaultNetworkMonitor` (2500ms debounce, API 28+ guard), `CrashLoopBreaker` (monotonic time), `VpnLifecycleLog` (ANSI strip), `VpnPermissionActivity`, `SereneTileService` (API 34+ `PendingIntent`) |
+| **Парсеры и конфиги** | Выполнено | `SubscriptionParser` (URI/Base64/HWID/Unicode cleanup), `StructuredConfigParser` (`Xray JSON` + `Clash/Mihomo YAML`), `SingBoxConfigGenerator`, `SingBoxMigrator` (`1.14+`) |
+| **Правила `.srs`** | Выполнено | `RuleSetUpdater` (HTTPS + host allowlist + atomic replace), `RuleSetValidator`, `RuleSetUpdateJobService` (`JobScheduler` 12ч, battery-not-low), hot-reload туннеля после обновления |
+| **Хранилище и данные** | Выполнено | `SerenityStore` (атомарный JSON + Keystore AEAD + экспорт/импорт резервной копии), `NodeOwnershipHelper` (общее владение нодами между подписками), `NodeLatencyTester` (TCP/TLS/HTTP origin + UDP QUIC reachability check) |
+| **UI / UX и анимации** | Выполнено | 4 экрана (`Home`, `Servers`, `Subscriptions`, `Settings`), 5 тем, `SereneTactileCapsule` (`Modifier.Node` с отменой при скролле), `SereneFadingText` (без двойного layout pass), `SereneMorphDialog` (без мёртвого blur), `NodeDisplayRulesDialog` (без хардкода, `FlowRow`), `SereneLocale` (реальный `LocalLayoutDirection`) |
+| **CI и качество** | Выполнено | `.github/workflows/android-ci.yml` (`testDebugUnitTest`, `lintDebug`, `assembleRelease`, SHA-256, фильтр `beta` для очистки релизов), `ship.sh` (rollback trap + explicit `git add`), `proguard-rules.pro` |
 
-## Ограничения текущей среды сборки
+## Архитектурное решение по хранилищу
 
-- Локально найден JDK 17 (`/opt/homebrew/opt/openjdk@17`), однако **Android SDK отсутствует** (`ANDROID_HOME` не задан, нет `~/Library/Android` и `local.properties`).
-- `Gradle Wrapper` не смог создать lock-файл в `/Users/only_serene/.gradle/wrapper/dists` из-за песочницы; сборку и прогон тестов рекомендуется выполнять через GitHub Actions (`.github/workflows/android-ci.yml`) или локально после установки Android SDK.
+- **Целевой формат — усиленный атомарный JSON (`SerenityStore`):** от миграции на `Room (WAL) + DataStore` осознанно отказались. Для небольшого снимка конфигурации (подписки, группы, настройки) атомарный JSON с `SecretBox` (AES-256-GCM), записью `.tmp` + `fsync` + `renameTo`, экспортом/импортом резервных копий и явной обработкой потери ключа Keystore даёт меньше накладных расходов по памяти и размеру APK.
+
+## Что остаётся внешними/долгосрочными улучшениями
+
+- Загрузка бинарных фоллбэк-файлов `app/src/main/assets/rules/*.srs` скриптом `scripts/fetch_srs_assets.sh` (установщик `RuleSetAssetsInstaller.kt` уже подключён).
+- Дальнейшая декомпозиция оставшихся файлов >500 строк (`SettingsScreen.kt`, `LibboxVpnCoreBridge.kt`, `ServersScreen.kt`, `SereneVpnService.kt`, `SingBoxConfigGenerator.kt`); лимит CI `< 800` строк соблюдён.
+- QR-сканер (`CAMERA`) — импорт подписки из файла (`OpenDocument`) уже реализован в `AddSubscriptionDialog.kt`.
+- `Baseline Profile` (`app/src/main/baseline-prof.txt`) и виджеты `RemoteViews` (`SerenityWidgetSmall`, `SerenityWidgetWide`) уже добавлены.
+- Повторный живой прогон на эмуляторе с реальной тестовой подпиской и локальный запуск `./gradlew :app:testDebugUnitTest :app:lintDebug`.

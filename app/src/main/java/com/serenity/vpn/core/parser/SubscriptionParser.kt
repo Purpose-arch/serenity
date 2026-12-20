@@ -5,6 +5,7 @@ import com.serenity.vpn.core.model.NodeProtocol
 import com.serenity.vpn.core.subgroup.CountryDictionary
 import java.net.URI
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -44,13 +45,21 @@ data class ParsedSubscription(
  */
 object SubscriptionParser {
     private val json = Json { ignoreUnknownKeys = true }
+    private val INVISIBLE_CHARS_REGEX = Regex("[\u200B\u200C\u200D\uFEFF\u00A0]")
+    private val KNOWN_HWID_HEADERS = setOf(
+        "hwid",
+        "x-hwid",
+        "x-device-hwid",
+        "x-hwid-required",
+        "hwid-required",
+    )
 
     fun parse(
         rawBody: String,
         subscriptionId: String,
         headers: Map<String, String> = emptyMap(),
     ): ParsedSubscription {
-        val cleaned = rawBody.removePrefix("\uFEFF").trim()
+        val cleaned = INVISIBLE_CHARS_REGEX.replace(rawBody, "").trim()
         val decodedBody = if (looksLikeUriList(cleaned)) {
             cleaned
         } else {
@@ -60,11 +69,28 @@ object SubscriptionParser {
         val headerMap = headers.entries.associate { (k, v) -> k.lowercase() to v.trim() }
         var meta = extractHeaderMetadata(headerMap)
 
+        if (StructuredConfigParser.looksLikeXrayJson(decodedBody)) {
+            val (jsonNodes, jsonSkipped) = StructuredConfigParser.parseXrayJson(decodedBody, subscriptionId)
+            return ParsedSubscription(
+                nodes = deduplicateTags(jsonNodes.distinctBy { it.nodeId }),
+                skipped = jsonSkipped,
+                metadata = meta,
+            )
+        }
+        if (StructuredConfigParser.looksLikeClashYaml(decodedBody)) {
+            val (yamlNodes, yamlSkipped) = StructuredConfigParser.parseClashYaml(decodedBody, subscriptionId)
+            return ParsedSubscription(
+                nodes = deduplicateTags(yamlNodes.distinctBy { it.nodeId }),
+                skipped = yamlSkipped,
+                metadata = meta,
+            )
+        }
+
         val rawNodes = mutableListOf<Node>()
         val skipped = mutableListOf<SkippedNode>()
 
         for (rawLine in decodedBody.lines()) {
-            val line = rawLine.trim()
+            val line = INVISIBLE_CHARS_REGEX.replace(rawLine, "").trim()
             if (line.isEmpty()) continue
             if (line.startsWith('#')) {
                 meta = mergeCommentMetadata(meta, line.removePrefix("#").trim())
@@ -90,7 +116,7 @@ object SubscriptionParser {
 
     private fun extractHeaderMetadata(headers: Map<String, String>): SubscriptionMetadata {
         val (used, total, expire) = parseUserInfo(headers["subscription-userinfo"])
-        val requestsHwid = headers.keys.any { it.contains("hwid") } ||
+        val requestsHwid = headers.keys.any { it in KNOWN_HWID_HEADERS } ||
             headers["profile-web-page-url"]?.contains("hwid", ignoreCase = true) == true
         return SubscriptionMetadata(
             title = headers["profile-title"]?.let { decodeMaybeBase64(it) },
@@ -122,8 +148,8 @@ object SubscriptionParser {
             "profile-update-interval" -> base.copy(updateIntervalHours = value.toIntOrNull() ?: base.updateIntervalHours)
             "routing" -> base.copy(hasProviderRouting = true)
             "update-always" -> base.copy(updateAlways = value.equals("true", ignoreCase = true))
-            "hwid", "x-hwid" -> base.copy(requestsHwid = true)
-            else -> if (key.contains("hwid")) base.copy(requestsHwid = true) else base
+            in KNOWN_HWID_HEADERS -> base.copy(requestsHwid = true)
+            else -> base
         }
     }
 
@@ -192,18 +218,23 @@ object SubscriptionParser {
         val port = uri.port
         if (port !in 1..65535) return ParseLineResult.Skip(SkipReason.INVALID_PORT)
         val params = Base64AndUrl.parseQueryParams(uri.rawQuery)
-        val auth = uri.rawUserInfo.orEmpty()
+        val rawAuth = uri.rawUserInfo.orEmpty()
+        val normalizedAuth = if (protocol == NodeProtocol.SHADOWSOCKS) {
+            rawAuth.split(':', limit = 2).joinToString(":") { Base64AndUrl.decodeFragment(it) }
+        } else {
+            Base64AndUrl.decodeFragment(rawAuth)
+        }
         val sni = params["sni"].orEmpty()
             .ifBlank { params["peer"].orEmpty() }
             .ifBlank { params["servername"].orEmpty() }
         val transport = params["security"]?.takeIf { it == "reality" } ?: params["type"].orEmpty()
         val path = params["path"].orEmpty()
         val rawName = Base64AndUrl.decodeFragment(uri.rawFragment).ifBlank { "$host:$port" }
-        val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(), host, port, auth, sni, transport, path)
+        val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(), host, port, normalizedAuth, sni, transport, path)
         val storedParams = LinkedHashMap<String, String>().apply {
             putAll(params)
             if (sni.isNotBlank() && params["sni"].isNullOrBlank()) put("sni", sni)
-            if (auth.isNotBlank()) put("auth", auth)
+            if (normalizedAuth.isNotBlank()) put("auth", rawAuth)
         }
         return ParseLineResult.Ok(
             Node(
@@ -259,27 +290,31 @@ object SubscriptionParser {
             ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)
         val obj = runCatching { json.parseToJsonElement(payload).jsonObject }.getOrNull()
             ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)
-        val host = obj["add"]?.jsonPrimitive?.content ?: return ParseLineResult.Skip(SkipReason.MISSING_FIELD)
-        val port = obj["port"]?.jsonPrimitive?.intOrNull ?: obj["port"]?.jsonPrimitive?.content?.toIntOrNull()
+        val host = obj["add"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: return ParseLineResult.Skip(SkipReason.MISSING_FIELD)
+        val port = obj["port"]?.jsonPrimitive?.intOrNull
+            ?: obj["port"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
             ?: return ParseLineResult.Skip(SkipReason.INVALID_PORT)
         if (port !in 1..65535) return ParseLineResult.Skip(SkipReason.INVALID_PORT)
-        val auth = obj["id"]?.jsonPrimitive?.content.orEmpty()
-        val sni = obj["sni"]?.jsonPrimitive?.content.orEmpty()
-        val transport = obj["net"]?.jsonPrimitive?.content.orEmpty()
-        val path = obj["path"]?.jsonPrimitive?.content.orEmpty()
-        val rawName = obj["ps"]?.jsonPrimitive?.content?.ifBlank { "$host:$port" } ?: "$host:$port"
+        val auth = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val sni = obj["sni"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val transport = obj["net"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val path = obj["path"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val rawName = obj["ps"]?.jsonPrimitive?.contentOrNull?.ifBlank { "$host:$port" } ?: "$host:$port"
         val id = Base64AndUrl.stableNodeId("vmess", host, port, auth, sni, transport, path)
         val storedParams = LinkedHashMap<String, String>().apply {
             if (auth.isNotBlank()) put("auth", auth)
             if (sni.isNotBlank()) put("sni", sni)
             if (transport.isNotBlank()) put("type", transport)
             if (path.isNotBlank()) put("path", path)
-            obj["host"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("host", it) }
-            obj["tls"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("security", it) }
-            obj["scy"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("scy", it) }
-            obj["aid"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("aid", it) }
-            obj["alpn"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("alpn", it) }
-            obj["fp"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { put("fp", it) }
+            obj["host"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("host", it) }
+            obj["tls"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("security", it) }
+            obj["scy"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("scy", it) }
+            val aid = obj["aid"]?.jsonPrimitive?.intOrNull?.toString()
+                ?: obj["aid"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            if (aid != null) put("aid", aid)
+            obj["alpn"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("alpn", it) }
+            obj["fp"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("fp", it) }
         }
         return ParseLineResult.Ok(
             Node(

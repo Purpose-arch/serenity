@@ -1,0 +1,13 @@
+# Baseline Profile for Serenity VPN cold startup & core UI paths
+HSPLcom/serenity/vpn/SerenityApp;-><init>()V
+HSPLcom/serenity/vpn/SerenityApp;->onCreate()V
+HSPLcom/serenity/vpn/MainActivity;-><init>()V
+HSPLcom/serenity/vpn/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/serenity/vpn/MainActivity;->onStart()V
+HSPLcom/serenity/vpn/ui/state/SerenityStateHolder;-><init>(Landroid/content/Context;Lkotlinx/coroutines/CoroutineScope;Lcom/serenity/vpn/data/SerenityStore;Lcom/serenity/vpn/vpn/VpnCoreBridge;)V
+HSPLcom/serenity/vpn/vpn/LibboxBridgeLoader;->isLibboxPresent()Z
+HSPLcom/serenity/vpn/data/SerenityStore;-><init>(Ljava/io/File;Lcom/serenity/vpn/data/CryptoCipher;)V
+HSPLcom/serenity/vpn/ui/screens/HomeScreenKt;->HomeScreen(**)V
+HSPLcom/serenity/vpn/ui/navigation/SereneBottomBarKt;->SereneBottomBar(**)V
+HSPLcom/serenity/vpn/ui/components/SereneVpnOrbKt;->SereneVpnOrb(**)V
+HSPLcom/serenity/vpn/theme/SereneThemeKt;->SerenityTheme(**)V
