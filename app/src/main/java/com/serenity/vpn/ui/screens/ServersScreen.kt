@@ -2,9 +2,6 @@ package com.serenity.vpn.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -16,7 +13,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +20,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,7 +42,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
@@ -56,7 +50,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.Node
@@ -65,17 +58,13 @@ import com.serenity.vpn.core.model.NodeGroupRule
 import com.serenity.vpn.core.model.SelectionMode
 import com.serenity.vpn.core.model.Subscription
 import com.serenity.vpn.core.subgroup.CompiledNodeGroupRule
-import com.serenity.vpn.core.subgroup.CountryDictionary
-import com.serenity.vpn.core.subgroup.NodeDisplayFormatter
 import com.serenity.vpn.core.subgroup.NodeGroupEngine
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
-import com.serenity.vpn.ui.components.CountryFlagBadge
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
-import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.SubgroupEditorDialog
 import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.SereneGlassTokens
@@ -140,7 +129,14 @@ fun ServersScreen(
         label = "ServersPlusRotation",
     )
 
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var sortMode by rememberSaveable { mutableStateOf(ServerSortMode.PING) }
+
     val uniqueNodes = remember(nodes) { nodes.distinctBy { it.nodeId } }
+    val subTitleById = remember(subscriptions) {
+        subscriptions.associate { it.id to it.title }
+    }
 
     val activeRule = remember(groups, pinnedGroupId) {
         groups.firstOrNull { it.id == pinnedGroupId }
@@ -151,15 +147,35 @@ fun ServersScreen(
         }
     }
     val groupNodes = evaluation?.matched ?: uniqueNodes
-    val visibleNodes = remember(groupNodes, liveLatencies, isTestingLatency, manualNodeId) {
+    val visibleNodes = remember(groupNodes, liveLatencies, isTestingLatency, manualNodeId, searchQuery, sortMode, subTitleById) {
         val healthy = groupNodes.filter { node ->
             val ms = liveLatencies[node.nodeId] ?: node.latencyMs
             isTestingLatency || ms == null || ms > 0 || node.nodeId == manualNodeId
         }
-        val source = if (healthy.isNotEmpty() || groupNodes.isEmpty()) healthy else groupNodes
-        source.sortedBy { node ->
-            val ms = liveLatencies[node.nodeId] ?: node.latencyMs
-            if (ms != null && ms > 0) ms else Int.MAX_VALUE
+        val base = if (healthy.isNotEmpty() || groupNodes.isEmpty()) healthy else groupNodes
+        val trimmedQuery = searchQuery.trim().lowercase()
+        val filtered = if (trimmedQuery.isEmpty()) {
+            base
+        } else {
+            base.filter { node ->
+                node.name.lowercase().contains(trimmedQuery) ||
+                    node.protocol.name.lowercase().contains(trimmedQuery) ||
+                    (node.countryCode?.lowercase()?.contains(trimmedQuery) == true) ||
+                    (subTitleById[node.subscriptionId]?.lowercase()?.contains(trimmedQuery) == true)
+            }
+        }
+        when (sortMode) {
+            ServerSortMode.PING -> filtered.sortedBy { node ->
+                val ms = liveLatencies[node.nodeId] ?: node.latencyMs
+                if (ms != null && ms > 0) ms else Int.MAX_VALUE
+            }
+            ServerSortMode.COUNTRY -> filtered.sortedBy { node ->
+                (node.countryCode ?: "zz").lowercase() + node.name.lowercase()
+            }
+            ServerSortMode.PROTOCOL -> filtered.sortedBy { node ->
+                node.protocol.name + node.name.lowercase()
+            }
+            ServerSortMode.ORDER -> filtered
         }
     }
 
@@ -219,18 +235,6 @@ fun ServersScreen(
     }
     val selectedNodeId = selectedNode?.nodeId
 
-    // Soft tactile pulse on the active hero banner whenever the selected node switches
-    val heroPulse = remember { Animatable(1f) }
-    LaunchedEffect(selectedNodeId) {
-        if (selectedNodeId != null) {
-            heroPulse.snapTo(0.992f)
-            heroPulse.animateTo(
-                targetValue = 1f,
-                animationSpec = SereneMotion.PanelSpring,
-            )
-        }
-    }
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -257,6 +261,37 @@ fun ServersScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (uniqueNodes.isNotEmpty()) {
+                    val hasActiveFilter = searchQuery.isNotBlank() || sortMode != ServerSortMode.PING || pinnedGroupId != null
+                    Box(
+                        modifier = Modifier
+                            .size(SereneTokens.IconButtonSize)
+                            .semantics(mergeDescendants = true) { role = Role.Button }
+                            .sereneTactileCapsule(
+                                shape = SereneShapes.Capsule,
+                                pressScale = 1.09f,
+                                glowColor = palette.glow,
+                                glowAlpha = 0.16f,
+                            )
+                            .sereneGlass(
+                                shape = SereneShapes.Capsule,
+                                fillColor = if (showFilters || hasActiveFilter) palette.accentSoft else palette.surfaceGlass,
+                                rimTop = if (showFilters || hasActiveFilter) palette.accent.copy(alpha = 0.55f) else palette.rimTop,
+                                rimBottom = palette.rimBottom,
+                                specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { showFilters = !showFilters },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = SereneIcons.Edit,
+                            contentDescription = "filter",
+                            tint = if (showFilters || hasActiveFilter) palette.accent else palette.textPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .size(SereneTokens.IconButtonSize)
@@ -326,192 +361,85 @@ fun ServersScreen(
             }
         }
 
-        Box(modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH)) {
-            SereneLiquidSegmentedControl(
-                items = listOf(
-                    SelectionMode.AUTO_URLTEST to stringResource(R.string.mode_auto).lowercase(),
-                    SelectionMode.MANUAL to stringResource(R.string.mode_manual).lowercase(),
-                ),
-                selected = selectionMode,
-                onSelect = onSetSelectionMode,
-                height = SereneTokens.SegmentedHeight,
-            )
-        }
-
-        AnimatedVisibility(
-            visible = selectedNode != null,
-            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(200)),
-            exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
-        ) {
-            if (selectedNode != null) {
-                val activeMs = liveLatencies[selectedNode.nodeId] ?: selectedNode.latencyMs
-                val activeBadgeColor = latencyColor(activeMs, palette)
-                val activeIso = remember(selectedNode.countryCode, selectedNode.name) {
-                    selectedNode.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
-                        ?: CountryDictionary.detectCountryCode(selectedNode.name)
-                }
-                val progressTarget = if (pingProgress != null && pingProgress.second > 0) {
-                    (pingProgress.first.toFloat() / pingProgress.second.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                val animPingProgress by animateFloatAsState(
-                    targetValue = progressTarget,
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
-                    label = "PingProgressBar",
+        // Group the segmented control with collapsible panels so each AnimatedVisibility
+        // owns its top spacing; this prevents Arrangement.spacedBy from removing a full
+        // 12dp slot in one frame after shrinkVertically finishes.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH)) {
+                SereneLiquidSegmentedControl(
+                    items = listOf(
+                        SelectionMode.AUTO_URLTEST to stringResource(R.string.mode_auto).lowercase(),
+                        SelectionMode.MANUAL to stringResource(R.string.mode_manual).lowercase(),
+                    ),
+                    selected = selectionMode,
+                    onSelect = onSetSelectionMode,
+                    height = SereneTokens.SegmentedHeight,
                 )
+            }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = SereneTokens.ScreenPaddingH)
-                        .graphicsLayer {
-                            scaleX = heroPulse.value
-                            scaleY = heroPulse.value
-                        }
-                        .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
-                        .sereneRowSurface(
-                            shape = SereneShapes.Outer,
-                            fillColor = palette.accentSoft,
-                            borderColor = palette.accent.copy(alpha = 0.42f),
-                            borderWidth = 0.75.dp,
-                        )
-                        .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AnimatedContent(
-                            targetState = activeIso,
-                            transitionSpec = {
-                                (fadeIn(tween(220, easing = SereneMotion.ButterEase)) +
-                                    scaleIn(
-                                        spring(dampingRatio = 0.72f, stiffness = 440f),
-                                        initialScale = 0.72f,
-                                    )) togetherWith
-                                    (fadeOut(tween(130)) + scaleOut(tween(130), targetScale = 0.80f)) using
-                                    SizeTransform(clip = false)
-                            },
-                            label = "HeroFlagAnim",
-                        ) { code ->
-                            CountryFlagBadge(
-                                countryCode = code,
-                                height = 18.dp,
-                                cornerRadius = 4.dp,
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            val heroDisplay = remember(
-                                selectedNode.nodeId,
-                                selectedNode.name,
-                                selectedNode.protocol,
-                                selectedNode.countryCode,
-                                displaySettings,
-                            ) {
-                                NodeDisplayFormatter.format(selectedNode, displaySettings)
-                            }
-                            SmoothRollingText(
-                                text = heroDisplay.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.accent,
-                                coalesceMs = if (selectionMode == SelectionMode.AUTO_URLTEST) 140L else 0L,
-                            )
-                            val meta = buildString {
-                                append(stringResource(R.string.servers_active_label).lowercase())
-                                append(" · ")
-                                append(
-                                    stringResource(
-                                        if (selectionMode == SelectionMode.MANUAL) R.string.mode_manual else R.string.mode_auto,
-                                    ).lowercase(),
-                                )
-                                if (pingProgress != null && isTestingLatency) {
-                                    append(" · ")
-                                    append(
-                                        stringResource(
-                                            R.string.servers_ping_progress,
-                                            pingProgress.first,
-                                            pingProgress.second,
-                                        ).lowercase(),
-                                    )
-                                }
-                            }
-                            SmoothRollingText(
-                                text = meta,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.textSecondary,
-                                coalesceMs = 60L,
-                            )
-                        }
-                        LatencyBadge(latencyMs = activeMs, color = activeBadgeColor, useOdometer = true)
-                    }
-
-                    AnimatedVisibility(
-                        visible = isTestingLatency && pingProgress != null,
-                        enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
-                        exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .clip(SereneShapes.Capsule)
-                                .background(palette.accent.copy(alpha = 0.16f)),
+            AnimatedVisibility(
+                visible = showFilters && uniqueNodes.isNotEmpty(),
+                enter = expandVertically(
+                    animationSpec = SereneMotion.ResizeSpring,
+                ) + fadeIn(tween(240, easing = SereneMotion.ButterEase)),
+                exit = shrinkVertically(
+                    animationSpec = SereneMotion.CollapseVerticalTween,
+                ) + fadeOut(SereneMotion.ExitFadeTween),
+            ) {
+                ServersFilterDrawer(
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = { searchQuery = it },
+                    selectedSort = sortMode,
+                    onSelectSort = { sortMode = it },
+                    modifier = Modifier.padding(top = SereneTokens.ItemGap),
+                    groupContent = {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = SereneTokens.CardPadding),
+                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(animPingProgress.coerceAtLeast(0.04f))
-                                    .fillMaxHeight()
-                                    .background(palette.accent, SereneShapes.Capsule),
-                            )
+                            item(key = "__all__") {
+                                SubgroupPill(
+                                    label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
+                                    selected = pinnedGroupId == null,
+                                    onClick = { onPinGroup(null) },
+                                    onLongClick = {},
+                                )
+                            }
+                            items(groups, key = { it.id }) { group ->
+                                val count = groupCounts[group.id] ?: 0
+                                SubgroupPill(
+                                    label = "${group.name.lowercase()} ($count)",
+                                    selected = pinnedGroupId == group.id,
+                                    onClick = { onPinGroup(group.id) },
+                                    onLongClick = { editingGroup = group; showEditor = true },
+                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                        groupPillBounds[group.id] = coords.boundsInRoot()
+                                    },
+                                )
+                            }
                         }
-                    }
-                }
-            }
-        }
-
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = SereneTokens.ScreenPaddingH, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-        ) {
-            item(key = "__all__") {
-                SubgroupPill(
-                    label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
-                    selected = pinnedGroupId == null,
-                    onClick = { onPinGroup(null) },
-                    onLongClick = {},
-                )
-            }
-            items(groups, key = { it.id }) { group ->
-                val count = groupCounts[group.id] ?: 0
-                SubgroupPill(
-                    label = "${group.name.lowercase()} ($count)",
-                    selected = pinnedGroupId == group.id,
-                    onClick = { onPinGroup(group.id) },
-                    onLongClick = { editingGroup = group; showEditor = true },
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        groupPillBounds[group.id] = coords.boundsInRoot()
                     },
                 )
             }
-        }
 
-        AnimatedVisibility(
-            visible = evaluation?.usedFallback == true,
-            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f),
-            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.96f),
-        ) {
-            SereneFadingText(
-                text = stringResource(R.string.servers_fallback_notice).lowercase(),
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.warning,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset),
-            )
+            AnimatedVisibility(
+                visible = evaluation?.usedFallback == true,
+                enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
+                exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
+            ) {
+                SereneFadingText(
+                    text = stringResource(R.string.servers_fallback_notice).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.warning,
+                    maxLines = 1,
+                    modifier = Modifier.padding(
+                        top = SereneTokens.ItemGap,
+                        start = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset,
+                        end = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset,
+                    ),
+                )
+            }
         }
 
         AnimatedContent(

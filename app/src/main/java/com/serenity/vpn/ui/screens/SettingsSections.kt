@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Shape
@@ -283,11 +284,44 @@ internal fun ToggleRow(
 }
 
 @Composable
+internal fun SettingsSubPageHeader(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalSerenePalette.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(SereneTokens.HeaderHeight)
+            .sereneClickable(onClick = onBack),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+    ) {
+        Icon(
+            imageVector = SereneIcons.ChevronRight,
+            contentDescription = stringResource(R.string.settings_back),
+            tint = palette.accent,
+            modifier = Modifier
+                .size(SereneTokens.IconRow)
+                .clip(CircleShape)
+                .graphicsLayer { rotationZ = 180f },
+        )
+        Text(
+            text = title.lowercase(),
+            style = MaterialTheme.typography.headlineSmall,
+            color = palette.textPrimary,
+        )
+    }
+}
+
+@Composable
 internal fun SettingsNavRow(
     icon: ImageVector,
     label: String,
     shape: Shape,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     badgeCount: String? = null,
     iconTint: Color? = null,
     onClick: () -> Unit,
@@ -317,6 +351,7 @@ internal fun SettingsNavRow(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+            modifier = Modifier.weight(1f),
         ) {
             Icon(
                 imageVector = icon,
@@ -324,11 +359,20 @@ internal fun SettingsNavRow(
                 tint = resolvedTint,
                 modifier = Modifier.size(SereneTokens.IconRow),
             )
-            Text(
-                text = label.lowercase(),
-                style = MaterialTheme.typography.bodyLarge,
-                color = palette.textPrimary,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = label.lowercase(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = palette.textPrimary,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle.lowercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                    )
+                }
+            }
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,

@@ -67,6 +67,7 @@ import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.SmoothRollingText
+import com.serenity.vpn.ui.components.SereneGlassTokens
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.components.sereneTactileCapsule
@@ -148,7 +149,7 @@ fun SubscriptionsScreen(
                                 fillColor = palette.surfaceGlass,
                                 rimTop = palette.rimTop,
                                 rimBottom = palette.rimBottom,
-                                specularTopAlpha = 0.12f,
+                                specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
                             )
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -182,7 +183,7 @@ fun SubscriptionsScreen(
                             fillColor = palette.surfaceGlass,
                             rimTop = palette.rimTop,
                             rimBottom = palette.rimBottom,
-                            specularTopAlpha = 0.12f,
+                            specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
                         )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -268,7 +269,7 @@ fun SubscriptionsScreen(
             label = "SubsListOrEmpty",
         ) { isEmpty ->
             if (isEmpty) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = SereneTokens.ScreenPaddingH)
@@ -278,11 +279,24 @@ fun SubscriptionsScreen(
                             borderColor = palette.rimTop,
                         )
                         .padding(SereneTokens.Space24),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
                 ) {
+                    Icon(
+                        imageVector = SereneIcons.Subscriptions,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(32.dp),
+                    )
                     Text(
                         text = stringResource(R.string.subs_empty).lowercase(),
                         style = MaterialTheme.typography.bodyLarge,
                         color = palette.textSecondary,
+                    )
+                    SereneGlassPillChip(
+                        label = stringResource(R.string.action_add_sub).lowercase(),
+                        selected = false,
+                        onClick = { showAddDialog = true },
                     )
                 }
             } else {
@@ -349,10 +363,17 @@ fun SubscriptionsScreen(
                         }
 
                         if (sub.usedBytes != null && sub.totalBytes != null && sub.totalBytes > 0L) {
+                            val trafficWarn = (targetRatio ?: 0f) >= 0.90f
+                            val trafficDanger = (targetRatio ?: 0f) >= 0.98f
+                            val barColor = when {
+                                trafficDanger -> palette.danger
+                                trafficWarn -> palette.warning
+                                else -> palette.accent
+                            }
                             SmoothOdometerText(
                                 text = "${formatBytesCompact(sub.usedBytes)} / ${formatBytesCompact(sub.totalBytes)}",
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = palette.textSecondary,
+                                color = if (trafficWarn) barColor else palette.textSecondary,
                             )
                             if (targetRatio != null) {
                                 Box(
@@ -366,20 +387,27 @@ fun SubscriptionsScreen(
                                         modifier = Modifier
                                             .fillMaxWidth(animRatio.coerceIn(0.02f, 1f))
                                             .fillMaxHeight()
-                                            .background(palette.accent, SereneShapes.Capsule),
+                                            .background(barColor, SereneShapes.Capsule),
                                     )
                                 }
                             }
                         }
 
                         sub.expireTimestampSec?.takeIf { it > 0L }?.let { sec ->
+                            val nowSec = System.currentTimeMillis() / 1000L
+                            val remainingSec = sec - nowSec
+                            val expireColor = when {
+                                remainingSec <= 0L -> palette.danger
+                                remainingSec <= 3L * 86_400L -> palette.warning
+                                else -> palette.textSecondary
+                            }
                             val dateStr = remember(sec, context) {
                                 DateFormat.getMediumDateFormat(context).format(Date(sec * 1000L))
                             }
                             Text(
                                 text = stringResource(R.string.subs_expires, dateStr).lowercase(),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = palette.textSecondary,
+                                color = expireColor,
                             )
                         }
 

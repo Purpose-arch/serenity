@@ -7,7 +7,14 @@ HSPLcom/serenity/vpn/MainActivity;->onStart()V
 HSPLcom/serenity/vpn/ui/state/SerenityStateHolder;-><init>(Landroid/content/Context;Lkotlinx/coroutines/CoroutineScope;Lcom/serenity/vpn/data/SerenityStore;Lcom/serenity/vpn/vpn/VpnCoreBridge;)V
 HSPLcom/serenity/vpn/vpn/LibboxBridgeLoader;->isLibboxPresent()Z
 HSPLcom/serenity/vpn/data/SerenityStore;-><init>(Ljava/io/File;Lcom/serenity/vpn/data/CryptoCipher;)V
+HSPLcom/serenity/vpn/data/TunnelHealthChecker;->check(Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 HSPLcom/serenity/vpn/ui/screens/HomeScreenKt;->HomeScreen(**)V
+HSPLcom/serenity/vpn/ui/screens/ServersScreenKt;->ServersScreen(**)V
+HSPLcom/serenity/vpn/ui/screens/SubscriptionsScreenKt;->SubscriptionsScreen(**)V
+HSPLcom/serenity/vpn/ui/screens/SettingsScreenKt;->SettingsScreen(**)V
+HSPLcom/serenity/vpn/ui/screens/SettingsAppearancePageKt;->SettingsAppearancePage(**)V
+HSPLcom/serenity/vpn/ui/screens/SettingsConnectionPageKt;->SettingsConnectionPage(**)V
+HSPLcom/serenity/vpn/ui/components/TrafficSparklineKt;->LiveTrafficSparkline(**)V
 HSPLcom/serenity/vpn/ui/navigation/SereneBottomBarKt;->SereneBottomBar(**)V
 HSPLcom/serenity/vpn/ui/components/SereneVpnOrbKt;->SereneVpnOrb(**)V
 HSPLcom/serenity/vpn/theme/SereneThemeKt;->SerenityTheme(**)V

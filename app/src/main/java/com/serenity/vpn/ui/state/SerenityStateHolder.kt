@@ -284,6 +284,8 @@ class SerenityStateHolder(
     fun setIpv6Mode(mode: Ipv6Mode) = updateTunnelSetting { it.copy(ipv6Mode = mode) }
     fun setTunMtu(mtu: Int) = updateTunnelSetting { it.copy(tunMtu = mtu) }
     fun toggleFakeIp() = updateTunnelSetting { it.copy(fakeIpEnabled = !it.fakeIpEnabled) }
+    fun toggleLiquidGlass() = updateTunnelSetting { it.copy(liquidGlassEnabled = !it.liquidGlassEnabled) }
+    fun toggleSpeedGraph() = updateTunnelSetting { it.copy(showSpeedGraph = !it.showSpeedGraph) }
     fun toggleAntiQuic() = updateTunnelSetting { it.copy(antiQuicEnabled = !it.antiQuicEnabled) }
     fun toggleTlsFragment() = updateTunnelSetting { it.copy(tlsFragmentEnabled = !it.tlsFragmentEnabled) }
     fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }

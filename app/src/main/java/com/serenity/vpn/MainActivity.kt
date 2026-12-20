@@ -132,7 +132,9 @@ class MainActivity : ComponentActivity() {
         stateHolder = app.stateHolder
         networkMonitor = DefaultNetworkMonitor(applicationContext, lifecycleScope)
         stateHolder.syncPersistedVpnState()
-        com.serenity.vpn.data.RuleSetUpdateJobService.schedule(applicationContext)
+        window.decorView.post {
+            com.serenity.vpn.data.RuleSetUpdateJobService.schedule(applicationContext)
+        }
         requestNotificationPermissionIfNeeded()
 
         lifecycleScope.launch {
@@ -168,6 +170,7 @@ class MainActivity : ComponentActivity() {
                 SerenityTheme(
                     themeMode = snapshot.settings.themeMode,
                     themePreset = snapshot.settings.themePreset,
+                    liquidGlassEnabled = snapshot.settings.liquidGlassEnabled,
                 ) {
                     SerenityRoot(
                         stateHolder = stateHolder,
@@ -293,6 +296,19 @@ private fun SerenityRoot(
     val activeLatencyMs = remember(activeNode, liveLatencies) {
         activeNode?.let { stateHolder.effectiveLatency(it, liveLatencies) }
     }
+    val activeProtocol = remember(activeNode) {
+        activeNode?.protocol?.let { protocol ->
+            when (protocol) {
+                com.serenity.vpn.core.model.NodeProtocol.VLESS -> "vless"
+                com.serenity.vpn.core.model.NodeProtocol.VMESS -> "vmess"
+                com.serenity.vpn.core.model.NodeProtocol.TROJAN -> "trojan"
+                com.serenity.vpn.core.model.NodeProtocol.SHADOWSOCKS -> "ss"
+                com.serenity.vpn.core.model.NodeProtocol.HYSTERIA2 -> "hy2"
+                com.serenity.vpn.core.model.NodeProtocol.TUIC -> "tuic"
+                com.serenity.vpn.core.model.NodeProtocol.WIREGUARD -> "wg"
+            }
+        }
+    }
     val activeLabel = remember(snapshot, liveLatencies, networkKind, coreSelectedNodeId) {
         stateHolder.activeNodeLabel(snapshot, liveLatencies, currentNodeId = coreSelectedNodeId)
     }
@@ -388,8 +404,10 @@ private fun SerenityRoot(
                                 activeCountryCode = activeCountryCode,
                                 activeLatencyMs = activeLatencyMs,
                                 activeLabel = activeLabel,
+                                activeProtocol = activeProtocol,
                                 trafficSummary = trafficSummary,
                                 trafficFraction = trafficFraction,
+                                showSpeedGraph = snapshot.settings.showSpeedGraph,
                                 statusBanner = statusBanner,
                                 connectedSinceMs = connectedSinceMs,
                                 onToggleConnection = {
@@ -449,6 +467,8 @@ private fun SerenityRoot(
                                     onSelectRouteMode = stateHolder::setRouteMode,
                                     onSelectThemeMode = stateHolder::setThemeMode,
                                     onSelectThemePreset = stateHolder::setThemePreset,
+                                    onToggleLiquidGlass = stateHolder::toggleLiquidGlass,
+                                    onToggleSpeedGraph = stateHolder::toggleSpeedGraph,
                                     onSelectLanguage = stateHolder::setLanguage,
                                     onSelectIpv6Mode = stateHolder::setIpv6Mode,
                                     onSelectMtu = stateHolder::setTunMtu,

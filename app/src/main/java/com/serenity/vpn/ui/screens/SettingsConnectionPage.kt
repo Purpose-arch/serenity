@@ -1,0 +1,192 @@
+package com.serenity.vpn.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.serenity.vpn.R
+import com.serenity.vpn.core.model.AppSettings
+import com.serenity.vpn.core.model.Ipv6Mode
+import com.serenity.vpn.core.model.RouteMode
+import com.serenity.vpn.theme.LocalSerenePalette
+import com.serenity.vpn.theme.SereneTokens
+import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
+import com.serenity.vpn.ui.components.SereneMotion
+
+@Composable
+internal fun SettingsConnectionPage(
+    settings: AppSettings,
+    privateDnsConflict: Boolean,
+    installedRuleCount: Int,
+    onSelectRouteMode: (RouteMode) -> Unit,
+    onSelectIpv6Mode: (Ipv6Mode) -> Unit,
+    onSelectMtu: (Int) -> Unit,
+    onToggleFakeIp: () -> Unit,
+    onToggleAntiQuic: () -> Unit,
+    onToggleTlsFragment: () -> Unit,
+    onToggleAutoConnect: () -> Unit,
+    onSelectAutoPingMinutes: (Int) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalSerenePalette.current
+
+    val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase()
+    val routeGlobalLabel = stringResource(R.string.settings_route_global).lowercase()
+    val routeDirectLabel = stringResource(R.string.settings_route_direct).lowercase()
+    val routeModeItems = remember(routeRuleLabel, routeGlobalLabel, routeDirectLabel) {
+        listOf(
+            RouteMode.RULE to routeRuleLabel,
+            RouteMode.GLOBAL to routeGlobalLabel,
+            RouteMode.DIRECT to routeDirectLabel,
+        )
+    }
+
+    val autoPingOff = stringResource(R.string.settings_auto_ping_off).lowercase()
+    val autoPing1 = stringResource(R.string.settings_auto_ping_min, 1).lowercase()
+    val autoPing5 = stringResource(R.string.settings_auto_ping_min, 5).lowercase()
+    val autoPing10 = stringResource(R.string.settings_auto_ping_min, 10).lowercase()
+    val autoPing30 = stringResource(R.string.settings_auto_ping_min, 30).lowercase()
+    val autoPingItems = remember(autoPingOff, autoPing1, autoPing5, autoPing10, autoPing30) {
+        listOf(0 to autoPingOff, 1 to autoPing1, 5 to autoPing5, 10 to autoPing10, 30 to autoPing30)
+    }
+
+    val ipv6Off = stringResource(R.string.settings_ipv6_off).lowercase()
+    val ipv6PreferV4 = stringResource(R.string.settings_ipv6_prefer_v4).lowercase()
+    val ipv6Auto = stringResource(R.string.settings_ipv6_auto).lowercase()
+    val ipv6On = stringResource(R.string.settings_ipv6_on).lowercase()
+    val ipv6Items = remember(ipv6Off, ipv6PreferV4, ipv6Auto, ipv6On) {
+        listOf(
+            Ipv6Mode.OFF to ipv6Off,
+            Ipv6Mode.PREFER_IPV4 to ipv6PreferV4,
+            Ipv6Mode.AUTO to ipv6Auto,
+            Ipv6Mode.ON to ipv6On,
+        )
+    }
+
+    val mtuItems = remember {
+        listOf(1280 to "1280", 1360 to "1360", 1400 to "1400", 1420 to "1420", 1500 to "1500")
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            horizontal = SereneTokens.ScreenPaddingH,
+            vertical = SereneTokens.ScreenPaddingTop,
+        ),
+        verticalArrangement = Arrangement.spacedBy(SereneTokens.SectionGap),
+    ) {
+        item(key = "header") {
+            SettingsSubPageHeader(
+                title = stringResource(R.string.settings_section_connection),
+                onBack = onBack,
+            )
+        }
+
+        item(key = "routing") {
+            SettingsCard(title = stringResource(R.string.settings_routing)) {
+                SereneLiquidSegmentedControl(
+                    items = routeModeItems,
+                    selected = settings.routeMode,
+                    onSelect = onSelectRouteMode,
+                    height = SereneTokens.SegmentedHeight,
+                )
+                AnimatedVisibility(
+                    visible = privateDnsConflict,
+                    enter = expandVertically(SereneMotion.ResizeSpring) +
+                        fadeIn(tween(180, easing = SereneMotion.FluidSheetEase)),
+                    exit = shrinkVertically(SereneMotion.CollapseVerticalTween) +
+                        fadeOut(SereneMotion.ExitFadeTween),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_private_dns_conflict).lowercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.danger,
+                    )
+                }
+            }
+        }
+
+        item(key = "automation") {
+            SettingsCard(title = stringResource(R.string.settings_section_automation)) {
+                ToggleRow(stringResource(R.string.settings_auto_connect), settings.autoConnectOnLaunch) {
+                    onToggleAutoConnect()
+                }
+                SettingsHairlineDivider()
+                Text(
+                    text = stringResource(R.string.settings_auto_ping).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+                AdaptiveSegmentedControl(
+                    items = autoPingItems,
+                    selected = settings.autoLatencyCheckMinutes,
+                    onSelect = onSelectAutoPingMinutes,
+                    height = SereneTokens.SegmentedCompactHeight,
+                )
+            }
+        }
+
+        item(key = "tunnel_dns") {
+            SettingsCard(title = stringResource(R.string.settings_section_tunnel)) {
+                ToggleRow(stringResource(R.string.settings_fakeip), settings.fakeIpEnabled) {
+                    onToggleFakeIp()
+                }
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_anti_quic), settings.antiQuicEnabled) {
+                    onToggleAntiQuic()
+                }
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_tls_fragment), settings.tlsFragmentEnabled) {
+                    onToggleTlsFragment()
+                }
+                SettingsHairlineDivider()
+                Text(
+                    text = stringResource(R.string.settings_ipv6).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+                AdaptiveSegmentedControl(
+                    items = ipv6Items,
+                    selected = settings.ipv6Mode,
+                    onSelect = onSelectIpv6Mode,
+                    height = SereneTokens.SegmentedCompactHeight,
+                )
+                Text(
+                    text = stringResource(R.string.settings_tun_mtu).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+                AdaptiveSegmentedControl(
+                    items = mtuItems,
+                    selected = settings.tunMtu,
+                    onSelect = onSelectMtu,
+                    height = SereneTokens.SegmentedCompactHeight,
+                )
+                Text(
+                    text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+            }
+        }
+
+        item(key = "bottom_spacer") {
+            Spacer(modifier = Modifier.height(SereneTokens.BottomBarClearance))
+        }
+    }
+}

@@ -5,7 +5,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -16,6 +19,11 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+/** Global runtime toggle synced from [com.serenity.vpn.theme.SerenityTheme] for Liquid Glass effects. */
+object SereneGlassState {
+    var enabled: Boolean by mutableStateOf(true)
+}
 
 /**
  * Unified Liquid Glass optical tokens shared across all 5 theme presets.
@@ -45,7 +53,8 @@ object SereneGlassTokens {
 /**
  * Clean, refined Liquid Glass surface without straight top hairline artifacts.
  * Soft translucent fill + delicate vertical optical sheen + smooth curved gradient rim
- * following the exact shape contour.
+ * following the exact shape contour. When [SereneGlassState.enabled] is false, falls back
+ * to a crisp matte surface with no specular sheen.
  */
 fun Modifier.sereneGlass(
     shape: Shape,
@@ -54,31 +63,41 @@ fun Modifier.sereneGlass(
     rimBottom: Color,
     rimWidth: Dp = SereneGlassTokens.RimWidthDefault,
     specularTopAlpha: Float = SereneGlassTokens.SPECULAR_TOP_DEFAULT,
-): Modifier = this
-    .clip(shape)
-    .background(color = fillColor, shape = shape)
-    .drawWithCache {
-        val outline = shape.createOutline(size, layoutDirection, this)
-        val strokePx = rimWidth.toPx()
-        val rimBrush = Brush.verticalGradient(colors = listOf(rimTop, rimBottom))
-        val sheenBrush = Brush.verticalGradient(
-            0f to Color.White.copy(alpha = specularTopAlpha),
-            1f to Color.Transparent,
-            startY = 0f,
-            endY = size.height,
-        )
-        onDrawWithContent {
-            drawContent()
-            if (specularTopAlpha > 0f) {
-                drawOutline(outline = outline, brush = sheenBrush)
+): Modifier {
+    val glassOn = SereneGlassState.enabled
+    return this
+        .clip(shape)
+        .background(color = fillColor, shape = shape)
+        .drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val strokePx = rimWidth.toPx()
+            val flatRim = rimTop.copy(alpha = rimTop.alpha * 0.35f)
+            val rimBrush = if (glassOn) {
+                Brush.verticalGradient(colors = listOf(rimTop, rimBottom))
+            } else {
+                Brush.verticalGradient(colors = listOf(flatRim, flatRim))
             }
-            drawOutline(
-                outline = outline,
-                brush = rimBrush,
-                style = Stroke(width = strokePx),
+            val sheenBrush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = specularTopAlpha),
+                1f to Color.Transparent,
+                startY = 0f,
+                endY = size.height,
             )
+            onDrawWithContent {
+                drawContent()
+                if (glassOn && specularTopAlpha > 0f) {
+                    drawOutline(outline = outline, brush = sheenBrush)
+                }
+                if (glassOn) {
+                    drawOutline(
+                        outline = outline,
+                        brush = rimBrush,
+                        style = Stroke(width = strokePx),
+                    )
+                }
+            }
         }
-    }
+}
 
 /**
  * Clean, glare-free matte card/row surface matching SereneType's grouped lists.

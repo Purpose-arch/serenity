@@ -4,13 +4,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,14 +31,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -61,13 +68,22 @@ import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.AppBypassDialog
 import com.serenity.vpn.ui.components.LogsDialog
 import com.serenity.vpn.ui.components.NodeDisplayRulesDialog
-import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.sereneClickable
 import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+
+private enum class SettingsPage {
+    HUB,
+    APPEARANCE,
+    CONNECTION,
+}
 
 @Composable
 fun SettingsScreen(
@@ -77,6 +93,8 @@ fun SettingsScreen(
     onSelectRouteMode: (RouteMode) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectThemePreset: (ThemePreset) -> Unit,
+    onToggleLiquidGlass: () -> Unit,
+    onToggleSpeedGraph: () -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectIpv6Mode: (Ipv6Mode) -> Unit,
     onSelectMtu: (Int) -> Unit,
@@ -91,12 +109,13 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     sampleNodes: List<Node> = emptyList(),
     logEntries: List<String> = emptyList(),
-    logEntriesFlow: kotlinx.coroutines.flow.StateFlow<List<String>>? = null,
+    logEntriesFlow: StateFlow<List<String>>? = null,
     onClearLogs: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
-    val isSystemDark = isSystemInDarkTheme()
+
+    var activePage by remember { mutableStateOf(SettingsPage.HUB) }
     var showBypassDialog by remember { mutableStateOf(false) }
     var bypassRowBounds by remember { mutableStateOf<Rect?>(null) }
     var showDisplayDialog by remember { mutableStateOf(false) }
@@ -104,10 +123,18 @@ fun SettingsScreen(
     var showLogsDialog by remember { mutableStateOf(false) }
     var logsRowBounds by remember { mutableStateOf<Rect?>(null) }
 
-    val effectiveDark = when (settings.themeMode) {
-        ThemeMode.AUTO -> isSystemDark
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
+    val predictiveBackProgress = remember { mutableFloatStateOf(0f) }
+
+    androidx.activity.compose.PredictiveBackHandler(enabled = activePage != SettingsPage.HUB) { progress ->
+        try {
+            progress.collect { backEvent ->
+                predictiveBackProgress.floatValue = backEvent.progress
+            }
+            predictiveBackProgress.floatValue = 0f
+            activePage = SettingsPage.HUB
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            predictiveBackProgress.floatValue = 0f
+        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -119,8 +146,9 @@ fun SettingsScreen(
             }.getOrDefault(false),
         )
     }
-    var resumeTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    var installedRuleCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    var installedRuleCount by remember { mutableIntStateOf(0) }
+
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -135,301 +163,253 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    androidx.compose.runtime.LaunchedEffect(context, resumeTick) {
-        installedRuleCount = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val rulesDir = java.io.File(context.filesDir, "rules")
+    LaunchedEffect(context, resumeTick) {
+        installedRuleCount = withContext(Dispatchers.IO) {
+            val rulesDir = File(context.filesDir, "rules")
             RuleSetValidator.BUNDLED_RULE_SETS.count { name ->
-                RuleSetValidator.isValidSrsFile(java.io.File(rulesDir, name))
+                RuleSetValidator.isValidSrsFile(File(rulesDir, name))
             }
         }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            horizontal = SereneTokens.ScreenPaddingH,
-            vertical = SereneTokens.ScreenPaddingTop,
-        ),
-        verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
-    ) {
-        item(key = "settings_body") {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
-            ) {
-                // Unified header bar matching every other tab
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(SereneTokens.HeaderHeight)
-                        .padding(horizontal = SereneTokens.HeaderTitleInset),
-                    verticalAlignment = Alignment.CenterVertically,
+    AnimatedContent(
+        targetState = activePage,
+        transitionSpec = {
+            val forward = targetState != SettingsPage.HUB
+            if (forward) {
+                (slideInHorizontally(
+                    androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 360f),
+                ) { it / 3 } + fadeIn(tween(220, easing = SereneMotion.ButterEase))) togetherWith
+                    (slideOutHorizontally(
+                        androidx.compose.animation.core.spring(dampingRatio = 0.90f, stiffness = 380f),
+                    ) { -it / 5 } + fadeOut(tween(150)))
+            } else {
+                (slideInHorizontally(
+                    androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 360f),
+                ) { -it / 5 } + fadeIn(tween(200, easing = SereneMotion.ButterEase))) togetherWith
+                    (slideOutHorizontally(
+                        androidx.compose.animation.core.spring(dampingRatio = 0.90f, stiffness = 380f),
+                    ) { it / 3 } + fadeOut(tween(140)))
+            }
+        },
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val p = predictiveBackProgress.floatValue
+                if (activePage != SettingsPage.HUB && p > 0f) {
+                    val scale = 1f - p * 0.045f
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = p * size.width * 0.14f
+                    alpha = 1f - p * 0.18f
+                }
+            },
+        label = "SettingsSubPageNav",
+    ) { page ->
+        when (page) {
+            SettingsPage.APPEARANCE -> SettingsAppearancePage(
+                settings = settings,
+                onSelectThemeMode = onSelectThemeMode,
+                onSelectThemePreset = onSelectThemePreset,
+                onToggleLiquidGlass = onToggleLiquidGlass,
+                onToggleSpeedGraph = onToggleSpeedGraph,
+                onSelectLanguage = onSelectLanguage,
+                onBack = { activePage = SettingsPage.HUB },
+            )
+            SettingsPage.CONNECTION -> SettingsConnectionPage(
+                settings = settings,
+                privateDnsConflict = privateDnsConflict,
+                installedRuleCount = installedRuleCount,
+                onSelectRouteMode = onSelectRouteMode,
+                onSelectIpv6Mode = onSelectIpv6Mode,
+                onSelectMtu = onSelectMtu,
+                onToggleFakeIp = onToggleFakeIp,
+                onToggleAntiQuic = onToggleAntiQuic,
+                onToggleTlsFragment = onToggleTlsFragment,
+                onToggleAutoConnect = onToggleAutoConnect,
+                onSelectAutoPingMinutes = onSelectAutoPingMinutes,
+                onBack = { activePage = SettingsPage.HUB },
+            )
+            SettingsPage.HUB -> {
+                val presetName = when (settings.themePreset) {
+                    ThemePreset.IOS_CLASSIC -> stringResource(R.string.theme_ios_classic)
+                    ThemePreset.IOS_26_GLASS -> stringResource(R.string.theme_ios_26)
+                    ThemePreset.GRAPHITE -> stringResource(R.string.theme_graphite)
+                    ThemePreset.MATERIAL_YOU -> stringResource(R.string.theme_material_you)
+                    ThemePreset.OLED_PURE -> stringResource(R.string.theme_oled_pure)
+                }.lowercase()
+                val routeName = when (settings.routeMode) {
+                    RouteMode.RULE -> stringResource(R.string.settings_route_rule)
+                    RouteMode.GLOBAL -> stringResource(R.string.settings_route_global)
+                    RouteMode.DIRECT -> stringResource(R.string.settings_route_direct)
+                }.lowercase()
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        horizontal = SereneTokens.ScreenPaddingH,
+                        vertical = SereneTokens.ScreenPaddingTop,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(SereneTokens.SectionGap),
                 ) {
-                    Text(
-                        text = stringResource(R.string.tab_settings).lowercase(),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = palette.textPrimary,
-                    )
-                }
-
-                // Theme brightness (locked to dark for OLED Pure & Graphite)
-                val brightnessLocked = settings.themePreset == ThemePreset.GRAPHITE || settings.themePreset == ThemePreset.OLED_PURE
-                val themeAutoLabel = stringResource(R.string.settings_theme_auto).lowercase()
-                val themeDarkLabel = stringResource(R.string.settings_theme_dark).lowercase()
-                val themeLightLabel = stringResource(R.string.settings_theme_light).lowercase()
-                val themeModeItems = remember(themeAutoLabel, themeDarkLabel, themeLightLabel) {
-                    listOf(
-                        ThemeMode.AUTO to themeAutoLabel,
-                        ThemeMode.DARK to themeDarkLabel,
-                        ThemeMode.LIGHT to themeLightLabel,
-                    )
-                }
-                SettingsCard(
-                    title = stringResource(R.string.settings_theme),
-                ) {
-                    SereneLiquidSegmentedControl(
-                        items = themeModeItems,
-                        selected = if (brightnessLocked) ThemeMode.DARK else settings.themeMode,
-                        onSelect = onSelectThemeMode,
-                        height = SereneTokens.SegmentedHeight,
-                        enabled = !brightnessLocked,
-                    )
-                }
-
-                ThemePresetList(
-                    selectedPreset = settings.themePreset,
-                    effectiveDark = effectiveDark,
-                    onSelectThemePreset = onSelectThemePreset,
-                )
-
-                // Language
-                val langAutoLabel = stringResource(R.string.settings_lang_auto).lowercase()
-                val langRuLabel = stringResource(R.string.settings_lang_ru).lowercase()
-                val langEnLabel = stringResource(R.string.settings_lang_en).lowercase()
-                val languageItems = remember(langAutoLabel, langRuLabel, langEnLabel) {
-                    listOf(
-                        AppLanguage.AUTO to langAutoLabel,
-                        AppLanguage.RU to langRuLabel,
-                        AppLanguage.EN to langEnLabel,
-                    )
-                }
-                SettingsCard(
-                    title = stringResource(R.string.settings_language),
-                ) {
-                    SereneLiquidSegmentedControl(
-                        items = languageItems,
-                        selected = settings.language,
-                        onSelect = onSelectLanguage,
-                        height = SereneTokens.SegmentedHeight,
-                    )
-                }
-
-                // Routing
-                val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase()
-                val routeGlobalLabel = stringResource(R.string.settings_route_global).lowercase()
-                val routeDirectLabel = stringResource(R.string.settings_route_direct).lowercase()
-                val routeModeItems = remember(routeRuleLabel, routeGlobalLabel, routeDirectLabel) {
-                    listOf(
-                        RouteMode.RULE to routeRuleLabel,
-                        RouteMode.GLOBAL to routeGlobalLabel,
-                        RouteMode.DIRECT to routeDirectLabel,
-                    )
-                }
-                SettingsCard(
-                    title = stringResource(R.string.settings_routing),
-                ) {
-                    SereneLiquidSegmentedControl(
-                        items = routeModeItems,
-                        selected = settings.routeMode,
-                        onSelect = onSelectRouteMode,
-                        height = SereneTokens.SegmentedHeight,
-                    )
-                    AnimatedVisibility(
-                        visible = privateDnsConflict,
-                        enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180, easing = SereneMotion.FluidSheetEase)),
-                        exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_private_dns_conflict).lowercase(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.danger,
-                        )
-                    }
-                }
-
-                // Network & DNS
-                val autoPingOff = stringResource(R.string.settings_auto_ping_off).lowercase()
-                val autoPing1 = stringResource(R.string.settings_auto_ping_min, 1).lowercase()
-                val autoPing5 = stringResource(R.string.settings_auto_ping_min, 5).lowercase()
-                val autoPing10 = stringResource(R.string.settings_auto_ping_min, 10).lowercase()
-                val autoPing30 = stringResource(R.string.settings_auto_ping_min, 30).lowercase()
-                val autoPingItems = remember(autoPingOff, autoPing1, autoPing5, autoPing10, autoPing30) {
-                    listOf(0 to autoPingOff, 1 to autoPing1, 5 to autoPing5, 10 to autoPing10, 30 to autoPing30)
-                }
-                val ipv6Off = stringResource(R.string.settings_ipv6_off).lowercase()
-                val ipv6PreferV4 = stringResource(R.string.settings_ipv6_prefer_v4).lowercase()
-                val ipv6Auto = stringResource(R.string.settings_ipv6_auto).lowercase()
-                val ipv6On = stringResource(R.string.settings_ipv6_on).lowercase()
-                val ipv6Items = remember(ipv6Off, ipv6PreferV4, ipv6Auto, ipv6On) {
-                    listOf(
-                        Ipv6Mode.OFF to ipv6Off,
-                        Ipv6Mode.PREFER_IPV4 to ipv6PreferV4,
-                        Ipv6Mode.AUTO to ipv6Auto,
-                        Ipv6Mode.ON to ipv6On,
-                    )
-                }
-                val mtuItems = remember {
-                    listOf(1280 to "1280", 1360 to "1360", 1400 to "1400", 1420 to "1420", 1500 to "1500")
-                }
-                SettingsCard(
-                    title = stringResource(R.string.settings_network_dns),
-                ) {
-                    ToggleRow(stringResource(R.string.settings_fakeip), settings.fakeIpEnabled) { onToggleFakeIp() }
-                    SettingsHairlineDivider()
-                    ToggleRow(stringResource(R.string.settings_anti_quic), settings.antiQuicEnabled) { onToggleAntiQuic() }
-                    SettingsHairlineDivider()
-                    ToggleRow(stringResource(R.string.settings_tls_fragment), settings.tlsFragmentEnabled) { onToggleTlsFragment() }
-                    SettingsHairlineDivider()
-                    ToggleRow(stringResource(R.string.settings_auto_connect), settings.autoConnectOnLaunch) { onToggleAutoConnect() }
-                    SettingsHairlineDivider()
-                    Text(
-                        text = stringResource(R.string.settings_auto_ping).lowercase(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary,
-                    )
-                    AdaptiveSegmentedControl(
-                        items = autoPingItems,
-                        selected = settings.autoLatencyCheckMinutes,
-                        onSelect = onSelectAutoPingMinutes,
-                        height = SereneTokens.SegmentedCompactHeight,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_ipv6).lowercase(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary,
-                    )
-                    AdaptiveSegmentedControl(
-                        items = ipv6Items,
-                        selected = settings.ipv6Mode,
-                        onSelect = onSelectIpv6Mode,
-                        height = SereneTokens.SegmentedCompactHeight,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_tun_mtu).lowercase(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary,
-                    )
-                    AdaptiveSegmentedControl(
-                        items = mtuItems,
-                        selected = settings.tunMtu,
-                        onSelect = onSelectMtu,
-                        height = SereneTokens.SegmentedCompactHeight,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary,
-                    )
-                }
-
-                // Bypass & keep-alive
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
-                ) {
-                    val groupCount = if (isBatteryUnrestricted) 2 else 3
-                    SettingsNavRow(
-                        icon = SereneIcons.Servers,
-                        label = stringResource(R.string.settings_display_rules),
-                        shape = SereneShapes.expressiveGroupShape(0, groupCount),
-                        badgeCount = "${settings.display.badgeRules.size}",
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            displayRowBounds = coords.boundsInRoot()
-                        },
-                        onClick = { showDisplayDialog = true },
-                    )
-
-                    SettingsNavRow(
-                        icon = SereneIcons.Apps,
-                        label = stringResource(R.string.settings_app_exclusions),
-                        shape = SereneShapes.expressiveGroupShape(1, groupCount),
-                        badgeCount = "${bypassPackages.size}",
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            bypassRowBounds = coords.boundsInRoot()
-                        },
-                        onClick = { showBypassDialog = true },
-                    )
-
-                    AnimatedVisibility(
-                        visible = !isBatteryUnrestricted,
-                        enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(200)),
-                        exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
-                    ) {
-                        val batteryShape = SereneShapes.expressiveGroupShape(groupCount - 1, groupCount)
+                    item(key = "hub_header") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                                .sereneTactileCapsule(
-                                    shape = batteryShape,
-                                    pressScale = 1.015f,
-                                    maxDragDp = 3f,
-                                    glowColor = palette.warning,
-                                    glowAlpha = 0.14f,
-                                )
-                                .sereneRowSurface(
-                                    shape = batteryShape,
-                                    fillColor = palette.surfaceRow,
-                                )
-                                .sereneClickable {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                                data = Uri.parse("package:${context.packageName}")
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            },
-                                        )
-                                    }
-                                }
-                                .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .height(SereneTokens.HeaderHeight)
+                                .padding(horizontal = SereneTokens.HeaderTitleInset),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(
-                                    imageVector = SereneIcons.Battery,
-                                    contentDescription = null,
-                                    tint = palette.warning,
-                                    modifier = Modifier.size(SereneTokens.IconRow),
-                                )
-                                SmoothRollingText(
-                                    text = stringResource(R.string.settings_battery_disable).lowercase(),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = palette.textPrimary,
-                                    coalesceMs = 40L,
-                                )
-                            }
-                            Icon(
-                                imageVector = SereneIcons.ChevronRight,
-                                contentDescription = null,
-                                tint = palette.textSecondary,
-                                modifier = Modifier.size(SereneTokens.IconInline),
+                            Text(
+                                text = stringResource(R.string.tab_settings).lowercase(),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = palette.textPrimary,
                             )
                         }
                     }
+
+                    // Primary navigation hub: Appearance & Connection
+                    item(key = "hub_main") {
+                        Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap)) {
+                            SettingsNavRow(
+                                icon = SereneIcons.Settings,
+                                label = stringResource(R.string.settings_section_appearance),
+                                subtitle = "$presetName · ${if (settings.liquidGlassEnabled) "glass on" else "glass off"}",
+                                shape = SereneShapes.expressiveGroupShape(0, 2),
+                                onClick = { activePage = SettingsPage.APPEARANCE },
+                            )
+                            SettingsNavRow(
+                                icon = SereneIcons.Shield,
+                                label = stringResource(R.string.settings_section_connection),
+                                subtitle = "$routeName · mtu ${settings.tunMtu}",
+                                shape = SereneShapes.expressiveGroupShape(1, 2),
+                                iconTint = if (privateDnsConflict) palette.danger else palette.accent,
+                                onClick = { activePage = SettingsPage.CONNECTION },
+                            )
+                        }
+                    }
+
+                    // Rules & Apps section
+                    item(key = "hub_rules") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_section_rules).lowercase(),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.textSecondary,
+                                modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset + 10.dp),
+                            )
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                val groupCount = if (isBatteryUnrestricted) 2 else 3
+                                SettingsNavRow(
+                                    icon = SereneIcons.Servers,
+                                    label = stringResource(R.string.settings_display_rules),
+                                    shape = SereneShapes.expressiveGroupShape(0, groupCount),
+                                    badgeCount = "${settings.display.badgeRules.size}",
+                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                        displayRowBounds = coords.boundsInRoot()
+                                    },
+                                    onClick = { showDisplayDialog = true },
+                                )
+                                SettingsNavRow(
+                                    icon = SereneIcons.Apps,
+                                    label = stringResource(R.string.settings_app_exclusions),
+                                    shape = SereneShapes.expressiveGroupShape(1, groupCount),
+                                    badgeCount = "${bypassPackages.size}",
+                                    modifier = Modifier
+                                        .padding(top = SereneTokens.GroupGap)
+                                        .onGloballyPositioned { coords ->
+                                            bypassRowBounds = coords.boundsInRoot()
+                                        },
+                                    onClick = { showBypassDialog = true },
+                                )
+                                AnimatedVisibility(
+                                    visible = !isBatteryUnrestricted,
+                                    enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(200)),
+                                    exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
+                                ) {
+                                    val batteryShape = SereneShapes.expressiveGroupShape(groupCount - 1, groupCount)
+                                    Row(
+                                        modifier = Modifier
+                                            .padding(top = SereneTokens.GroupGap)
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                                            .sereneTactileCapsule(
+                                                shape = batteryShape,
+                                                pressScale = 1.015f,
+                                                maxDragDp = 3f,
+                                                glowColor = palette.warning,
+                                                glowAlpha = 0.14f,
+                                            )
+                                            .sereneRowSurface(
+                                                shape = batteryShape,
+                                                fillColor = palette.surfaceRow,
+                                            )
+                                            .sereneClickable {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                                            data = Uri.parse("package:${context.packageName}")
+                                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                            .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(
+                                                imageVector = SereneIcons.Battery,
+                                                contentDescription = null,
+                                                tint = palette.warning,
+                                                modifier = Modifier.size(SereneTokens.IconRow),
+                                            )
+                                            SmoothRollingText(
+                                                text = stringResource(R.string.settings_battery_disable).lowercase(),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = palette.textPrimary,
+                                                coalesceMs = 40L,
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = SereneIcons.ChevronRight,
+                                            contentDescription = null,
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier.size(SereneTokens.IconInline),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Diagnostics section
+                    item(key = "hub_diagnostics") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_section_diagnostics).lowercase(),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.textSecondary,
+                                modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset + 10.dp),
+                            )
+                            SettingsDiagnosticsSection(
+                                versionName = BuildConfig.VERSION_NAME,
+                                versionCode = BuildConfig.VERSION_CODE,
+                                onLogsBoundsChanged = { logsRowBounds = it },
+                                onOpenLogs = { showLogsDialog = true },
+                            )
+                        }
+                    }
+
+                    item(key = "hub_bottom_spacer") {
+                        Spacer(modifier = Modifier.height(SereneTokens.BottomBarClearance))
+                    }
                 }
-
-                SettingsDiagnosticsSection(
-                    versionName = BuildConfig.VERSION_NAME,
-                    versionCode = BuildConfig.VERSION_CODE,
-                    onLogsBoundsChanged = { logsRowBounds = it },
-                    onOpenLogs = { showLogsDialog = true },
-                )
-
-                Spacer(modifier = Modifier.height(SereneTokens.BottomBarClearance))
             }
         }
     }
@@ -456,7 +436,7 @@ fun SettingsScreen(
 
     if (showLogsDialog) {
         val activeLogEntries by (logEntriesFlow?.collectAsState()
-            ?: remember(logEntries) { androidx.compose.runtime.mutableStateOf(logEntries) })
+            ?: remember(logEntries) { mutableStateOf(logEntries) })
         LogsDialog(
             entries = activeLogEntries,
             anchorBoundsInRoot = logsRowBounds,

@@ -227,6 +227,8 @@ data class AppSettings(
     val autoLatencyCheckMinutes: Int = 0,
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val themePreset: ThemePreset = ThemePreset.IOS_26_GLASS,
+    val liquidGlassEnabled: Boolean = true,
+    val showSpeedGraph: Boolean = false,
     val language: AppLanguage = AppLanguage.AUTO,
     val display: NodeDisplaySettings = NodeDisplaySettings(),
 )

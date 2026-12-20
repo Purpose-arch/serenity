@@ -198,4 +198,18 @@
     <string name="logs_title">logs</string>
     <string name="logs_empty">no events yet</string>
     <string name="home_add_sub_hint">tap to add your first subscription</string>
+
+    <string name="settings_section_appearance">appearance</string>
+    <string name="settings_section_connection">connection</string>
+    <string name="settings_section_rules">rules &amp; apps</string>
+    <string name="settings_section_diagnostics">diagnostics</string>
+    <string name="settings_liquid_glass">liquid glass</string>
+    <string name="settings_liquid_glass_desc">translucent sheen and optical rim</string>
+    <string name="settings_appearance_summary">theme, palette, language &amp; glass</string>
+    <string name="settings_connection_summary">routing, dns, ipv6, mtu &amp; auto-ping</string>
+    <string name="settings_back">back</string>
+    <string name="settings_section_automation">automation</string>
+    <string name="settings_section_tunnel">tunnel &amp; dns</string>
+    <string name="settings_speed_graph">speed graph</string>
+    <string name="settings_speed_graph_desc">live rx/tx curve on home screen</string>
 </resources>

@@ -94,6 +94,18 @@ fun LogsDialog(
         }.trimEnd()
     }
 
+    val diagnosticReport = remember(entries) {
+        buildDiagnosticReport(entries)
+    }
+    var reportCopied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(reportCopied) {
+        if (reportCopied) {
+            delay(1800L)
+            reportCopied = false
+        }
+    }
+
     SereneMorphDialog(
         anchorBoundsInRoot = anchorBoundsInRoot,
         onDismissStart = onDismissStart,
@@ -201,35 +213,51 @@ fun LogsDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DialogFooterGhostButton(
-                        text = if (confirmClear) {
-                            "${stringResource(R.string.action_clear).lowercase()}?"
-                        } else {
-                            stringResource(R.string.action_clear).lowercase()
-                        },
-                        color = palette.danger,
-                        onClick = {
-                            if (entries.isNotEmpty()) {
-                                if (confirmClear) {
-                                    confirmClear = false
-                                    onClear()
-                                } else {
-                                    confirmClear = true
+                    if (confirmClear) {
+                        DialogFooterGhostButton(
+                            text = "${stringResource(R.string.action_clear).lowercase()}?",
+                            color = palette.danger,
+                            onClick = {
+                                confirmClear = false
+                                onClear()
+                            },
+                        )
+                    } else {
+                        Icon(
+                            imageVector = SereneIcons.Trash,
+                            contentDescription = stringResource(R.string.action_clear),
+                            tint = palette.danger.copy(alpha = if (entries.isNotEmpty()) 1f else 0.38f),
+                            modifier = Modifier
+                                .size(34.dp)
+                                .sereneClickable {
+                                    if (entries.isNotEmpty()) confirmClear = true
                                 }
+                                .padding(7.dp),
+                        )
+                    }
+                    Icon(
+                        imageVector = if (copied) SereneIcons.Check else SereneIcons.Copy,
+                        contentDescription = stringResource(R.string.action_copy),
+                        tint = if (copied) palette.connected else palette.textSecondary,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .sereneClickable {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("serenity_logs", fullText))
+                                copied = true
                             }
-                        },
-                        modifier = Modifier.graphicsLayer { alpha = if (entries.isNotEmpty()) 1f else 0.42f },
+                            .padding(7.dp),
                     )
                     DialogFooterGhostButton(
-                        text = if (copied) "✓" else stringResource(R.string.action_copy).lowercase(),
-                        color = if (copied) palette.connected else palette.textSecondary,
+                        text = if (reportCopied) "✓" else "report",
+                        color = if (reportCopied) palette.connected else palette.accent,
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("serenity_logs", fullText))
-                            copied = true
+                            cm?.setPrimaryClip(ClipData.newPlainText("serenity_diagnostic_report", diagnosticReport))
+                            reportCopied = true
                         },
                     )
                 }
@@ -242,3 +270,26 @@ fun LogsDialog(
         }
     }
 }
+
+private val REDACT_URL_REGEX = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
+private val REDACT_UUID_REGEX = Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}""")
+
+internal fun buildDiagnosticReport(entries: List<String>): String = buildString {
+    appendLine("Serenity Diagnostic Report")
+    appendLine("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+    appendLine("Android: ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})")
+    appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+    appendLine("ABI: ${android.os.Build.SUPPORTED_ABIS.joinToString(", ")}")
+    appendLine("---")
+    val tail = entries.takeLast(100)
+    if (tail.isEmpty()) {
+        appendLine("(no entries)")
+    } else {
+        tail.forEach { line ->
+            val sanitized = line
+                .replace(REDACT_URL_REGEX, "[redacted-url]")
+                .replace(REDACT_UUID_REGEX, "[redacted-uuid]")
+            appendLine(sanitized)
+        }
+    }
+}.trimEnd()

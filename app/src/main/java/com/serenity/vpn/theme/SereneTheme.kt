@@ -2,6 +2,8 @@ package com.serenity.vpn.theme
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,9 +55,9 @@ object SereneTokens {
     val ItemGap = 12.dp
     val GroupGap = 3.dp
 
-    // Floating Liquid Glass bottom bar geometry tokens
+    // Floating Liquid Glass bottom bar geometry tokens (matches ScreenPaddingH width)
     val BottomBarHeight = 62.dp
-    val BottomBarMarginH = 20.dp
+    val BottomBarMarginH = ScreenPaddingH
     val BottomBarMarginV = 12.dp
     val BottomBarPadding = 4.dp
     val BottomBarClearance = BottomBarHeight + BottomBarMarginV * 2 + Space12
@@ -237,7 +239,7 @@ private fun ios26GlassPalette(dark: Boolean): SerenePalette = if (dark) {
         rimBottom = Color(0x140F172A),
         specularLine = Color(0xE6FFFFFF),
         textPrimary = Color(0xFF0D0F14),
-        textSecondary = Color(0xFF3C3C43).copy(alpha = 0.64f),
+        textSecondary = Color(0xFF3C3C43).copy(alpha = 0.72f),
         accent = Color(0xFF007AFF),
         accentSoft = Color(0x1F007AFF),
         connected = Color(0xFF16A36A),
@@ -254,11 +256,11 @@ private fun graphitePalette(): SerenePalette = SerenePalette(
     surfaceRow = Color(0xFF262629),
     surfaceSubtle = Color(0xFF343438),
     surfaceElevated = Color(0xFF2C2C2E),
-    rimTop = Color(0x1AFFFFFF),
-    rimBottom = Color(0x05FFFFFF),
-    specularLine = Color(0x28FFFFFF),
+    rimTop = Color(0x29FFFFFF),
+    rimBottom = Color(0x0AFFFFFF),
+    specularLine = Color(0x33FFFFFF),
     textPrimary = Color(0xFFFFFFFF),
-    textSecondary = Color(0xFFD1D1D6).copy(alpha = 0.72f),
+    textSecondary = Color(0xFFD1D1D6).copy(alpha = 0.74f),
     accent = Color(0xFF0A84FF),
     accentSoft = Color(0x280A84FF),
     connected = Color(0xFF30D158),
@@ -274,8 +276,8 @@ private fun oledPurePalette(): SerenePalette = SerenePalette(
     surfaceRow = Color(0xFF141416),
     surfaceSubtle = Color(0xFF202024),
     surfaceElevated = Color(0xFF141416),
-    rimTop = Color(0xFF27272A),
-    rimBottom = Color(0xFF1D1D20),
+    rimTop = Color(0xFF34343A),
+    rimBottom = Color(0xFF232328),
     specularLine = Color(0xFF3F3F46),
     textPrimary = Color(0xFFF4F4F5),
     textSecondary = Color(0xFFA1A1AA),
@@ -383,8 +385,10 @@ private val SereneTypography = Typography(
 fun SerenityTheme(
     themeMode: ThemeMode = ThemeMode.AUTO,
     themePreset: ThemePreset = ThemePreset.IOS_26_GLASS,
+    liquidGlassEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    com.serenity.vpn.ui.components.SereneGlassState.enabled = liquidGlassEnabled
     val context = LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
     val systemDark = isSystemInDarkTheme()
@@ -406,9 +410,45 @@ fun SerenityTheme(
             }
         }
     }
-    val palette = remember(context, themePreset, useDark) {
+    val targetPalette = remember(context, themePreset, useDark) {
         resolveSerenePalette(context, themePreset, useDark)
     }
+    val paletteSpring = remember { spring<Color>(dampingRatio = 0.88f, stiffness = 280f) }
+    val animBg = animateColorAsState(targetPalette.background, paletteSpring, label = "PaletteBg").value
+    val animGlass = animateColorAsState(targetPalette.surfaceGlass, paletteSpring, label = "PaletteGlass").value
+    val animRow = animateColorAsState(targetPalette.surfaceRow, paletteSpring, label = "PaletteRow").value
+    val animSubtle = animateColorAsState(targetPalette.surfaceSubtle, paletteSpring, label = "PaletteSubtle").value
+    val animElevated = animateColorAsState(targetPalette.surfaceElevated, paletteSpring, label = "PaletteElevated").value
+    val animRimTop = animateColorAsState(targetPalette.rimTop, paletteSpring, label = "PaletteRimTop").value
+    val animRimBottom = animateColorAsState(targetPalette.rimBottom, paletteSpring, label = "PaletteRimBottom").value
+    val animSpecular = animateColorAsState(targetPalette.specularLine, paletteSpring, label = "PaletteSpecular").value
+    val animTextPrimary = animateColorAsState(targetPalette.textPrimary, paletteSpring, label = "PaletteTextPrimary").value
+    val animTextSecondary = animateColorAsState(targetPalette.textSecondary, paletteSpring, label = "PaletteTextSecondary").value
+    val animAccent = animateColorAsState(targetPalette.accent, paletteSpring, label = "PaletteAccent").value
+    val animAccentSoft = animateColorAsState(targetPalette.accentSoft, paletteSpring, label = "PaletteAccentSoft").value
+    val animConnected = animateColorAsState(targetPalette.connected, paletteSpring, label = "PaletteConnected").value
+    val animWarning = animateColorAsState(targetPalette.warning, paletteSpring, label = "PaletteWarning").value
+    val animDanger = animateColorAsState(targetPalette.danger, paletteSpring, label = "PaletteDanger").value
+    val animGlow = animateColorAsState(targetPalette.glow, paletteSpring, label = "PaletteGlow").value
+    val palette = SerenePalette(
+        isDark = targetPalette.isDark,
+        background = animBg,
+        surfaceGlass = animGlass,
+        surfaceRow = animRow,
+        surfaceSubtle = animSubtle,
+        surfaceElevated = animElevated,
+        rimTop = animRimTop,
+        rimBottom = animRimBottom,
+        specularLine = animSpecular,
+        textPrimary = animTextPrimary,
+        textSecondary = animTextSecondary,
+        accent = animAccent,
+        accentSoft = animAccentSoft,
+        connected = animConnected,
+        warning = animWarning,
+        danger = animDanger,
+        glow = animGlow,
+    )
     val colorScheme = remember(palette, useDark) {
         if (useDark) {
             darkColorScheme(

@@ -123,7 +123,7 @@ private fun sampleEdgeColor(bitmap: Bitmap, x: Int, y: Int): Color? {
 
 /**
  * Rounded-rectangle official flag badge supporting ALL 252 ISO-3166 countries offline
- * from bundled `assets/flags/<iso>.png`, decoded off the main thread on `Dispatchers.IO`.
+ * from bundled `assets/flags/<iso>.webp`, decoded off the main thread on `Dispatchers.IO`.
  */
 @Composable
 fun CountryFlagBadge(
@@ -144,7 +144,7 @@ fun CountryFlagBadge(
         if (code == null || assetState.value != null || code in missingFlagCodes) return@LaunchedEffect
         val loaded = flagAssetCache.get(code) ?: withContext(Dispatchers.IO) {
             runCatching {
-                context.assets.open("flags/$code.png").use { stream ->
+                context.assets.open("flags/$code.webp").use { stream ->
                     BitmapFactory.decodeStream(stream)?.let { bmp ->
                         val ratio = if (bmp.height > 0) bmp.width.toFloat() / bmp.height.toFloat() else 1.5f
                         val midY = bmp.height / 2
