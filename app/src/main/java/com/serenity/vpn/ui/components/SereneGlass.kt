@@ -2,6 +2,10 @@ package com.serenity.vpn.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -75,20 +79,16 @@ fun Modifier.sereneRowSurface(
  * Clean indication-free clickable modifier avoiding repeated
  * `remember { MutableInteractionSource() }` boilerplate across screens.
  */
-@androidx.compose.runtime.Composable
+@Composable
 fun Modifier.sereneClickable(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ): Modifier {
-    val interactionSource = androidx.compose.runtime.remember {
-        androidx.compose.foundation.interaction.MutableInteractionSource()
-    }
-    return this.then(
-        androidx.compose.foundation.clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled,
-            onClick = onClick,
-        ),
+    val interactionSource = remember { MutableInteractionSource() }
+    return this.clickable(
+        interactionSource = interactionSource,
+        indication = null,
+        enabled = enabled,
+        onClick = onClick,
     )
 }
