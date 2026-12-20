@@ -7,6 +7,8 @@ import com.serenity.vpn.core.config.SingBoxConfigGenerator
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeGroupRule
 import com.serenity.vpn.core.model.SelectionMode
+import com.serenity.vpn.core.util.runCatchingNonCancelable
+import com.serenity.vpn.data.RuleSetAssetsInstaller
 import com.serenity.vpn.data.RuleSetUpdater
 import com.serenity.vpn.data.SerenitySnapshot
 import com.serenity.vpn.data.SerenityStore
@@ -79,9 +81,9 @@ internal object SerenityVpnLauncher {
     suspend fun refreshRulesInBackground(filesDir: File, context: Context? = null): Int {
         return withContext(Dispatchers.IO) {
             if (context != null) {
-                runCatching { com.serenity.vpn.data.RuleSetAssetsInstaller.installIfMissing(context.applicationContext) }
+                runCatchingNonCancelable { RuleSetAssetsInstaller.installIfMissing(context.applicationContext) }
             }
-            runCatching { RuleSetUpdater.ensureUpdated(filesDir) }.getOrDefault(0)
+            runCatchingNonCancelable { RuleSetUpdater.ensureUpdated(filesDir) }.getOrDefault(0)
         }
     }
 

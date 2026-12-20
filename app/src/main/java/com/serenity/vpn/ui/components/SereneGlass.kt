@@ -18,6 +18,31 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
+ * Unified Liquid Glass optical tokens shared across all 5 theme presets.
+ * Specular alphas stay restrained in dark themes (8%-16% White) and crisper
+ * in light themes (60%-72% White) for consistent optical separation.
+ */
+object SereneGlassTokens {
+    const val SPECULAR_TOP_DEFAULT: Float = 0.08f
+    const val SPECULAR_TOP_BUTTON: Float = 0.12f
+    const val SPECULAR_TOP_CONTROL: Float = 0.14f
+
+    const val RIM_TOP_ALPHA_DARK: Float = 0.16f
+    const val RIM_BOTTOM_ALPHA_DARK: Float = 0.06f
+    const val RIM_TOP_ALPHA_LIGHT: Float = 0.72f
+    const val RIM_BOTTOM_ALPHA_LIGHT: Float = 0.36f
+
+    val RimWidthDefault: Dp = 0.75.dp
+    val BorderWidthRow: Dp = 0.65.dp
+
+    fun rimTop(isDark: Boolean): Color =
+        Color.White.copy(alpha = if (isDark) RIM_TOP_ALPHA_DARK else RIM_TOP_ALPHA_LIGHT)
+
+    fun rimBottom(isDark: Boolean): Color =
+        Color.White.copy(alpha = if (isDark) RIM_BOTTOM_ALPHA_DARK else RIM_BOTTOM_ALPHA_LIGHT)
+}
+
+/**
  * Clean, refined Liquid Glass surface without straight top hairline artifacts.
  * Soft translucent fill + delicate vertical optical sheen + smooth curved gradient rim
  * following the exact shape contour.
@@ -27,8 +52,8 @@ fun Modifier.sereneGlass(
     fillColor: Color,
     rimTop: Color,
     rimBottom: Color,
-    rimWidth: Dp = 0.75.dp,
-    specularTopAlpha: Float = 0.08f,
+    rimWidth: Dp = SereneGlassTokens.RimWidthDefault,
+    specularTopAlpha: Float = SereneGlassTokens.SPECULAR_TOP_DEFAULT,
 ): Modifier = this
     .clip(shape)
     .background(color = fillColor, shape = shape)
@@ -64,7 +89,7 @@ fun Modifier.sereneRowSurface(
     shape: Shape,
     fillColor: Color,
     borderColor: Color = Color.Transparent,
-    borderWidth: Dp = 0.65.dp,
+    borderWidth: Dp = SereneGlassTokens.BorderWidthRow,
 ): Modifier = this
     .background(color = fillColor, shape = shape)
     .then(

@@ -168,7 +168,7 @@ object SereneMotion {
     )
 }
 
-private fun readReducedMotionSetting(context: android.content.Context): Boolean = try {
+internal fun readReducedMotionSetting(context: android.content.Context): Boolean = try {
     Settings.Global.getFloat(
         context.contentResolver,
         Settings.Global.ANIMATOR_DURATION_SCALE,
