@@ -80,9 +80,9 @@ object SereneTokens {
     val IconButtonSize = 44.dp
     val SegmentedHeight = 44.dp
     val SegmentedCompactHeight = 40.dp
-    val IconNav = 24.dp
-    val IconRow = 20.dp
-    val IconInline = 16.dp
+    val IconNav = 28.dp
+    val IconRow = 23.dp
+    val IconInline = 19.dp
     val PillPaddingH = 14.dp
     val PillPaddingV = 8.dp
     val BadgePaddingH = 10.dp
@@ -92,7 +92,7 @@ object SereneTokens {
     val OrbStageSize = 264.dp
     val OrbGlowSize = 208.dp
     val OrbButtonSize = 176.dp
-    val OrbIconSize = 60.dp
+    val OrbIconSize = 64.dp
 
     /** Concentric inner radius law: R_inner = max(minRadius, R_outer - padding). */
     fun concentric(outer: Dp, padding: Dp, minRadius: Dp = 8.dp): Dp =

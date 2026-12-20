@@ -20,8 +20,8 @@ import androidx.compose.ui.unit.sp
  * Liquid Glass bottom navigation dock.
  */
 internal object SereneDockPhysics {
-    // Nav item typography & icon metrics (bar height/padding/margin live strictly in SereneTokens)
-    val IconSize = 24.dp
+    // Nav item icon metrics (labels removed for minimal floating dock)
+    val IconSize = 28.dp
     val LabelSize = 10.sp
     val LabelLineHeight = 12.sp
     val LabelGap = 2.dp

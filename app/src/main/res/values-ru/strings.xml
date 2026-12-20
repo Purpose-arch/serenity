@@ -214,6 +214,4 @@
     <string name="settings_back">назад</string>
     <string name="settings_section_automation">автоматизация</string>
     <string name="settings_section_tunnel">туннель и dns</string>
-    <string name="settings_speed_graph">график скорости</string>
-    <string name="settings_speed_graph_desc">живой график rx/tx на главном экране</string>
 </resources>

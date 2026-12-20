@@ -93,6 +93,7 @@ fun ServersScreen(
     liveLatencies: Map<String, Int> = emptyMap(),
     pingProgress: Pair<Int, Int>? = null,
     displaySettings: NodeDisplaySettings = NodeDisplaySettings(),
+    isActiveTab: Boolean = true,
 ) {
     val palette = LocalSerenePalette.current
     var showEditor by remember { mutableStateOf(false) }
@@ -147,9 +148,22 @@ fun ServersScreen(
         }
     }
     val groupNodes = evaluation?.matched ?: uniqueNodes
-    val visibleNodes = remember(groupNodes, liveLatencies, isTestingLatency, manualNodeId, searchQuery, sortMode, subTitleById) {
+    // Freeze row order during latency sweeps so badges update live in place without
+    // triggering a placement-spring storm across dozens of rows on every partial emit.
+    // Once the sweep completes, the list sorts and glides smoothly in one clean wave.
+    var frozenOrderIds by remember { mutableStateOf<List<String>?>(null) }
+    val sortedNodes = remember(
+        groupNodes,
+        if (isTestingLatency) Unit else liveLatencies,
+        isTestingLatency,
+        manualNodeId,
+        searchQuery,
+        sortMode,
+        subTitleById,
+        frozenOrderIds,
+    ) {
         val healthy = groupNodes.filter { node ->
-            val ms = liveLatencies[node.nodeId] ?: node.latencyMs
+            val ms = if (isTestingLatency) node.latencyMs else (liveLatencies[node.nodeId] ?: node.latencyMs)
             isTestingLatency || ms == null || ms > 0 || node.nodeId == manualNodeId
         }
         val base = if (healthy.isNotEmpty() || groupNodes.isEmpty()) healthy else groupNodes
@@ -164,27 +178,108 @@ fun ServersScreen(
                     (subTitleById[node.subscriptionId]?.lowercase()?.contains(trimmedQuery) == true)
             }
         }
-        when (sortMode) {
-            ServerSortMode.PING -> filtered.sortedBy { node ->
-                val ms = liveLatencies[node.nodeId] ?: node.latencyMs
-                if (ms != null && ms > 0) ms else Int.MAX_VALUE
+        val order = frozenOrderIds
+        if (isTestingLatency && order != null) {
+            val rank = order.withIndex().associate { (idx, id) -> id to idx }
+            filtered.sortedBy { rank[it.nodeId] ?: Int.MAX_VALUE }
+        } else {
+            when (sortMode) {
+                ServerSortMode.PING -> filtered.sortedBy { node ->
+                    val ms = liveLatencies[node.nodeId] ?: node.latencyMs
+                    if (ms != null && ms > 0) ms else Int.MAX_VALUE
+                }
+                ServerSortMode.COUNTRY -> filtered.sortedBy { node ->
+                    (node.countryCode ?: "zz").lowercase() + node.name.lowercase()
+                }
+                ServerSortMode.PROTOCOL -> filtered.sortedBy { node ->
+                    node.protocol.name + node.name.lowercase()
+                }
+                ServerSortMode.ORDER -> filtered
             }
-            ServerSortMode.COUNTRY -> filtered.sortedBy { node ->
-                (node.countryCode ?: "zz").lowercase() + node.name.lowercase()
+        }
+    }
+
+    LaunchedEffect(isTestingLatency) {
+        frozenOrderIds = if (isTestingLatency) {
+            sortedNodes.map { it.nodeId }
+        } else {
+            null
+        }
+    }
+
+    val autoBestNode = remember(sortedNodes, if (isTestingLatency) Unit else liveLatencies, selectionMode, isTestingLatency) {
+        if (selectionMode == SelectionMode.AUTO_URLTEST) {
+            val fastest = sortedNodes
+                .mapNotNull { n ->
+                    val ms = if (isTestingLatency) n.latencyMs else (liveLatencies[n.nodeId] ?: n.latencyMs)
+                    if (ms != null && ms > 0) n to ms else null
+                }
+                .minByOrNull { it.second }
+                ?.first
+            fastest ?: sortedNodes.firstOrNull()
+        } else {
+            null
+        }
+    }
+
+    val selectedNode = remember(uniqueNodes, selectionMode, manualNodeId, autoBestNode) {
+        if (selectionMode == SelectionMode.MANUAL && manualNodeId != null) {
+            uniqueNodes.firstOrNull { it.nodeId == manualNodeId }
+        } else {
+            autoBestNode
+        }
+    }
+    val selectedNodeId = selectedNode?.nodeId
+
+    // Always keep the selected server at index 0 inside the list itself (never separate)
+    // so animateItem glides it smoothly to the top whenever selection or ping order changes.
+    val visibleNodes = remember(sortedNodes, selectedNodeId) {
+        if (selectedNodeId != null) {
+            val idx = sortedNodes.indexOfFirst { it.nodeId == selectedNodeId }
+            if (idx > 0) {
+                buildList(sortedNodes.size) {
+                    add(sortedNodes[idx])
+                    for (i in sortedNodes.indices) {
+                        if (i != idx) add(sortedNodes[i])
+                    }
+                }
+            } else {
+                sortedNodes
             }
-            ServerSortMode.PROTOCOL -> filtered.sortedBy { node ->
-                node.protocol.name + node.name.lowercase()
+        } else {
+            sortedNodes
+        }
+    }
+
+    // Always return to the top when entering the Servers tab without fighting the
+    // horizontal carousel spring: jump silently if far down, glide smoothly if nearby.
+    LaunchedEffect(isActiveTab) {
+        if (isActiveTab && visibleNodes.isNotEmpty()) {
+            val idx = listState.firstVisibleItemIndex
+            val off = listState.firstVisibleItemScrollOffset
+            if (idx > 8) {
+                listState.scrollToItem(0)
+            } else if (idx > 0 || off > 0) {
+                kotlinx.coroutines.delay(160L)
+                listState.animateScrollToItem(0)
             }
-            ServerSortMode.ORDER -> filtered
+        }
+    }
+
+    // Glide to the top after selecting a server manually so the pinned row stays in view
+    LaunchedEffect(selectedNodeId, selectionMode) {
+        if (isActiveTab && selectionMode == SelectionMode.MANUAL && selectedNodeId != null &&
+            visibleNodes.isNotEmpty() &&
+            (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+        ) {
+            listState.animateScrollToItem(0)
         }
     }
 
     val topVisibleNodeId = visibleNodes.firstOrNull()?.nodeId
     LaunchedEffect(isTestingLatency, topVisibleNodeId, visibleNodes.size) {
         if (!isTestingLatency && scrollTopPendingAfterTest && visibleNodes.isNotEmpty()) {
-            // Re-anchor to index 0 after Compose applies the post-test sort order
-            // (with stable keys, LazyColumn otherwise stays glued to the old top item).
-            listState.scrollToItem(0)
+            listState.animateScrollToItem(0)
             scrollTopPendingAfterTest = false
         }
     }
@@ -210,30 +305,6 @@ fun ServersScreen(
             onPingNodes(groupNodes)
         }
     }
-
-    val autoBestNode = remember(visibleNodes, liveLatencies, selectionMode) {
-        if (selectionMode == SelectionMode.AUTO_URLTEST) {
-            val fastest = visibleNodes
-                .mapNotNull { n ->
-                    val ms = liveLatencies[n.nodeId] ?: n.latencyMs
-                    if (ms != null && ms > 0) n to ms else null
-                }
-                .minByOrNull { it.second }
-                ?.first
-            fastest ?: visibleNodes.firstOrNull()
-        } else {
-            null
-        }
-    }
-
-    val selectedNode = remember(uniqueNodes, visibleNodes, selectionMode, manualNodeId, autoBestNode) {
-        if (selectionMode == SelectionMode.MANUAL && manualNodeId != null) {
-            uniqueNodes.firstOrNull { it.nodeId == manualNodeId }
-        } else {
-            autoBestNode
-        }
-    }
-    val selectedNodeId = selectedNode?.nodeId
 
     Column(
         modifier = modifier
@@ -365,6 +436,11 @@ fun ServersScreen(
         // owns its top spacing; this prevents Arrangement.spacedBy from removing a full
         // 12dp slot in one frame after shrinkVertically finishes.
         Column(modifier = Modifier.fillMaxWidth()) {
+            val pillProgressFraction = if (isTestingLatency && pingProgress != null && pingProgress.second > 0) {
+                (pingProgress.first.toFloat() / pingProgress.second.toFloat()).coerceIn(0f, 1f)
+            } else {
+                null
+            }
             Box(modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH)) {
                 SereneLiquidSegmentedControl(
                     items = listOf(
@@ -374,6 +450,8 @@ fun ServersScreen(
                     selected = selectionMode,
                     onSelect = onSetSelectionMode,
                     height = SereneTokens.SegmentedHeight,
+                    progressFraction = pillProgressFraction,
+                    progressColor = palette.accent,
                 )
             }
 

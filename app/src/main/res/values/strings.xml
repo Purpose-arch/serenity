@@ -210,6 +210,4 @@
     <string name="settings_back">back</string>
     <string name="settings_section_automation">automation</string>
     <string name="settings_section_tunnel">tunnel &amp; dns</string>
-    <string name="settings_speed_graph">speed graph</string>
-    <string name="settings_speed_graph_desc">live rx/tx curve on home screen</string>
 </resources>

@@ -90,6 +90,8 @@ fun <T> SereneLiquidSegmentedControl(
     modifier: Modifier = Modifier,
     height: Dp = SereneTokens.SegmentedHeight,
     enabled: Boolean = true,
+    progressFraction: Float? = null,
+    progressColor: Color = LocalSerenePalette.current.accent,
 ) {
     val palette = LocalSerenePalette.current
     val haptics = LocalHapticFeedback.current
@@ -110,6 +112,21 @@ fun <T> SereneLiquidSegmentedControl(
     var dragFraction by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
     val animFraction = remember { Animatable(selectedIndex.toFloat()) }
     val pillSpring = remember { spring<Float>(dampingRatio = 0.80f, stiffness = 480f) }
+
+    val progressVisible = progressFraction != null
+    val animatedProgress by animateFloatAsState(
+        targetValue = progressFraction?.coerceIn(0f, 1f) ?: 1f,
+        animationSpec = spring(dampingRatio = 0.90f, stiffness = 220f),
+        label = "SegmentProgressFill",
+    )
+    val progressAlpha by animateFloatAsState(
+        targetValue = if (progressVisible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (progressVisible) 200 else 420,
+            easing = com.serenity.vpn.ui.components.SereneMotion.FluidSheetEase,
+        ),
+        label = "SegmentProgressAlpha",
+    )
 
     LaunchedEffect(selectedIndex, isDragging) {
         if (!isDragging) {
@@ -140,8 +157,41 @@ fun <T> SereneLiquidSegmentedControl(
                 borderColor = palette.rimTop.copy(alpha = 0.45f),
                 borderWidth = 0.6.dp,
             )
-            .padding(4.dp),
+            .clip(SereneShapes.Capsule),
     ) {
+        if (progressAlpha > 0.005f && innerWidthPx > 0) {
+            val totalTrackDp = with(density) { (innerWidthPx.toDp() + 8.dp) }
+            val minCapsuleDp = height
+            val targetFillDp = (totalTrackDp * animatedProgress.coerceIn(0f, 1f))
+                .coerceAtLeast(minCapsuleDp)
+                .coerceAtMost(totalTrackDp)
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = progressAlpha },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(targetFillDp)
+                        .fillMaxHeight()
+                        .clip(SereneShapes.Capsule)
+                        .background(
+                            brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                0f to progressColor.copy(alpha = if (palette.isDark) 0.16f else 0.10f),
+                                0.72f to progressColor.copy(alpha = if (palette.isDark) 0.25f else 0.16f),
+                                1f to progressColor.copy(alpha = if (palette.isDark) 0.34f else 0.22f),
+                            ),
+                            shape = SereneShapes.Capsule,
+                        ),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+        ) {
         val slotWidthPx = if (innerWidthPx > 0) (innerWidthPx.toFloat() / count) else 1f
         val slotWidthDp = with(density) { slotWidthPx.toDp() }
 
@@ -283,6 +333,7 @@ fun <T> SereneLiquidSegmentedControl(
                     }
                 }
             }
+        }
         }
     }
 }

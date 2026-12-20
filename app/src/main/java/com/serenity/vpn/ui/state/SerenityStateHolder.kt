@@ -285,7 +285,6 @@ class SerenityStateHolder(
     fun setTunMtu(mtu: Int) = updateTunnelSetting { it.copy(tunMtu = mtu) }
     fun toggleFakeIp() = updateTunnelSetting { it.copy(fakeIpEnabled = !it.fakeIpEnabled) }
     fun toggleLiquidGlass() = updateTunnelSetting { it.copy(liquidGlassEnabled = !it.liquidGlassEnabled) }
-    fun toggleSpeedGraph() = updateTunnelSetting { it.copy(showSpeedGraph = !it.showSpeedGraph) }
     fun toggleAntiQuic() = updateTunnelSetting { it.copy(antiQuicEnabled = !it.antiQuicEnabled) }
     fun toggleTlsFragment() = updateTunnelSetting { it.copy(tlsFragmentEnabled = !it.tlsFragmentEnabled) }
     fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }
@@ -683,6 +682,8 @@ class SerenityStateHolder(
 
     companion object {
         private const val TUNNEL_SETTING_DEBOUNCE_MS = 450L
-        private const val PING_PROGRESS_THROTTLE_NS = 150_000_000L
+        // 320ms keeps the spring-interpolated progress pill fluid at 120fps while
+        // cutting full-tree recompositions during ping sweeps in half.
+        private const val PING_PROGRESS_THROTTLE_NS = 320_000_000L
     }
 }

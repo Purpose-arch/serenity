@@ -94,7 +94,6 @@ fun SettingsScreen(
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectThemePreset: (ThemePreset) -> Unit,
     onToggleLiquidGlass: () -> Unit,
-    onToggleSpeedGraph: () -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectIpv6Mode: (Ipv6Mode) -> Unit,
     onSelectMtu: (Int) -> Unit,
@@ -212,7 +211,6 @@ fun SettingsScreen(
                 onSelectThemeMode = onSelectThemeMode,
                 onSelectThemePreset = onSelectThemePreset,
                 onToggleLiquidGlass = onToggleLiquidGlass,
-                onToggleSpeedGraph = onToggleSpeedGraph,
                 onSelectLanguage = onSelectLanguage,
                 onBack = { activePage = SettingsPage.HUB },
             )

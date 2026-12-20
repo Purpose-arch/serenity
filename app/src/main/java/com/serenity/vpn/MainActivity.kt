@@ -56,7 +56,6 @@ import com.serenity.vpn.ui.screens.HomeScreen
 import com.serenity.vpn.ui.screens.ServersScreen
 import com.serenity.vpn.ui.screens.SettingsScreen
 import com.serenity.vpn.ui.screens.SubscriptionsScreen
-import com.serenity.vpn.ui.screens.formatBytesCompact
 import com.serenity.vpn.ui.state.SerenityStateHolder
 import com.serenity.vpn.vpn.DefaultNetworkMonitor
 import com.serenity.vpn.vpn.SereneVpnService
@@ -261,29 +260,6 @@ private fun SerenityRoot(
         }
     }
 
-    val primarySub = remember(snapshot.subscriptions) {
-        snapshot.subscriptions.firstOrNull {
-            it.usedBytes != null && it.totalBytes != null && it.totalBytes > 0L
-        }
-    }
-    val trafficSummary = remember(primarySub) {
-        val used = primarySub?.usedBytes
-        val total = primarySub?.totalBytes
-        if (used != null && total != null && total > 0L) {
-            "${formatBytesCompact(used)} / ${formatBytesCompact(total)}"
-        } else {
-            null
-        }
-    }
-    val trafficFraction = remember(primarySub) {
-        val used = primarySub?.usedBytes
-        val total = primarySub?.totalBytes
-        if (used != null && total != null && total > 0L) {
-            (used.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-        } else {
-            null
-        }
-    }
     val activeNode = remember(snapshot, liveLatencies, networkKind, coreSelectedNodeId) {
         stateHolder.activeNode(snapshot, liveLatencies, currentNodeId = coreSelectedNodeId)
     }
@@ -295,25 +271,6 @@ private fun SerenityRoot(
     }
     val activeLatencyMs = remember(activeNode, liveLatencies) {
         activeNode?.let { stateHolder.effectiveLatency(it, liveLatencies) }
-    }
-    val activeProtocol = remember(activeNode) {
-        activeNode?.protocol?.let { protocol ->
-            when (protocol) {
-                com.serenity.vpn.core.model.NodeProtocol.VLESS -> "vless"
-                com.serenity.vpn.core.model.NodeProtocol.VMESS -> "vmess"
-                com.serenity.vpn.core.model.NodeProtocol.TROJAN -> "trojan"
-                com.serenity.vpn.core.model.NodeProtocol.SHADOWSOCKS -> "ss"
-                com.serenity.vpn.core.model.NodeProtocol.HYSTERIA2 -> "hy2"
-                com.serenity.vpn.core.model.NodeProtocol.TUIC -> "tuic"
-                com.serenity.vpn.core.model.NodeProtocol.WIREGUARD -> "wg"
-            }
-        }
-    }
-    val activeLabel = remember(snapshot, liveLatencies, networkKind, coreSelectedNodeId) {
-        stateHolder.activeNodeLabel(snapshot, liveLatencies, currentNodeId = coreSelectedNodeId)
-    }
-    val pinnedGroupName = remember(snapshot.groups, snapshot.pinnedGroupId) {
-        snapshot.groups.firstOrNull { it.id == snapshot.pinnedGroupId }?.name
     }
 
     // Periodic latency check strictly while lifecycle is STARTED, screen is interactive, and scoped to the selected group.
@@ -403,11 +360,6 @@ private fun SerenityRoot(
                                 vpnState = vpnState,
                                 activeCountryCode = activeCountryCode,
                                 activeLatencyMs = activeLatencyMs,
-                                activeLabel = activeLabel,
-                                activeProtocol = activeProtocol,
-                                trafficSummary = trafficSummary,
-                                trafficFraction = trafficFraction,
-                                showSpeedGraph = snapshot.settings.showSpeedGraph,
                                 statusBanner = statusBanner,
                                 connectedSinceMs = connectedSinceMs,
                                 onToggleConnection = {
@@ -424,9 +376,6 @@ private fun SerenityRoot(
                                         },
                                     )
                                 },
-                                selectionMode = snapshot.globalSelectionMode,
-                                pinnedGroupName = pinnedGroupName,
-                                hasSubscriptions = snapshot.subscriptions.isNotEmpty(),
                                 isActiveTab = isSelected,
                             )
                             SereneTab.SERVERS -> ServersScreen(
@@ -446,6 +395,7 @@ private fun SerenityRoot(
                                 onSaveGroup = stateHolder::saveGroup,
                                 onDeleteGroup = stateHolder::deleteGroup,
                                 onPingNodes = { target -> stateHolder.pingNodes(target) },
+                                isActiveTab = isSelected,
                             )
                             SereneTab.SUBSCRIPTIONS -> SubscriptionsScreen(
                                 subscriptions = snapshot.subscriptions,
@@ -468,7 +418,6 @@ private fun SerenityRoot(
                                     onSelectThemeMode = stateHolder::setThemeMode,
                                     onSelectThemePreset = stateHolder::setThemePreset,
                                     onToggleLiquidGlass = stateHolder::toggleLiquidGlass,
-                                    onToggleSpeedGraph = stateHolder::toggleSpeedGraph,
                                     onSelectLanguage = stateHolder::setLanguage,
                                     onSelectIpv6Mode = stateHolder::setIpv6Mode,
                                     onSelectMtu = stateHolder::setTunMtu,

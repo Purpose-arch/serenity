@@ -35,7 +35,6 @@ internal fun SettingsAppearancePage(
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectThemePreset: (ThemePreset) -> Unit,
     onToggleLiquidGlass: () -> Unit,
-    onToggleSpeedGraph: () -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -134,34 +133,6 @@ internal fun SettingsAppearancePage(
                     SereneGlassSwitch(
                         checked = settings.liquidGlassEnabled,
                         onCheckedChange = { onToggleLiquidGlass() },
-                    )
-                }
-                SettingsHairlineDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .sereneClickable(onClick = onToggleSpeedGraph),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_speed_graph).lowercase(),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = palette.textPrimary,
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_speed_graph_desc).lowercase(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.textSecondary,
-                        )
-                    }
-                    SereneGlassSwitch(
-                        checked = settings.showSpeedGraph,
-                        onCheckedChange = { onToggleSpeedGraph() },
                     )
                 }
             }

@@ -14,7 +14,6 @@ HSPLcom/serenity/vpn/ui/screens/SubscriptionsScreenKt;->SubscriptionsScreen(**)V
 HSPLcom/serenity/vpn/ui/screens/SettingsScreenKt;->SettingsScreen(**)V
 HSPLcom/serenity/vpn/ui/screens/SettingsAppearancePageKt;->SettingsAppearancePage(**)V
 HSPLcom/serenity/vpn/ui/screens/SettingsConnectionPageKt;->SettingsConnectionPage(**)V
-HSPLcom/serenity/vpn/ui/components/TrafficSparklineKt;->LiveTrafficSparkline(**)V
 HSPLcom/serenity/vpn/ui/navigation/SereneBottomBarKt;->SereneBottomBar(**)V
 HSPLcom/serenity/vpn/ui/components/SereneVpnOrbKt;->SereneVpnOrb(**)V
 HSPLcom/serenity/vpn/theme/SereneThemeKt;->SerenityTheme(**)V

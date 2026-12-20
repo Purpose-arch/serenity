@@ -543,28 +543,15 @@ private fun NavDockItem(
     selected: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier.padding(bottom = 1.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(SereneDockPhysics.LabelGap, Alignment.CenterVertically),
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = tab.icon,
             contentDescription = if (selected) stringResource(tab.labelRes) else null,
             tint = tint,
             modifier = Modifier.size(SereneDockPhysics.IconSize),
-        )
-        Text(
-            text = stringResource(tab.labelRes).lowercase(),
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = SereneDockPhysics.LabelSize,
-                lineHeight = SereneDockPhysics.LabelLineHeight,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = tint,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
