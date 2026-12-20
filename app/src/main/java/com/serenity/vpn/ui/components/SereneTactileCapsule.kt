@@ -24,7 +24,6 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.invalidatePlacement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -156,6 +155,7 @@ private class TactileCapsuleNode(
         SuspendingPointerInputModifierNode {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                reducedMotion = readReducedMotionSetting(currentValueOf(LocalContext))
                 val startPos = down.position
                 pointerPos = startPos
                 isPressed = true
@@ -228,14 +228,6 @@ private class TactileCapsuleNode(
         },
     )
 
-    override fun onAttach() {
-        val density = currentValueOf(LocalDensity)
-        val context = currentValueOf(LocalContext)
-        reducedMotion = readReducedMotionSetting(context)
-        maxDragPx = with(density) { maxDragDp.dp.toPx() }
-        falloffPx = with(density) { 45.dp.toPx() }
-    }
-
     override fun onDetach() {
         isPressed = false
         pointerPos = Offset.Unspecified
@@ -249,16 +241,15 @@ private class TactileCapsuleNode(
         glowAlpha: Float,
     ) {
         val needsRedraw = this.glowColor != glowColor || this.glowAlpha != glowAlpha
-        val needsPlacement = this.shape != shape || this.pressScale != pressScale
+        val needsPlacement = this.shape != shape ||
+            this.pressScale != pressScale ||
+            this.maxDragDp != maxDragDp
         this.shape = shape
         this.pressScale = pressScale
         this.maxDragDp = maxDragDp
         this.glowColor = glowColor
         this.glowAlpha = glowAlpha
         if (isAttached) {
-            val density = currentValueOf(LocalDensity)
-            maxDragPx = with(density) { maxDragDp.dp.toPx() }
-            falloffPx = with(density) { 45.dp.toPx() }
             if (needsPlacement) invalidatePlacement()
             if (needsRedraw) invalidateDraw()
         }
@@ -268,6 +259,8 @@ private class TactileCapsuleNode(
         measurable: Measurable,
         constraints: Constraints,
     ): MeasureResult {
+        maxDragPx = maxDragDp.dp.toPx()
+        falloffPx = 45.dp.toPx()
         val placeable = measurable.measure(constraints)
         widthPx = placeable.width.toFloat()
         return layout(placeable.width, placeable.height) {
