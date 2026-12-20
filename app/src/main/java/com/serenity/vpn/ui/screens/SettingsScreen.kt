@@ -422,56 +422,12 @@ fun SettingsScreen(
                     }
                 }
 
-                // Diagnostics & About
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
-                ) {
-                    SettingsNavRow(
-                        icon = SereneIcons.Document,
-                        label = stringResource(R.string.settings_logs),
-                        shape = SereneShapes.expressiveGroupShape(0, 2),
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            logsRowBounds = coords.boundsInRoot()
-                        },
-                        onClick = { showLogsDialog = true },
-                    )
-
-                    val versionShape = SereneShapes.expressiveGroupShape(1, 2)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                            .sereneRowSurface(
-                                shape = versionShape,
-                                fillColor = palette.surfaceRow,
-                            )
-                            .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                        ) {
-                            Icon(
-                                imageVector = SereneIcons.Info,
-                                contentDescription = null,
-                                tint = palette.textSecondary,
-                                modifier = Modifier.size(SereneTokens.IconRow),
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_version).lowercase(),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = palette.textPrimary,
-                            )
-                        }
-                        Text(
-                            text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = palette.textSecondary,
-                        )
-                    }
-                }
+                SettingsDiagnosticsSection(
+                    versionName = BuildConfig.VERSION_NAME,
+                    versionCode = BuildConfig.VERSION_CODE,
+                    onLogsBoundsChanged = { logsRowBounds = it },
+                    onOpenLogs = { showLogsDialog = true },
+                )
 
                 Spacer(modifier = Modifier.height(SereneTokens.BottomBarClearance))
             }

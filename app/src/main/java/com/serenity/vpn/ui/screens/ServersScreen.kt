@@ -3,7 +3,6 @@ package com.serenity.vpn.ui.screens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -19,14 +18,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,7 +35,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,12 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -84,6 +77,8 @@ import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.SubgroupEditorDialog
+import com.serenity.vpn.ui.components.SereneGlassPillChip
+import com.serenity.vpn.ui.components.SereneGlassTokens
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.components.sereneTactileCapsule
@@ -111,7 +106,6 @@ fun ServersScreen(
     displaySettings: NodeDisplaySettings = NodeDisplaySettings(),
 ) {
     val palette = LocalSerenePalette.current
-    val haptics = LocalHapticFeedback.current
     var showEditor by remember { mutableStateOf(false) }
     var editorClosing by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<NodeGroupRule?>(null) }
@@ -278,7 +272,7 @@ fun ServersScreen(
                                 fillColor = palette.surfaceGlass,
                                 rimTop = palette.rimTop,
                                 rimBottom = palette.rimBottom,
-                                specularTopAlpha = 0.12f,
+                                specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
                             )
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -312,7 +306,7 @@ fun ServersScreen(
                             fillColor = palette.surfaceGlass,
                             rimTop = palette.rimTop,
                             rimBottom = palette.rimBottom,
-                            specularTopAlpha = 0.12f,
+                            specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
                         )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -531,7 +525,7 @@ fun ServersScreen(
             label = "ServersListOrEmpty",
         ) { isEmpty ->
             if (isEmpty) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = SereneTokens.ScreenPaddingH)
@@ -541,12 +535,27 @@ fun ServersScreen(
                             borderColor = palette.rimTop,
                         )
                         .padding(SereneTokens.Space24),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
                 ) {
+                    Icon(
+                        imageVector = SereneIcons.Servers,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(32.dp),
+                    )
                     Text(
                         text = stringResource(R.string.servers_empty).lowercase(),
                         style = MaterialTheme.typography.bodyLarge,
                         color = palette.textSecondary,
                     )
+                    if (pinnedGroupId != null) {
+                        SereneGlassPillChip(
+                            label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
+                            selected = false,
+                            onClick = { onPinGroup(null) },
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
@@ -561,123 +570,19 @@ fun ServersScreen(
                     verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
                 ) {
                     itemsIndexed(visibleNodes, key = { _, node -> node.nodeId }) { index, node ->
-                        val isSelected = selectedNodeId == node.nodeId
-                        val itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size)
-                        val nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs
-                        val badgeColor = latencyColor(nodeLatency, palette)
-                        val nodeIso = remember(node.countryCode, node.name) {
-                            node.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
-                                ?: CountryDictionary.detectCountryCode(node.name)
-                        }
-                        val rowInteraction = remember { MutableInteractionSource() }
-                        val flagScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.02f else 1f,
-                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 440f),
-                            label = "ServerFlagScale_${node.nodeId}",
+                        ServerNodeRow(
+                            node = node,
+                            isSelected = selectedNodeId == node.nodeId,
+                            itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size),
+                            nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs,
+                            displaySettings = displaySettings,
+                            onSelect = { onSelectNode(node.nodeId) },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
+                                placementSpec = SereneMotion.PlacementSpring,
+                                fadeOutSpec = tween(150),
+                            ),
                         )
-                        val rowBg by animateColorAsState(
-                            targetValue = if (isSelected) palette.accentSoft else palette.surfaceRow,
-                            animationSpec = SereneMotion.ColorTween,
-                            label = "ServerRowBg_${node.nodeId}",
-                        )
-                        val rowBorder by animateColorAsState(
-                            targetValue = if (isSelected) palette.accent.copy(alpha = 0.48f) else Color.Transparent,
-                            animationSpec = SereneMotion.ColorTween,
-                            label = "ServerRowBorder_${node.nodeId}",
-                        )
-                        val titleColor by animateColorAsState(
-                            targetValue = if (isSelected) palette.accent else palette.textPrimary,
-                            animationSpec = SereneMotion.ColorTween,
-                            label = "ServerTitleColor_${node.nodeId}",
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .animateItem(
-                                    fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
-                                    placementSpec = SereneMotion.PlacementSpring,
-                                    fadeOutSpec = tween(150),
-                                )
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                                .sereneTactileCapsule(
-                                    shape = itemShape,
-                                    pressScale = 1.015f,
-                                    maxDragDp = 3f,
-                                    glowColor = if (isSelected) palette.accent else palette.glow,
-                                    glowAlpha = 0.12f,
-                                )
-                                .sereneRowSurface(
-                                    shape = itemShape,
-                                    fillColor = rowBg,
-                                    borderColor = rowBorder,
-                                    borderWidth = 0.8.dp,
-                                )
-                                .clickable(
-                                    interactionSource = rowInteraction,
-                                    indication = null,
-                                    onClick = {
-                                        if (!isSelected) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                        onSelectNode(node.nodeId)
-                                    },
-                                )
-                                .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
-                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CountryFlagBadge(
-                                countryCode = nodeIso,
-                                height = 17.dp,
-                                cornerRadius = 4.dp,
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = flagScale
-                                    scaleY = flagScale
-                                },
-                            )
-                            val rowDisplay = remember(node.nodeId, node.name, node.protocol, node.countryCode, displaySettings) {
-                                NodeDisplayFormatter.format(node, displaySettings)
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                SereneFadingText(
-                                    text = rowDisplay.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = titleColor,
-                                    maxLines = 1,
-                                )
-                                if (rowDisplay.subtitle.isNotEmpty()) {
-                                    SereneFadingText(
-                                        text = rowDisplay.subtitle,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                            ) {
-                                LatencyBadge(latencyMs = nodeLatency, color = badgeColor)
-                                AnimatedVisibility(
-                                    visible = isSelected,
-                                    enter = scaleIn(spring(dampingRatio = 0.68f, stiffness = 460f)) + fadeIn(tween(160)),
-                                    exit = scaleOut(SereneMotion.ExitPopScaleTween, targetScale = 0.68f) + fadeOut(SereneMotion.ExitPopFadeTween),
-                                ) {
-                                    Icon(
-                                        imageVector = SereneIcons.Check,
-                                        contentDescription = null,
-                                        tint = palette.accent,
-                                        modifier = Modifier.size(SereneTokens.IconInline),
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }
