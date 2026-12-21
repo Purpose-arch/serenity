@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -136,7 +138,7 @@ tasks.register("verifyLibboxChecksum") {
             logger.warn("WARNING: libs/libbox.aar not present; skipping checksum verification.")
             return@doLast
         }
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val digest = MessageDigest.getInstance("SHA-256")
         aarFile.inputStream().use { input ->
             val buf = ByteArray(8192)
             while (true) {
@@ -145,7 +147,7 @@ tasks.register("verifyLibboxChecksum") {
                 digest.update(buf, 0, n)
             }
         }
-        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        val actual = digest.digest().joinToString("") { b -> "%02x".format(b) }
         if (actual != expectedSha256) {
             throw GradleException(
                 "libbox.aar SHA-256 mismatch! expected=$expectedSha256 actual=$actual",
