@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
+import com.serenity.vpn.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -311,7 +313,7 @@ fun SereneMacOsVpnToggle(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "on",
+                    text = stringResource(R.string.toggle_on).lowercase(),
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = 23.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -336,7 +338,7 @@ fun SereneMacOsVpnToggle(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "off",
+                    text = stringResource(R.string.toggle_off).lowercase(),
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = 23.sp,
                         fontWeight = FontWeight.Medium,

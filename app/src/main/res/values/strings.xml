@@ -215,4 +215,15 @@
     <string name="servers_groups_label">groups</string>
     <string name="servers_filter_desc">filter and sort</string>
     <string name="logs_report">report</string>
+    <string name="toggle_on">on</string>
+    <string name="toggle_off">off</string>
+    <string name="action_file">file</string>
+    <string name="logs_filter_errors">warn/err</string>
+    <string name="logs_filter_all">all</string>
+    <string name="logs_no_entries">(no entries)</string>
+    <string name="unit_gb">%.1f gb</string>
+    <string name="unit_mb">%.0f mb</string>
+    <string name="vpn_error_too_many_failures">too many failures, wait 60s</string>
+    <string name="vpn_error_empty_config">empty config</string>
+    <string name="vpn_error_invalid_config">invalid config</string>
 </resources>

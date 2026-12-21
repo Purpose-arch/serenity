@@ -123,7 +123,7 @@ fun AddSubscriptionDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DialogMiniActionPill(
-                        label = "file",
+                        label = stringResource(R.string.action_file).lowercase(),
                         onClick = { filePicker.launch(arrayOf("text/*", "application/json", "application/x-yaml", "*/*")) },
                         accent = palette.accent,
                     )

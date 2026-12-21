@@ -328,12 +328,16 @@ private fun formatDuration(millis: Long): String {
     }
 }
 
-fun formatBytesCompact(bytes: Long): String {
+fun formatBytesCompact(
+    bytes: Long,
+    gbFormat: String = "%.1f gb",
+    mbFormat: String = "%.0f mb",
+): String {
     val gb = bytes / (1024.0 * 1024.0 * 1024.0)
     return if (gb >= 1.0) {
-        String.format(Locale.ROOT, "%.1f gb", gb)
+        String.format(Locale.ROOT, gbFormat, gb)
     } else {
         val mb = bytes / (1024.0 * 1024.0)
-        String.format(Locale.ROOT, "%.0f mb", mb)
+        String.format(Locale.ROOT, mbFormat, mb)
     }
 }

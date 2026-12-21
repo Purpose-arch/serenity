@@ -361,7 +361,7 @@ fun SubscriptionsScreen(
                                 else -> palette.accent
                             }
                             SmoothOdometerText(
-                                text = "${formatBytesCompact(sub.usedBytes)} / ${formatBytesCompact(sub.totalBytes)}",
+                                text = "${formatBytesCompact(sub.usedBytes, stringResource(R.string.unit_gb), stringResource(R.string.unit_mb))} / ${formatBytesCompact(sub.totalBytes, stringResource(R.string.unit_gb), stringResource(R.string.unit_mb))}",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = if (trafficWarn) barColor else palette.textSecondary,
                             )

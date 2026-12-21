@@ -83,11 +83,12 @@ fun LogsDialog(
         }
     }
 
-    val fullText = remember(filteredEntries) {
+    val noEntriesLabel = stringResource(R.string.logs_no_entries)
+    val fullText = remember(filteredEntries, noEntriesLabel) {
         buildString {
             append("serenity ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n")
             if (filteredEntries.isEmpty()) {
-                append("(no entries)")
+                append(noEntriesLabel)
             } else {
                 filteredEntries.forEach { append(it).append('\n') }
             }
@@ -142,7 +143,7 @@ fun LogsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DialogMiniActionPill(
-                        label = if (filterErrorsOnly) "warn/err" else "all",
+                        label = stringResource(if (filterErrorsOnly) R.string.logs_filter_errors else R.string.logs_filter_all).lowercase(),
                         onClick = { filterErrorsOnly = !filterErrorsOnly },
                         accent = if (filterErrorsOnly) palette.warning else palette.textSecondary,
                         active = filterErrorsOnly,

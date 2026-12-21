@@ -219,4 +219,15 @@
     <string name="servers_groups_label">группы</string>
     <string name="servers_filter_desc">фильтр и сортировка</string>
     <string name="logs_report">отчёт</string>
+    <string name="toggle_on">вкл</string>
+    <string name="toggle_off">выкл</string>
+    <string name="action_file">файл</string>
+    <string name="logs_filter_errors">ошибки</string>
+    <string name="logs_filter_all">все</string>
+    <string name="logs_no_entries">(нет записей)</string>
+    <string name="unit_gb">%.1f гб</string>
+    <string name="unit_mb">%.0f мб</string>
+    <string name="vpn_error_too_many_failures">слишком много сбоев, подождите 60с</string>
+    <string name="vpn_error_empty_config">пустой конфиг</string>
+    <string name="vpn_error_invalid_config">некорректный конфиг</string>
 </resources>

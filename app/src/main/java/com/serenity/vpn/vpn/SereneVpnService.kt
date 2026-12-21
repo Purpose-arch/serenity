@@ -211,7 +211,7 @@ class SereneVpnService : VpnService() {
             VpnKeepAlive.setDesiredConnected(this, false)
             VpnKeepAlive.cancelWatchdog(this)
             showErrorNotification(msg)
-            broadcastState(STATE_ERROR, error = "too many failures, wait 60s")
+            broadcastState(STATE_ERROR, error = locCtx.getString(R.string.vpn_error_too_many_failures))
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -249,7 +249,7 @@ class SereneVpnService : VpnService() {
                     VpnKeepAlive.cancelWatchdog(this)
                     val msg = locCtx.getString(R.string.status_no_subs)
                     showErrorNotification(msg)
-                    broadcastState(STATE_ERROR, error = "empty config")
+                    broadcastState(STATE_ERROR, error = locCtx.getString(R.string.vpn_error_empty_config))
                     if (!isRunning && startGeneration.get() == gen) {
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelfResult(startId)
@@ -260,7 +260,7 @@ class SereneVpnService : VpnService() {
                 val preflight = coreBridge.checkConfig(configJson)
                 if (startGeneration.get() != gen) return@execute
                 if (preflight.isFailure) {
-                    val errMsg = preflight.exceptionOrNull()?.message ?: "invalid config"
+                    val errMsg = preflight.exceptionOrNull()?.message ?: locCtx.getString(R.string.vpn_error_invalid_config)
                     lifecycleLog.record("CONFIG_INVALID", errMsg)
                     crashBreaker.recordFailure()
                     VpnKeepAlive.setDesiredConnected(this, false)

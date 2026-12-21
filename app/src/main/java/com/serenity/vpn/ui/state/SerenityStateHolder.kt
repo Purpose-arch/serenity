@@ -670,7 +670,7 @@ class SerenityStateHolder(
                 if (rule != null) "${rule.name} · ${chosen.name}" else chosen.name
             }
             return if (ms != null && ms > 0) {
-                "$prefix · $ms ms"
+                "$prefix · ${ctx.getString(R.string.servers_ms, ms)}"
             } else {
                 prefix
             }
