@@ -64,8 +64,16 @@ case "$CHANNEL" in
         NEW_BETA=1
       fi
     else
+      # After a stable release (e.g. v0.2.0 already tagged), start beta on the next minor version (0.3.0-beta.1).
+      if git rev-parse "v${MAJOR}.${MINOR}.${PATCH}" >/dev/null 2>&1; then
+        MINOR=$((MINOR + 1))
+        PATCH=0
+      fi
       NEW_BETA=1
     fi
+    while git rev-parse "v${MAJOR}.${MINOR}.${PATCH}-beta.${NEW_BETA}" >/dev/null 2>&1; do
+      NEW_BETA=$((NEW_BETA + 1))
+    done
     NEW_NAME="${MAJOR}.${MINOR}.${PATCH}-beta.${NEW_BETA}"
     ;;
   patch|release)
