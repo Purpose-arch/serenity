@@ -252,7 +252,7 @@ fun LogsDialog(
                             .padding(7.dp),
                     )
                     DialogFooterGhostButton(
-                        text = if (reportCopied) "✓" else "report",
+                        text = if (reportCopied) "✓" else stringResource(R.string.logs_report).lowercase(),
                         color = if (reportCopied) palette.connected else palette.accent,
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager

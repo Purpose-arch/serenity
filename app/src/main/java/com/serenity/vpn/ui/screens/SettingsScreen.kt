@@ -269,10 +269,13 @@ fun SettingsScreen(
                     // Primary navigation hub: Appearance & Connection
                     item(key = "hub_main") {
                         Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap)) {
+                            val glassStateLabel = stringResource(
+                                if (settings.liquidGlassEnabled) R.string.settings_glass_on else R.string.settings_glass_off,
+                            ).lowercase()
                             SettingsNavRow(
                                 icon = SereneIcons.Settings,
                                 label = stringResource(R.string.settings_section_appearance),
-                                subtitle = "$presetName · ${if (settings.liquidGlassEnabled) "glass on" else "glass off"}",
+                                subtitle = "$presetName · $glassStateLabel",
                                 shape = SereneShapes.expressiveGroupShape(0, 2),
                                 onClick = { activePage = SettingsPage.APPEARANCE },
                             )
@@ -433,8 +436,12 @@ fun SettingsScreen(
     }
 
     if (showLogsDialog) {
-        val activeLogEntries by (logEntriesFlow?.collectAsState()
-            ?: remember(logEntries) { mutableStateOf(logEntries) })
+        val activeLogEntries = if (logEntriesFlow != null) {
+            val collected by logEntriesFlow.collectAsState()
+            collected
+        } else {
+            logEntries
+        }
         LogsDialog(
             entries = activeLogEntries,
             anchorBoundsInRoot = logsRowBounds,

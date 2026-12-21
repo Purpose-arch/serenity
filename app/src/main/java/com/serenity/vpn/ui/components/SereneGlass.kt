@@ -71,24 +71,27 @@ fun Modifier.sereneGlass(
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
             val strokePx = rimWidth.toPx()
-            val flatRim = rimTop.copy(alpha = rimTop.alpha * 0.35f)
             val rimBrush = if (glassOn) {
                 Brush.verticalGradient(colors = listOf(rimTop, rimBottom))
             } else {
-                Brush.verticalGradient(colors = listOf(flatRim, flatRim))
+                null
             }
-            val sheenBrush = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = specularTopAlpha),
-                1f to Color.Transparent,
-                startY = 0f,
-                endY = size.height,
-            )
+            val sheenBrush = if (glassOn && specularTopAlpha > 0f) {
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = specularTopAlpha),
+                    1f to Color.Transparent,
+                    startY = 0f,
+                    endY = size.height,
+                )
+            } else {
+                null
+            }
             onDrawWithContent {
                 drawContent()
-                if (glassOn && specularTopAlpha > 0f) {
+                if (sheenBrush != null) {
                     drawOutline(outline = outline, brush = sheenBrush)
                 }
-                if (glassOn) {
+                if (rimBrush != null) {
                     drawOutline(
                         outline = outline,
                         brush = rimBrush,

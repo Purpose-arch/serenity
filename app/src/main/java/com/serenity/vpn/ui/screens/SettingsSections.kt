@@ -70,7 +70,7 @@ internal fun SettingsHairlineDivider() {
         modifier = Modifier
             .fillMaxWidth()
             .height(0.6.dp)
-            .background(palette.rimTop.copy(alpha = 0.5f)),
+            .background(palette.textSecondary.copy(alpha = 0.14f)),
     )
 }
 

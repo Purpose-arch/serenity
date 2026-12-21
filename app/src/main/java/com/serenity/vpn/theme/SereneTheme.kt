@@ -116,16 +116,41 @@ object SereneShapes {
     val Small = RoundedCornerShape(SmallRadius)
     val Capsule = CircleShape
 
+    private val DefaultGroupSingle: Shape = RoundedCornerShape(OuterRadius)
+    private val DefaultGroupFirst: Shape = RoundedCornerShape(
+        topStart = OuterRadius,
+        topEnd = OuterRadius,
+        bottomStart = GroupInnerRadius,
+        bottomEnd = GroupInnerRadius,
+    )
+    private val DefaultGroupLast: Shape = RoundedCornerShape(
+        topStart = GroupInnerRadius,
+        topEnd = GroupInnerRadius,
+        bottomStart = OuterRadius,
+        bottomEnd = OuterRadius,
+    )
+    private val DefaultGroupMiddle: Shape = RoundedCornerShape(GroupInnerRadius)
+
     fun expressiveGroupShape(
         index: Int,
         count: Int,
         outer: Dp = OuterRadius,
         inner: Dp = GroupInnerRadius,
-    ): Shape = when {
-        count <= 1 -> RoundedCornerShape(outer)
-        index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
-        index == count - 1 -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = outer)
-        else -> RoundedCornerShape(inner)
+    ): Shape {
+        if (outer == OuterRadius && inner == GroupInnerRadius) {
+            return when {
+                count <= 1 -> DefaultGroupSingle
+                index == 0 -> DefaultGroupFirst
+                index == count - 1 -> DefaultGroupLast
+                else -> DefaultGroupMiddle
+            }
+        }
+        return when {
+            count <= 1 -> RoundedCornerShape(outer)
+            index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
+            index == count - 1 -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = outer)
+            else -> RoundedCornerShape(inner)
+        }
     }
 }
 

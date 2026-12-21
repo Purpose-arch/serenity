@@ -101,6 +101,10 @@ fun ServersScreen(
     var editingGroup by remember { mutableStateOf<NodeGroupRule?>(null) }
     var plusButtonBounds by remember { mutableStateOf<Rect?>(null) }
     val groupPillBounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
+    LaunchedEffect(groups) {
+        val validIds = groups.mapTo(HashSet(groups.size)) { it.id }
+        groupPillBounds.keys.retainAll(validIds)
+    }
     var autoPingedGroups by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val listState = rememberLazyListState()
 
@@ -195,12 +199,14 @@ fun ServersScreen(
                     val ms = liveLatencies[node.nodeId] ?: node.latencyMs
                     if (ms != null && ms > 0) ms else Int.MAX_VALUE
                 }
-                ServerSortMode.COUNTRY -> filtered.sortedBy { node ->
-                    (node.countryCode ?: "zz").lowercase() + node.name.lowercase()
-                }
-                ServerSortMode.PROTOCOL -> filtered.sortedBy { node ->
-                    node.protocol.name + node.name.lowercase()
-                }
+                ServerSortMode.COUNTRY -> filtered.sortedWith(
+                    compareBy<Node, String>(String.CASE_INSENSITIVE_ORDER) { it.countryCode ?: "zz" }
+                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
+                )
+                ServerSortMode.PROTOCOL -> filtered.sortedWith(
+                    compareBy<Node, String>(String.CASE_INSENSITIVE_ORDER) { it.protocol.name }
+                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
+                )
                 ServerSortMode.ORDER -> filtered
             }
         }
@@ -364,8 +370,8 @@ fun ServersScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = SereneIcons.Edit,
-                            contentDescription = "filter",
+                            imageVector = SereneIcons.Filter,
+                            contentDescription = stringResource(R.string.servers_filter_desc),
                             tint = if (showFilters || hasActiveFilter) palette.accent else palette.textPrimary,
                             modifier = Modifier.size(18.dp),
                         )
@@ -562,7 +568,13 @@ fun ServersScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = palette.textSecondary,
                     )
-                    if (pinnedGroupId != null) {
+                    if (searchQuery.isNotBlank()) {
+                        SereneGlassPillChip(
+                            label = stringResource(R.string.servers_search_clear).lowercase(),
+                            selected = false,
+                            onClick = { searchQuery = "" },
+                        )
+                    } else if (pinnedGroupId != null) {
                         SereneGlassPillChip(
                             label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
                             selected = false,

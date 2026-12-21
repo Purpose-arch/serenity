@@ -4,12 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -95,6 +90,10 @@ fun SubscriptionsScreen(
     var armedDeleteId by remember { mutableStateOf<String?>(null) }
     var editingSub by remember { mutableStateOf<Subscription?>(null) }
     val editButtonBounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
+    LaunchedEffect(subscriptions) {
+        val validIds = subscriptions.mapTo(HashSet(subscriptions.size)) { it.id }
+        editButtonBounds.keys.retainAll(validIds)
+    }
     val hasRefreshable = remember(subscriptions) { subscriptions.any { it.url.isNotBlank() } }
 
     val plusRotation by animateFloatAsState(
@@ -216,25 +215,15 @@ fun SubscriptionsScreen(
         ) { stateKey ->
             when {
                 stateKey == "busy" -> {
-                    val spin = rememberInfiniteTransition(label = "SubSpin")
-                    val spinDeg by spin.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 360f,
-                        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-                        label = "SpinDeg",
-                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
                         modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset),
                     ) {
-                        Icon(
-                            imageVector = SereneIcons.Refresh,
+                        SpinningRefreshIcon(
+                            spinning = true,
                             contentDescription = null,
                             tint = palette.accent,
-                            modifier = Modifier
-                                .size(SereneTokens.IconInline)
-                                .graphicsLayer { rotationZ = spinDeg },
                         )
                         Text(
                             text = stringResource(R.string.status_loading).lowercase(),
@@ -313,7 +302,7 @@ fun SubscriptionsScreen(
                 ) {
                 items(subscriptions, key = { it.id }) { sub ->
                     val targetRatio = if (sub.usedBytes != null && sub.totalBytes != null && sub.totalBytes > 0L) {
-                        (sub.usedBytes.toFloat() / sub.totalBytes.toFloat()).coerceIn(0.02f, 1f)
+                        (sub.usedBytes.toFloat() / sub.totalBytes.toFloat()).coerceIn(0f, 1f)
                     } else null
                     val animRatio by animateFloatAsState(
                         targetValue = targetRatio ?: 0f,
@@ -384,12 +373,14 @@ fun SubscriptionsScreen(
                                         .clip(SereneShapes.Capsule)
                                         .background(palette.surfaceSubtle),
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(animRatio.coerceIn(0.02f, 1f))
-                                            .fillMaxHeight()
-                                            .background(barColor, SereneShapes.Capsule),
-                                    )
+                                    if (animRatio > 0.005f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(animRatio.coerceIn(0f, 1f))
+                                                .fillMaxHeight()
+                                                .background(barColor, SereneShapes.Capsule),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -408,6 +399,8 @@ fun SubscriptionsScreen(
                                 text = stringResource(R.string.subs_expires, dateStr).lowercase(),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = expireColor,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
                         }
 
@@ -427,7 +420,7 @@ fun SubscriptionsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(0.6.dp)
-                                .background(palette.rimTop.copy(alpha = 0.5f)),
+                                .background(palette.textSecondary.copy(alpha = 0.14f)),
                         )
 
                         Row(
@@ -452,6 +445,7 @@ fun SubscriptionsScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
+                                        .semantics(mergeDescendants = true) { role = Role.Button }
                                         .onGloballyPositioned { coords ->
                                             editButtonBounds[sub.id] = coords.boundsInRoot()
                                         }
@@ -481,6 +475,7 @@ fun SubscriptionsScreen(
                                 }
                                 Row(
                                     modifier = Modifier
+                                        .semantics(mergeDescendants = true) { role = Role.Button }
                                         .sereneTactileCapsule(
                                             shape = SereneShapes.Capsule,
                                             pressScale = 1.06f,

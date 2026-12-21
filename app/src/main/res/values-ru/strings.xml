@@ -208,4 +208,15 @@
     <string name="settings_back">назад</string>
     <string name="settings_section_automation">автоматизация</string>
     <string name="settings_section_tunnel">туннель и dns</string>
+    <string name="settings_glass_on">стекло вкл</string>
+    <string name="settings_glass_off">стекло выкл</string>
+    <string name="servers_sort_ping">пинг</string>
+    <string name="servers_sort_country">страна</string>
+    <string name="servers_sort_protocol">протокол</string>
+    <string name="servers_sort_order">порядок</string>
+    <string name="servers_search_hint">поиск по имени, стране, протоколу…</string>
+    <string name="servers_search_clear">сбросить поиск</string>
+    <string name="servers_groups_label">группы</string>
+    <string name="servers_filter_desc">фильтр и сортировка</string>
+    <string name="logs_report">отчёт</string>
 </resources>

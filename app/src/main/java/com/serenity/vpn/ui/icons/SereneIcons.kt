@@ -589,4 +589,18 @@ object SereneIcons {
             }
         }
     }
+
+    /** Crisp 3-bar funnel/filter lines with rounded caps. */
+    val Filter: ImageVector by lazy {
+        icon("SereneFilter") {
+            strokePath(width = 2.0f) {
+                moveTo(4.5f, 7.0f)
+                lineTo(19.5f, 7.0f)
+                moveTo(7.5f, 12.0f)
+                lineTo(16.5f, 12.0f)
+                moveTo(10.25f, 17.0f)
+                lineTo(13.75f, 17.0f)
+            }
+        }
+    }
 }

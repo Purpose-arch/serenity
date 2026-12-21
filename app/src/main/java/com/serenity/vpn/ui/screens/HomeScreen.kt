@@ -281,6 +281,7 @@ fun HomeScreen(
                 maxLines = 2,
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .fillMaxWidth(0.92f)
                     .padding(top = 176.dp),
             )
         }

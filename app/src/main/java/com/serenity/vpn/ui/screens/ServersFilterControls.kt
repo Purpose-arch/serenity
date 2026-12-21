@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,7 +20,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
@@ -28,11 +35,11 @@ import com.serenity.vpn.ui.components.sereneClickable
 import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.icons.SereneIcons
 
-enum class ServerSortMode(val label: String) {
-    PING("пинг"),
-    COUNTRY("страна"),
-    PROTOCOL("протокол"),
-    ORDER("порядок"),
+enum class ServerSortMode(val labelRes: Int) {
+    PING(R.string.servers_sort_ping),
+    COUNTRY(R.string.servers_sort_country),
+    PROTOCOL(R.string.servers_sort_protocol),
+    ORDER(R.string.servers_sort_order),
 }
 
 /**
@@ -49,7 +56,19 @@ internal fun ServersFilterDrawer(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSerenePalette.current
-    val sortItems = remember { ServerSortMode.entries.map { it to it.label } }
+    val sortPing = stringResource(R.string.servers_sort_ping).lowercase()
+    val sortCountry = stringResource(R.string.servers_sort_country).lowercase()
+    val sortProtocol = stringResource(R.string.servers_sort_protocol).lowercase()
+    val sortOrder = stringResource(R.string.servers_sort_order).lowercase()
+    val clearSearchDesc = stringResource(R.string.servers_search_clear)
+    val sortItems = remember(sortPing, sortCountry, sortProtocol, sortOrder) {
+        listOf(
+            ServerSortMode.PING to sortPing,
+            ServerSortMode.COUNTRY to sortCountry,
+            ServerSortMode.PROTOCOL to sortProtocol,
+            ServerSortMode.ORDER to sortOrder,
+        )
+    }
 
     Column(
         modifier = modifier
@@ -69,7 +88,7 @@ internal fun ServersFilterDrawer(
                 .fillMaxWidth()
                 .padding(horizontal = SereneTokens.CardPadding)
                 .height(42.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
+                .clip(CircleShape)
                 .background(palette.surfaceSubtle.copy(alpha = 0.72f))
                 .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -91,9 +110,10 @@ internal fun ServersFilterDrawer(
                 decorationBox = { innerTextField ->
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = "поиск по имени, стране, протоколу…",
+                            text = stringResource(R.string.servers_search_hint).lowercase(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary.copy(alpha = 0.70f),
+                            maxLines = 1,
                         )
                     }
                     innerTextField()
@@ -104,7 +124,12 @@ internal fun ServersFilterDrawer(
                     text = "✕",
                     style = MaterialTheme.typography.labelLarge,
                     color = palette.textSecondary,
-                    modifier = Modifier.sereneClickable { onSearchQueryChange("") },
+                    modifier = Modifier
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = clearSearchDesc
+                        }
+                        .sereneClickable { onSearchQueryChange("") },
                 )
             }
         }
@@ -119,19 +144,19 @@ internal fun ServersFilterDrawer(
             )
         }
 
-        // Hairline divider matching inner width
+        // Hairline divider matching inner width (visible across both dark and light themes)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = SereneTokens.CardPadding)
                 .height(0.6.dp)
-                .background(palette.rimTop.copy(alpha = 0.5f)),
+                .background(palette.textSecondary.copy(alpha = 0.14f)),
         )
 
         // 3. Group pills row (exact matching start/end padding)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "группы",
+                text = stringResource(R.string.servers_groups_label).lowercase(),
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.textSecondary,
                 modifier = Modifier.padding(horizontal = SereneTokens.CardPadding),

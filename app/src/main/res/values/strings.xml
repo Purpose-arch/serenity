@@ -204,4 +204,15 @@
     <string name="settings_back">back</string>
     <string name="settings_section_automation">automation</string>
     <string name="settings_section_tunnel">tunnel &amp; dns</string>
+    <string name="settings_glass_on">glass on</string>
+    <string name="settings_glass_off">glass off</string>
+    <string name="servers_sort_ping">ping</string>
+    <string name="servers_sort_country">country</string>
+    <string name="servers_sort_protocol">protocol</string>
+    <string name="servers_sort_order">order</string>
+    <string name="servers_search_hint">search by name, country, protocol…</string>
+    <string name="servers_search_clear">clear search</string>
+    <string name="servers_groups_label">groups</string>
+    <string name="servers_filter_desc">filter and sort</string>
+    <string name="logs_report">report</string>
 </resources>
