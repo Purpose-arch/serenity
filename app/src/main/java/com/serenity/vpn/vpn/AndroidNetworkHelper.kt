@@ -160,14 +160,5 @@ internal object AndroidNetworkHelper {
         else -> Libbox.InterfaceTypeOther
     }
 
-    fun isIpLiteral(host: String): Boolean {
-        val h = host.trim().trim('[', ']')
-        if (h.isEmpty()) return false
-        if (h.contains(':')) return true
-        val parts = h.split('.')
-        return parts.size == 4 && parts.all { part ->
-            val n = part.toIntOrNull()
-            n != null && n in 0..255
-        }
-    }
+    fun isIpLiteral(host: String): Boolean = com.serenity.vpn.core.util.NetworkAddressUtil.isIpLiteral(host)
 }

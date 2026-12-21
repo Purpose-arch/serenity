@@ -126,3 +126,34 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
 }
+
+tasks.register("verifyLibboxChecksum") {
+    val aarFile = file("libs/libbox.aar")
+    val expectedSha256 = "d8d5a25143f802bf27d27cc6201973a0ecf07b69af99237277c0fda96ddf9dc2"
+    inputs.file(aarFile).optional()
+    doLast {
+        if (!aarFile.exists()) {
+            logger.warn("WARNING: libs/libbox.aar not present; skipping checksum verification.")
+            return@doLast
+        }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        aarFile.inputStream().use { input ->
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        if (actual != expectedSha256) {
+            throw GradleException(
+                "libbox.aar SHA-256 mismatch! expected=$expectedSha256 actual=$actual",
+            )
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn("verifyLibboxChecksum")
+}

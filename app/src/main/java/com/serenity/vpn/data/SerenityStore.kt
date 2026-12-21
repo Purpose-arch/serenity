@@ -6,8 +6,8 @@ import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeGroupRule
 import com.serenity.vpn.core.model.SelectionMode
 import com.serenity.vpn.core.model.Subscription
+import com.serenity.vpn.core.util.AtomicFiles
 import java.io.File
-import java.io.FileOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,10 +22,18 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 enum class StoreLoadError {
     KEYSTORE_DECRYPTION_FAILED,
     CORRUPT_JSON,
+}
+
+enum class StorePersistError {
+    ENCRYPTION_FAILED,
+    IO_WRITE_FAILED,
 }
 
 @Serializable
@@ -46,15 +54,25 @@ data class SerenitySnapshot(
 }
 
 /**
- * Atomic JSON-file persistence store (fsync + backup + safe rename) with zero kapt/ksp overhead.
- * Supports optional encryption-at-rest via [CryptoCipher] (uses [AndroidKeystoreCipher] on device
- * and [NoOpCipher] in pure JVM unit tests) with transparent migration from legacy plaintext JSON.
+ * Single atomic payload read by `:bg` (`SereneVpnService`, `VpnBootReceiver`, `VpnWatchdogReceiver`)
+ * so `configJson` and its matching `meta` (`nodeIdByTag`, `bypassPackages`, `mtu`, `activeLabel`)
+ * can never go out of sync across process restarts.
+ */
+@Serializable
+data class ActiveTunnelBundle(
+    val configJson: String,
+    val meta: ActiveTunnelMeta,
+)
+
+/**
+ * Atomic JSON-file persistence store (`tmp` + `fsync` + backup + safe `renameTo`) with zero kapt/ksp overhead.
  *
- * UI responsiveness design:
- * - In-memory [_snapshot] updates synchronously & lock-free via [updateAndGet] so every tap,
- *   toggle, and selection reflects in the very next frame with zero wait on disk I/O.
- * - Disk writes are coalesced through a [Channel.CONFLATED] background writer on [Dispatchers.IO]
- *   and serialized via [writeMutex] so [flush] never races against the background writer.
+ * Security & reliability invariants:
+ * - Never falls back to plaintext when encryption fails: preserves the previous encrypted file
+ *   and exposes [persistError] so the UI can warn the user.
+ * - Surfaces I/O write failures via [persistError] instead of silently swallowing them.
+ * - Runs explicit [decodeWithMigration] checks on [SerenitySnapshot.schemaVersion].
+ * - Persists active VPN config + metadata together as a single atomic [ActiveTunnelBundle].
  */
 class SerenityStore(
     private val filesDir: File,
@@ -77,11 +95,17 @@ class SerenityStore(
     private val _loadError = MutableStateFlow<StoreLoadError?>(null)
     val loadError: StateFlow<StoreLoadError?> = _loadError.asStateFlow()
 
+    private val _persistError = MutableStateFlow<StorePersistError?>(null)
+    val persistError: StateFlow<StorePersistError?> = _persistError.asStateFlow()
+
     private val _snapshot = MutableStateFlow(loadSync())
     val snapshot: StateFlow<SerenitySnapshot> = _snapshot.asStateFlow()
 
     val lastActiveConfigFile: File
         get() = File(filesDir, "last_active_config.json")
+
+    val activeBundleFile: File
+        get() = File(filesDir, ACTIVE_BUNDLE_FILE)
 
     init {
         ioScope.launch {
@@ -90,8 +114,8 @@ class SerenityStore(
                     writeMutex.withLock {
                         persistSnapshotLocked(latest)
                     }
-                }.onFailure {
-                    Log.e(LOG_TAG, "background persist failed: ${it.message}", it)
+                }.onFailure { err ->
+                    Log.e(LOG_TAG, "background persist failed: ${err.message}", err)
                 }
             }
         }
@@ -101,14 +125,29 @@ class SerenityStore(
         _loadError.value = null
     }
 
+    fun dismissPersistError() {
+        _persistError.value = null
+    }
+
     private fun persistSnapshotLocked(latest: SerenitySnapshot) {
         filesDir.mkdirs()
         val encoded = json.encodeToString(SerenitySnapshot.serializer(), latest)
-        val persisted = runCatching { cipher.encryptToString(encoded) }
-            .onFailure { Log.e(LOG_TAG, "Keystore encryption failed, falling back to plaintext: ${it.message}", it) }
-            .getOrDefault(encoded)
-        writeAtomic(persisted, tempFile, storeFile, backupFile)
-        updateHasNodesFlag(latest.nodes.isNotEmpty())
+        val persisted = try {
+            cipher.encryptToString(encoded)
+        } catch (t: Throwable) {
+            Log.e(LOG_TAG, "Keystore encryption failed; refusing plaintext fallback: ${t.message}", t)
+            _persistError.value = StorePersistError.ENCRYPTION_FAILED
+            throw t
+        }
+        try {
+            AtomicFiles.writeTextOrThrow(persisted, storeFile, tempFile, backupFile)
+            updateHasNodesFlag(latest.nodes.isNotEmpty())
+            _persistError.value = null
+        } catch (t: Throwable) {
+            Log.e(LOG_TAG, "Atomic store write failed: ${t.message}", t)
+            _persistError.value = StorePersistError.IO_WRITE_FAILED
+            throw t
+        }
     }
 
     private fun updateHasNodesFlag(hasNodes: Boolean) {
@@ -116,7 +155,7 @@ class SerenityStore(
             if (hasNodes) {
                 if (!hasNodesFlag.exists()) {
                     val tmp = File(filesDir, "has_nodes.flag.tmp")
-                    writeAtomic("1", tmp, hasNodesFlag, null)
+                    AtomicFiles.writeTextOrThrow("1", hasNodesFlag, tmp, null)
                 }
             } else if (hasNodesFlag.exists()) {
                 hasNodesFlag.delete()
@@ -173,10 +212,32 @@ class SerenityStore(
             return if (isEncrypted) DecodeResult.DecryptionFailed else DecodeResult.CorruptJson
         }
         return runCatching {
-            DecodeResult.Ok(json.decodeFromString(SerenitySnapshot.serializer(), plaintext))
+            DecodeResult.Ok(decodeWithMigration(plaintext))
         }.getOrElse {
             Log.w(LOG_TAG, "JSON decode failed for ${file.name}: ${it.message}")
             DecodeResult.CorruptJson
+        }
+    }
+
+    private fun decodeWithMigration(plaintext: String): SerenitySnapshot {
+        val root = json.parseToJsonElement(plaintext).jsonObject
+        val schemaVersion = root["schemaVersion"]?.jsonPrimitive?.intOrNull ?: 0
+        val parsed = json.decodeFromString(SerenitySnapshot.serializer(), plaintext)
+        return migrateSnapshot(parsed, fromVersion = schemaVersion)
+    }
+
+    private fun migrateSnapshot(snapshot: SerenitySnapshot, fromVersion: Int): SerenitySnapshot {
+        var current = snapshot
+        var version = fromVersion
+        if (version < 1) {
+            // v0 -> v1: normalize schemaVersion tag without dropping legacy records.
+            current = current.copy(schemaVersion = 1)
+            version = 1
+        }
+        return if (current.schemaVersion != SerenitySnapshot.CURRENT_SCHEMA_VERSION && version <= SerenitySnapshot.CURRENT_SCHEMA_VERSION) {
+            current.copy(schemaVersion = SerenitySnapshot.CURRENT_SCHEMA_VERSION)
+        } else {
+            current
         }
     }
 
@@ -209,10 +270,48 @@ class SerenityStore(
     fun importSnapshotJson(rawJson: String): Result<SerenitySnapshot> = runCatching {
         val trimmed = rawJson.trim()
         require(trimmed.startsWith("{")) { "invalid backup JSON" }
-        val parsed = json.decodeFromString(SerenitySnapshot.serializer(), trimmed)
+        val parsed = decodeWithMigration(trimmed)
         _snapshot.value = parsed
         persistQueue.trySend(parsed)
         parsed
+    }
+
+    /**
+     * Atomically writes both the generated sing-box config JSON and its matching tunnel metadata
+     * into a single [ACTIVE_BUNDLE_FILE] so `:bg` never observes a mismatched config/meta pair.
+     */
+    suspend fun saveActiveTunnelBundle(
+        configJson: String,
+        activeLabel: String,
+        bypassPackages: Set<String>,
+        mtu: Int,
+        activeGroupTag: String,
+        nodeIdByTag: Map<String, String>,
+    ) {
+        val trimmed = configJson.trim()
+        if (!trimmed.startsWith("{") || trimmed.length < 10) return
+        withContext(Dispatchers.IO) {
+            activeConfigMutex.withLock {
+                filesDir.mkdirs()
+                val bundle = ActiveTunnelBundle(
+                    configJson = trimmed,
+                    meta = ActiveTunnelMeta(
+                        activeLabel = activeLabel,
+                        bypassPackages = bypassPackages.toList(),
+                        mtu = mtu,
+                        activeGroupTag = activeGroupTag,
+                        nodeIdByTag = nodeIdByTag,
+                    ),
+                )
+                val encoded = json.encodeToString(ActiveTunnelBundle.serializer(), bundle)
+                AtomicFiles.writeTextOrThrow(
+                    content = encoded,
+                    target = activeBundleFile,
+                    tmp = File(filesDir, "$ACTIVE_BUNDLE_FILE.tmp"),
+                    backup = File(filesDir, "$ACTIVE_BUNDLE_FILE.bak"),
+                )
+            }
+        }
     }
 
     suspend fun saveActiveConfig(configJson: String) {
@@ -221,29 +320,34 @@ class SerenityStore(
         withContext(Dispatchers.IO) {
             activeConfigMutex.withLock {
                 filesDir.mkdirs()
-                val tmp = File(filesDir, "last_active_config.json.tmp")
-                val bak = File(filesDir, "last_active_config.json.bak")
-                writeAtomic(trimmed, tmp, lastActiveConfigFile, bak)
+                AtomicFiles.writeTextOrThrow(
+                    content = trimmed,
+                    target = lastActiveConfigFile,
+                    tmp = File(filesDir, "last_active_config.json.tmp"),
+                    backup = File(filesDir, "last_active_config.json.bak"),
+                )
             }
         }
     }
 
-    /** Removes persisted active config and metadata when no nodes/subscriptions remain. */
+    /** Removes persisted active bundle/config and metadata when no nodes/subscriptions remain. */
     suspend fun clearActiveConfig() {
         withContext(Dispatchers.IO) {
             activeConfigMutex.withLock {
+                runCatching { activeBundleFile.delete() }
+                runCatching { File(filesDir, "$ACTIVE_BUNDLE_FILE.bak").delete() }
                 runCatching { lastActiveConfigFile.delete() }
                 runCatching { File(filesDir, "last_active_config.json.bak").delete() }
                 runCatching { File(filesDir, ACTIVE_META_FILE).delete() }
                 runCatching { File(filesDir, "$ACTIVE_META_FILE.bak").delete() }
+                runCatching { File(filesDir, "bypass_packages.txt").delete() }
                 runCatching { hasNodesFlag.delete() }
             }
         }
     }
 
     /**
-     * Persists active tunnel metadata atomically alongside [lastActiveConfigFile]
-     * so `:bg` reads one consistent source of truth on normal start, reconnect, watchdog, and boot.
+     * Kept for backwards compatibility when metadata is updated independently of config.
      */
     suspend fun saveActiveTunnelMeta(
         activeLabel: String,
@@ -263,39 +367,19 @@ class SerenityStore(
                     nodeIdByTag = nodeIdByTag,
                 )
                 val encoded = json.encodeToString(ActiveTunnelMeta.serializer(), meta)
-                val target = File(filesDir, ACTIVE_META_FILE)
-                val tmp = File(filesDir, "$ACTIVE_META_FILE.tmp")
-                val bak = File(filesDir, "$ACTIVE_META_FILE.bak")
-                writeAtomic(encoded, tmp, target, bak)
-                val bypassTarget = File(filesDir, "bypass_packages.txt")
-                val bypassTmp = File(filesDir, "bypass_packages.txt.tmp")
-                writeAtomic(bypassPackages.joinToString("\n"), bypassTmp, bypassTarget, null)
+                AtomicFiles.writeTextOrThrow(
+                    content = encoded,
+                    target = File(filesDir, ACTIVE_META_FILE),
+                    tmp = File(filesDir, "$ACTIVE_META_FILE.tmp"),
+                    backup = File(filesDir, "$ACTIVE_META_FILE.bak"),
+                )
             }
-        }
-    }
-
-    private fun writeAtomic(content: String, tmp: File, target: File, backup: File?) {
-        runCatching {
-            FileOutputStream(tmp).use { out ->
-                out.write(content.toByteArray(Charsets.UTF_8))
-                out.flush()
-                out.fd.sync()
-            }
-            if (backup != null && target.exists() && target.length() >= 2L) {
-                runCatching { target.copyTo(backup, overwrite = true) }
-            }
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
-        }.onFailure {
-            Log.w(LOG_TAG, "writeAtomic failed for ${target.name}: ${it.message}")
-            runCatching { tmp.delete() }
         }
     }
 
     companion object {
         private const val LOG_TAG = "SerenityStore"
+        const val ACTIVE_BUNDLE_FILE = "active_tunnel_bundle.json"
         const val ACTIVE_META_FILE = "active_tunnel_meta.json"
     }
 }

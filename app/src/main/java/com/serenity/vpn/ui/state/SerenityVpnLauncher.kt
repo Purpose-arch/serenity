@@ -56,8 +56,8 @@ internal object SerenityVpnLauncher {
             urlTestToleranceMs = rule?.urlTestToleranceMs ?: SingBoxConfigGenerator.DEFAULT_URL_TEST_TOLERANCE_MS,
             includeOnlyActiveGroup = true,
         )
-        store.saveActiveConfig(configJson)
-        store.saveActiveTunnelMeta(
+        store.saveActiveTunnelBundle(
+            configJson = configJson,
             activeLabel = label,
             bypassPackages = snap.bypassPackages,
             mtu = snap.settings.tunMtu,

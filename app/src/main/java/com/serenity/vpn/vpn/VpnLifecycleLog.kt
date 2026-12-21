@@ -1,7 +1,8 @@
 package com.serenity.vpn.vpn
 
+import com.serenity.vpn.core.util.AtomicFiles
 import java.io.File
-import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,13 +11,15 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Fixed-size ring buffer for lifecycle events shared safely across `:bg` and UI via [backingFile]
- * (max 256 KB). Strictly for debugging; never rendered on the Home screen.
+ * (max 256 KB). Uses both an in-process [ReentrantLock] and a cross-process `FileChannel` lock
+ * on a sidecar `.lock` file so concurrent appends/rotations from `:bg` and UI never interleave or race.
  */
 class VpnLifecycleLog(
     private val maxBytes: Int = 256 * 1024,
     private val backingFile: File? = null,
 ) {
     private val lock = ReentrantLock()
+    private val lockFile: File? = backingFile?.let { File(it.parentFile, "${it.name}.lock") }
     private val entries = ArrayDeque<String>()
     private var totalBytes = 0
     private val _entriesFlow = MutableStateFlow<List<String>>(emptyList())
@@ -39,7 +42,9 @@ class VpnLifecycleLog(
             entries.addLast(line)
             totalBytes += size
             trimLocked()
-            persistLineLocked(line)
+            withCrossProcessLock {
+                persistLineLocked(line)
+            }
             entries.toList()
         }
         _entriesFlow.value = snapshot
@@ -50,16 +55,18 @@ class VpnLifecycleLog(
         val snapshot = lock.withLock {
             entries.clear()
             totalBytes = 0
-            runCatching {
-                if (file.exists()) {
-                    file.readLines(Charsets.UTF_8).forEach { line ->
-                        if (line.isNotBlank()) {
-                            val normalized = line.trimEnd('\r')
-                            entries.addLast(normalized)
-                            totalBytes += normalized.toByteArray(Charsets.UTF_8).size + 1
+            withCrossProcessLock {
+                runCatching {
+                    if (file.exists()) {
+                        file.readLines(Charsets.UTF_8).forEach { line ->
+                            if (line.isNotBlank()) {
+                                val normalized = line.trimEnd('\r')
+                                entries.addLast(normalized)
+                                totalBytes += normalized.toByteArray(Charsets.UTF_8).size + 1
+                            }
                         }
+                        trimLocked()
                     }
-                    trimLocked()
                 }
             }
             entries.toList()
@@ -73,9 +80,33 @@ class VpnLifecycleLog(
         lock.withLock {
             entries.clear()
             totalBytes = 0
-            runCatching { backingFile?.delete() }
+            withCrossProcessLock {
+                runCatching { backingFile?.delete() }
+            }
         }
         _entriesFlow.value = emptyList()
+    }
+
+    private inline fun withCrossProcessLock(block: () -> Unit) {
+        val lf = lockFile
+        if (lf == null) {
+            block()
+            return
+        }
+        runCatching {
+            lf.parentFile?.mkdirs()
+            RandomAccessFile(lf, "rw").use { raf ->
+                val fileLock = raf.channel.lock()
+                try {
+                    block()
+                } finally {
+                    runCatching { fileLock.release() }
+                }
+            }
+        }.onFailure {
+            // Fall back cleanly if filesystem rejects flock (rare OEM/test sandbox cases).
+            block()
+        }
     }
 
     private fun trimLocked() {
@@ -91,16 +122,8 @@ class VpnLifecycleLog(
         runCatching {
             file.parentFile?.mkdirs()
             if (file.exists() && file.length() > maxBytes) {
-                val payload = (entries.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)
-                val tmp = File(file.parentFile, "${file.name}.tmp")
-                FileOutputStream(tmp).use { out ->
-                    out.write(payload)
-                    out.fd.sync()
-                }
-                if (!tmp.renameTo(file)) {
-                    file.writeBytes(payload)
-                    tmp.delete()
-                }
+                val payload = entries.joinToString("\n") + "\n"
+                AtomicFiles.writeTextOrThrow(payload, file)
             } else {
                 file.appendText(line + "\n", Charsets.UTF_8)
             }

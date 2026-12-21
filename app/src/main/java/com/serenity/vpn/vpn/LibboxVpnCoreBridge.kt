@@ -178,12 +178,17 @@ class LibboxVpnCoreBridge(
         LibboxCommandHelper.selectOutbound(groupTag, outboundTag)
 
     override fun stop() {
-        synchronized(lock) {
-            resetLocked()
+        val closeFuture = synchronized(lock) {
+            resetLocked(returnFuture = true)
+        }
+        // Wait briefly for Go/libbox closeService() + close() so a rapid reconnect never races the old server.
+        if (closeFuture != null) {
+            runCatching { closeFuture.get(3_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                .onFailure { Log.w(LOG_TAG, "server close await timed out or failed: ${it.message}") }
         }
     }
 
-    private fun resetLocked() {
+    private fun resetLocked(returnFuture: Boolean = false): java.util.concurrent.Future<*>? {
         currentInterfaceListener = null
         unregisterDefaultInterfaceMonitor()
         lastInterfaceName = null
@@ -198,13 +203,18 @@ class LibboxVpnCoreBridge(
         // Close TUN fd immediately so Android removes the VPN interface without blocking Main Thread.
         runCatching { pfd?.close() }
             .onFailure { Log.w(LOG_TAG, "tunPfd close failed: ${it.message}") }
-        if (server != null) {
-            controlExecutor.execute {
-                runCatching { server.closeService() }
-                    .onFailure { Log.w(LOG_TAG, "closeService failed: ${it.message}") }
-                runCatching { server.close() }
-                    .onFailure { Log.w(LOG_TAG, "server.close failed: ${it.message}") }
-            }
+        if (server == null) return null
+        val task = Runnable {
+            runCatching { server.closeService() }
+                .onFailure { Log.w(LOG_TAG, "closeService failed: ${it.message}") }
+            runCatching { server.close() }
+                .onFailure { Log.w(LOG_TAG, "server.close failed: ${it.message}") }
+        }
+        return if (returnFuture) {
+            controlExecutor.submit(task)
+        } else {
+            controlExecutor.execute(task)
+            null
         }
     }
 

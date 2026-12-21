@@ -21,7 +21,9 @@ import com.serenity.vpn.core.subgroup.NodeGroupEngine
 import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.data.RussianBypassPresets
 import com.serenity.vpn.data.SerenitySnapshot
+import com.serenity.vpn.data.NodeLatencyCache
 import com.serenity.vpn.data.SerenityStore
+import com.serenity.vpn.data.StorePersistError
 import com.serenity.vpn.ui.i18n.localizedFor
 import com.serenity.vpn.ui.i18n.persistAppLanguage
 import com.serenity.vpn.vpn.LibboxBridgeLoader
@@ -48,6 +50,8 @@ class SerenityStateHolder(
     private val coreBridge: VpnCoreBridge = LibboxBridgeLoader.createDefaultBridge(),
 ) {
     val snapshot: StateFlow<SerenitySnapshot> = store.snapshot
+    val persistError: StateFlow<StorePersistError?> = store.persistError
+    val latencyCache: NodeLatencyCache = NodeLatencyCache(context.filesDir)
     val lifecycleLog: VpnLifecycleLog = VpnLifecycleLog(
         backingFile = File(context.filesDir, VpnLifecycleLog.DEFAULT_FILE_NAME),
     )
@@ -83,6 +87,7 @@ class SerenityStateHolder(
     private var latencyJob: Job? = null
     private var networkRuleSwitchJob: Job? = null
     private var startVpnJob: Job? = null
+    private var rulesRefreshJob: Job? = null
     private var tunnelRestartJob: Job? = null
 
     private val _statusBanner = MutableStateFlow<String?>(null)
@@ -188,24 +193,9 @@ class SerenityStateHolder(
             }
             if (!hasMeaningfulChange) return
             lastCoreDelayPersistElapsedMs = now
-            scope.launch {
-                store.update { snap ->
-                    val updatedNodes = snap.nodes.map { node ->
-                        val realMs = delaysByNodeId[node.nodeId]
-                        if (realMs != null && realMs > 0) {
-                            val prev = node.latencyMs
-                            if (prev == null || prev <= 0 || kotlin.math.abs(realMs - prev) >= maxOf(15, prev / 10)) {
-                                node.copy(latencyMs = realMs)
-                            } else {
-                                node
-                            }
-                        } else {
-                            node
-                        }
-                    }
-                    snap.copy(nodes = updatedNodes)
-                }
-            }
+            // Persist real libbox delays into the lightweight unencrypted sidecar cache
+            // so we never trigger Keystore AES-GCM encryption or Compose root recomposition.
+            latencyCache.updateAll(delaysByNodeId)
         }
     }
 
@@ -261,7 +251,7 @@ class SerenityStateHolder(
     }
 
     fun effectiveLatency(node: Node, live: Map<String, Int> = _liveLatencies.value): Int? =
-        live[node.nodeId] ?: node.latencyMs
+        live[node.nodeId] ?: latencyCache.latencies.value[node.nodeId] ?: node.latencyMs
 
     fun activeNode(
         snap: SerenitySnapshot = snapshot.value,
@@ -615,33 +605,8 @@ class SerenityStateHolder(
             return
         }
         startVpnJob?.cancel()
+        rulesRefreshJob?.cancel()
         startVpnJob = scope.launch {
-            launch(Dispatchers.IO) {
-                val updatedCount = SerenityVpnLauncher.refreshRulesInBackground(context.filesDir, context)
-                if (updatedCount > 0) {
-                    lifecycleLog.record("rules_updated", "count=$updatedCount")
-                    if (_vpnState.value == VpnState.CONNECTED) {
-                        val reloadSnap = snapshot.value
-                        val reloadRule = activeRule(reloadSnap)
-                        val reloadNodes = if (reloadRule != null) evaluateRule(reloadRule, reloadSnap).matched else reloadSnap.nodes
-                        if (reloadNodes.isNotEmpty()) {
-                            lifecycleLog.record("rules_hot_reload", "reloading_tunnel")
-                            if (_vpnState.value == VpnState.CONNECTED) {
-                                SerenityVpnLauncher.prepareAndStart(
-                                    context = context,
-                                    store = store,
-                                    snap = reloadSnap,
-                                    rule = reloadRule,
-                                    evalNodes = reloadNodes,
-                                    label = activeNodeLabel(reloadSnap),
-                                ).onFailure { err ->
-                                    lifecycleLog.record("rules_hot_reload_err", err.message.orEmpty())
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             val currentSnap = snapshot.value
             val rule = activeRule(currentSnap)
             val evalNodes = if (rule != null) evaluateRule(rule, currentSnap).matched else currentSnap.nodes
@@ -657,12 +622,27 @@ class SerenityStateHolder(
             if (started.isFailure) {
                 _vpnState.value = VpnState.ERROR
                 _statusBanner.value = started.exceptionOrNull()?.message
+                return@launch
+            }
+            val launchedJob = startVpnJob
+            rulesRefreshJob = scope.launch(Dispatchers.IO) {
+                val updatedCount = SerenityVpnLauncher.refreshRulesInBackground(context.filesDir, context)
+                if (updatedCount > 0) {
+                    lifecycleLog.record("rules_updated", "count=$updatedCount")
+                    scope.launch {
+                        if (startVpnJob === launchedJob && _vpnState.value == VpnState.CONNECTED) {
+                            lifecycleLog.record("rules_hot_reload", "reloading_tunnel")
+                            startVpnService()
+                        }
+                    }
+                }
             }
         }
     }
 
     fun stopVpnService() {
         startVpnJob?.cancel()
+        rulesRefreshJob?.cancel()
         tunnelRestartJob?.cancel()
         networkRuleSwitchJob?.cancel()
         _vpnState.value = VpnState.DISCONNECTING

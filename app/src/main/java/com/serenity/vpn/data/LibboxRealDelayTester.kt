@@ -12,8 +12,7 @@ import kotlinx.coroutines.withContext
  * When the VPN tunnel is active, calls `Libbox.newStandaloneCommandClient().urlTest(groupTag)`
  * on the active group so sing-box itself verifies real end-to-end reachability (catching wrong
  * VLESS+REALITY UUID/publicKey/shortId/flow and dead egress servers that socket pings cannot see).
- * Safely returns `false` when `libbox.aar` is absent, disconnected, or unsupported so callers fall
- * back seamlessly to [NodeLatencyTester]'s Tier 1 two-stage TCP + TLS SNI + HTTP origin probe.
+ * Always disconnects the standalone client in `finally` to prevent socket/resource leaks.
  */
 object LibboxRealDelayTester {
     suspend fun testActiveGroupIfConnected(
@@ -22,8 +21,12 @@ object LibboxRealDelayTester {
         if (groupTag.isBlank() || !LibboxBridgeLoader.isLibboxPresent()) return@withContext false
         runCatching {
             val client = Libbox.newStandaloneCommandClient()
-            client.urlTest(groupTag)
-            true
+            try {
+                client.urlTest(groupTag)
+                true
+            } finally {
+                runCatching { client.disconnect() }
+            }
         }.getOrDefault(false)
     }
 

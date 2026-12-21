@@ -25,8 +25,9 @@ class VpnBootReceiver : BroadcastReceiver() {
             .getOrDefault(false)
         if (!desired) return
 
-        val configFile = runCatching { File(context.filesDir, VpnConfigHelper.ACTIVE_CONFIG_FILE) }.getOrNull() ?: return
-        if (!VpnConfigHelper.isValidConfigFile(configFile)) return
+        val hasValidBundleOrConfig = VpnConfigHelper.isValidConfigFile(File(context.filesDir, VpnConfigHelper.ACTIVE_BUNDLE_FILE)) ||
+            VpnConfigHelper.isValidConfigFile(File(context.filesDir, VpnConfigHelper.ACTIVE_CONFIG_FILE))
+        if (!hasValidBundleOrConfig) return
 
         val needsPrepare = runCatching { VpnService.prepare(context) != null }.getOrDefault(true)
         if (needsPrepare) return

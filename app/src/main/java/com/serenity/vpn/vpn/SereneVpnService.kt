@@ -218,7 +218,8 @@ class SereneVpnService : VpnService() {
         }
 
         val gen = startGeneration.incrementAndGet()
-        val persistedMeta = readActiveTunnelMeta()
+        val activeBundle = VpnConfigHelper.readActiveBundle(filesDir)
+        val persistedMeta = activeBundle?.meta ?: readActiveTunnelMeta()
         cachedNodeIdByTag = persistedMeta?.nodeIdByTag.orEmpty()
         val bypass = persistedMeta?.bypassPackages?.takeIf { it.isNotEmpty() }
             ?: readPersistedBypassPackages().takeIf { it.isNotEmpty() }
@@ -233,10 +234,12 @@ class SereneVpnService : VpnService() {
         vpnExecutor.execute {
             try {
                 if (startGeneration.get() != gen) return@execute
-                val configFile = File(filesDir, VpnConfigHelper.ACTIVE_CONFIG_FILE)
-                val configJson = runCatching {
-                    if (configFile.exists()) configFile.readText(Charsets.UTF_8) else ""
-                }.getOrDefault("")
+                val configJson = activeBundle?.configJson ?: run {
+                    val configFile = File(filesDir, VpnConfigHelper.ACTIVE_CONFIG_FILE)
+                    runCatching {
+                        if (configFile.exists()) configFile.readText(Charsets.UTF_8) else ""
+                    }.getOrDefault("")
+                }
                 val configSummary = inspectConfig(configJson)
                 if (configJson.isBlank() || !configSummary.hasProxyOutbounds) {
                     lifecycleLog.record("CONFIG_EMPTY")
@@ -526,9 +529,10 @@ class SereneVpnService : VpnService() {
     }
 
     private fun broadcastState(state: String, error: String? = null) {
-        runCatching {
-            File(filesDir, TILE_STATE_FILE).writeText(state, Charsets.UTF_8)
-        }
+        com.serenity.vpn.core.util.AtomicFiles.writeTextSafe(
+            content = state,
+            target = File(filesDir, TILE_STATE_FILE),
+        )
         sendBroadcast(
             Intent(ACTION_STATE_CHANGED).apply {
                 setPackage(packageName)

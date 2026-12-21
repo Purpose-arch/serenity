@@ -6,7 +6,7 @@ import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
 import com.serenity.vpn.core.model.RouteMode
 import com.serenity.vpn.core.parser.Base64AndUrl
-import com.serenity.vpn.vpn.AndroidNetworkHelper
+import com.serenity.vpn.core.util.NetworkAddressUtil
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -158,6 +158,12 @@ object SingBoxConfigGenerator {
 
             putJsonObject("dns") {
                 put("strategy", strategy)
+                put("timeout", "2s")
+                put("cache_capacity", 4096)
+                putJsonObject("optimistic") {
+                    put("enabled", true)
+                    put("timeout", "3d")
+                }
                 putJsonArray("servers") {
                     addJsonObject {
                         put("tag", "remote-dns")
@@ -412,7 +418,7 @@ object SingBoxConfigGenerator {
         val p = node.rawParams
         val auth = Base64AndUrl.decodeFragment(p["auth"])
         val sni = p["sni"].orEmpty().ifBlank {
-            node.server.takeUnless { AndroidNetworkHelper.isIpLiteral(it) }.orEmpty()
+            node.server.takeUnless { NetworkAddressUtil.isIpLiteral(it) }.orEmpty()
         }
         val security = p["security"].orEmpty().lowercase()
         val netType = p["type"].orEmpty().ifBlank { node.transport }.lowercase()
@@ -421,6 +427,9 @@ object SingBoxConfigGenerator {
         put("tag", outboundTag)
         put("server", node.server)
         put("server_port", node.port)
+        put("connect_timeout", "5s")
+        put("tcp_keep_alive", "60s")
+        put("tcp_keep_alive_interval", "15s")
         if (node.protocol in setOf(
                 NodeProtocol.VLESS,
                 NodeProtocol.VMESS,

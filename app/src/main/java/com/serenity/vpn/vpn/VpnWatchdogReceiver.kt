@@ -21,8 +21,9 @@ class VpnWatchdogReceiver : BroadcastReceiver() {
             return
         }
 
-        val configFile = runCatching { File(context.filesDir, VpnConfigHelper.ACTIVE_CONFIG_FILE) }.getOrNull() ?: return
-        if (!VpnConfigHelper.isValidConfigFile(configFile)) return
+        val hasValidBundleOrConfig = VpnConfigHelper.isValidConfigFile(File(context.filesDir, VpnConfigHelper.ACTIVE_BUNDLE_FILE)) ||
+            VpnConfigHelper.isValidConfigFile(File(context.filesDir, VpnConfigHelper.ACTIVE_CONFIG_FILE))
+        if (!hasValidBundleOrConfig) return
 
         runCatching { VpnKeepAlive.scheduleWatchdog(context) }
             .onFailure { Log.w(LOG_TAG, "scheduleWatchdog failed: ${it.message}") }

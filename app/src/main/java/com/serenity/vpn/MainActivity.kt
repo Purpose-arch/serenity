@@ -61,6 +61,8 @@ import com.serenity.vpn.vpn.DefaultNetworkMonitor
 import com.serenity.vpn.vpn.SereneVpnService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -159,17 +161,38 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val snapshot by stateHolder.snapshot.collectAsState()
-            LaunchedEffect(snapshot.settings.language) {
+            val appearanceFlow = remember(stateHolder) {
+                stateHolder.snapshot
+                    .map { snap ->
+                        RootUiAppearance(
+                            language = snap.settings.language,
+                            themeMode = snap.settings.themeMode,
+                            themePreset = snap.settings.themePreset,
+                            liquidGlassEnabled = snap.settings.liquidGlassEnabled,
+                        )
+                    }
+                    .distinctUntilChanged()
+            }
+            val appearance by appearanceFlow.collectAsState(
+                initial = stateHolder.snapshot.value.settings.let { s ->
+                    RootUiAppearance(
+                        language = s.language,
+                        themeMode = s.themeMode,
+                        themePreset = s.themePreset,
+                        liquidGlassEnabled = s.liquidGlassEnabled,
+                    )
+                },
+            )
+            LaunchedEffect(appearance.language) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    persistAppLanguage(applicationContext, snapshot.settings.language)
+                    persistAppLanguage(applicationContext, appearance.language)
                 }
             }
-            ProvideSereneLocale(language = snapshot.settings.language) {
+            ProvideSereneLocale(language = appearance.language) {
                 SerenityTheme(
-                    themeMode = snapshot.settings.themeMode,
-                    themePreset = snapshot.settings.themePreset,
-                    liquidGlassEnabled = snapshot.settings.liquidGlassEnabled,
+                    themeMode = appearance.themeMode,
+                    themePreset = appearance.themePreset,
+                    liquidGlassEnabled = appearance.liquidGlassEnabled,
                 ) {
                     SerenityRoot(
                         stateHolder = stateHolder,
@@ -465,3 +488,10 @@ private fun SerenityRoot(
         }
     }
 }
+
+private data class RootUiAppearance(
+    val language: com.serenity.vpn.core.model.AppLanguage,
+    val themeMode: com.serenity.vpn.core.model.ThemeMode,
+    val themePreset: com.serenity.vpn.core.model.ThemePreset,
+    val liquidGlassEnabled: Boolean,
+)
