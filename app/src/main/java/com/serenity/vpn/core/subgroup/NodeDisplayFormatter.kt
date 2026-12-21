@@ -42,6 +42,8 @@ object NodeDisplayFormatter {
     )
 
     private val TOKEN_SPLIT_REGEX = Regex("""(\{num\}|\{int\}|\{word\}|\{any\}|\{space\}|\{emoji\})""")
+    private const val MAX_REGEX_CACHE_SIZE = 128
+    private val compiledPatternCache = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<Regex>>()
 
     fun isValidPattern(pattern: String, isRegex: Boolean): Boolean {
         if (pattern.isBlank()) return false
@@ -51,7 +53,9 @@ object NodeDisplayFormatter {
     fun compilePattern(pattern: String, isRegex: Boolean): Regex? {
         val trimmed = pattern.trim()
         if (trimmed.isEmpty()) return null
-        return runCatching {
+        val cacheKey = if (isRegex) "R:$trimmed" else "T:$trimmed"
+        compiledPatternCache[cacheKey]?.let { return it.orElse(null) }
+        val compiled = runCatching {
             if (isRegex) {
                 Regex(trimmed, setOf(RegexOption.IGNORE_CASE))
             } else {
@@ -70,6 +74,11 @@ object NodeDisplayFormatter {
                 Regex(sb.toString(), setOf(RegexOption.IGNORE_CASE))
             }
         }.getOrNull()
+        if (compiledPatternCache.size >= MAX_REGEX_CACHE_SIZE) {
+            compiledPatternCache.clear()
+        }
+        compiledPatternCache[cacheKey] = java.util.Optional.ofNullable(compiled)
+        return compiled
     }
 
     fun format(
@@ -115,12 +124,14 @@ object NodeDisplayFormatter {
             value = MULTIPLIER_PREFIX_PATTERN.replace(value, " ")
         }
 
-        val customTokens = settings.removeTokens
-            .split(',')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        for (token in customTokens) {
-            value = value.replace(token, " ", ignoreCase = true)
+        if (settings.removeTokens.isNotBlank()) {
+            val customTokens = settings.removeTokens
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            for (token in customTokens) {
+                value = value.replace(token, " ", ignoreCase = true)
+            }
         }
 
         value = EMPTY_BRACKETS_PATTERN.replace(value, " ")

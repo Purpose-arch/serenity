@@ -56,9 +56,7 @@ class LibboxAvailabilityBridge : VpnCoreBridge {
 
     override fun stop() = Unit
 
-    override fun freeOsMemory() {
-        runCatching { System.gc() }
-    }
+    override fun freeOsMemory() = Unit
 }
 
 internal fun logSanitizedOutboundSummary(logTag: String, configJson: String) {

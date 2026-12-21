@@ -37,18 +37,38 @@ object SubscriptionFetcher {
         if (ipv4Parts.size == 4 && ipv4Parts.all { it.toIntOrNull() in 0..255 }) {
             val a = ipv4Parts[0].toInt()
             val b = ipv4Parts[1].toInt()
-            if (a == 127 || a == 10 || a == 0) return true
-            if (a == 169 && b == 254) return true
-            if (a == 192 && b == 168) return true
-            if (a == 172 && b in 16..31) return true
-            return false
+            return isBlockedIpv4Octets(a, b)
         }
         return runCatching {
-            val addr = InetAddress.getByName(host)
-            val bytes = addr.address
-            val isIpv6Ula = bytes.size == 16 && (bytes[0].toInt() and 0xFE) == 0xFC
-            isIpv6Ula || addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isLinkLocalAddress || addr.isSiteLocalAddress
+            val addresses = InetAddress.getAllByName(host)
+            addresses.any { isBlockedAddress(it) }
         }.getOrDefault(false)
+    }
+
+    private fun isBlockedIpv4Octets(a: Int, b: Int): Boolean {
+        if (a == 127 || a == 10 || a == 0) return true
+        if (a == 100 && b in 64..127) return true // RFC 6598 CGNAT
+        if (a == 169 && b == 254) return true
+        if (a == 192 && b == 168) return true
+        if (a == 172 && b in 16..31) return true
+        if (a in 224..255) return true // Multicast / reserved
+        return false
+    }
+
+    private fun isBlockedAddress(addr: InetAddress): Boolean {
+        val bytes = addr.address
+        if (bytes.size == 4) {
+            val a = bytes[0].toInt() and 0xFF
+            val b = bytes[1].toInt() and 0xFF
+            if (isBlockedIpv4Octets(a, b)) return true
+        }
+        val isIpv6Ula = bytes.size == 16 && (bytes[0].toInt() and 0xFE) == 0xFC
+        return isIpv6Ula ||
+            addr.isLoopbackAddress ||
+            addr.isAnyLocalAddress ||
+            addr.isLinkLocalAddress ||
+            addr.isSiteLocalAddress ||
+            addr.isMulticastAddress
     }
 
     suspend fun fetch(

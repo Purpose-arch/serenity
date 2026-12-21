@@ -428,8 +428,6 @@ object SingBoxConfigGenerator {
         put("server", node.server)
         put("server_port", node.port)
         put("connect_timeout", "5s")
-        put("tcp_keep_alive", "60s")
-        put("tcp_keep_alive_interval", "15s")
         if (node.protocol in setOf(
                 NodeProtocol.VLESS,
                 NodeProtocol.VMESS,
@@ -437,7 +435,8 @@ object SingBoxConfigGenerator {
                 NodeProtocol.SHADOWSOCKS,
             )
         ) {
-            put("connect_timeout", "5s")
+            put("tcp_keep_alive", "60s")
+            put("tcp_keep_alive_interval", "15s")
         }
 
         when (node.protocol) {

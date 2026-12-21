@@ -66,7 +66,6 @@ internal object SerenityVpnLauncher {
         )
 
         val intent = Intent(context, SereneVpnService::class.java).apply {
-            putExtra(SereneVpnService.EXTRA_MTU, snap.settings.tunMtu)
             putExtra(SereneVpnService.EXTRA_ACTIVE_LABEL, label)
             putStringArrayListExtra(
                 SereneVpnService.EXTRA_BYPASS_PACKAGES,

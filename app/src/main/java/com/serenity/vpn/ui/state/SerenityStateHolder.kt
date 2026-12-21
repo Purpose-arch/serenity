@@ -174,9 +174,11 @@ class SerenityStateHolder(
         }
         if (delaysByNodeId.isNotEmpty()) {
             val currentNodes = snapshot.value.nodes
+            val cachedDelays = latencyCache.latencies.value
             val hasMissingLatency = currentNodes.any { node ->
                 val realMs = delaysByNodeId[node.nodeId] ?: return@any false
-                realMs > 0 && (node.latencyMs == null || node.latencyMs <= 0)
+                val prev = cachedDelays[node.nodeId] ?: node.latencyMs
+                realMs > 0 && (prev == null || prev <= 0)
             }
             val now = android.os.SystemClock.elapsedRealtime()
             if (!hasMissingLatency &&
@@ -188,7 +190,7 @@ class SerenityStateHolder(
             val hasMeaningfulChange = hasMissingLatency || currentNodes.any { node ->
                 val realMs = delaysByNodeId[node.nodeId] ?: return@any false
                 if (realMs <= 0) return@any false
-                val prev = node.latencyMs
+                val prev = cachedDelays[node.nodeId] ?: node.latencyMs
                 prev == null || prev <= 0 || kotlin.math.abs(realMs - prev) >= maxOf(15, prev / 10)
             }
             if (!hasMeaningfulChange) return
@@ -458,7 +460,7 @@ class SerenityStateHolder(
         latencyJob?.cancel()
         val total = currentNodes.size
         var currentJob: Job? = null
-        currentJob = scope.launch {
+        currentJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             _isTestingLatency.value = true
             _pingProgress.value = 0 to total
             _liveLatencies.value = emptyMap()
@@ -538,6 +540,7 @@ class SerenityStateHolder(
             }
         }
         latencyJob = currentJob
+        currentJob.start()
     }
 
     fun toggleSubHwid(subId: String) {

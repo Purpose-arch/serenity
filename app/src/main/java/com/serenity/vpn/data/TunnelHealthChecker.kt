@@ -1,6 +1,9 @@
 package com.serenity.vpn.data
 
 import androidx.compose.runtime.Immutable
+import com.serenity.vpn.core.util.runCatchingNonCancelable
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -22,12 +25,27 @@ data class TunnelCheckResult(
  */
 object TunnelHealthChecker {
     private const val TIMEOUT_MS = 5_000
+    private const val MAX_RESPONSE_BYTES = 64 * 1024
 
     suspend fun check(): TunnelCheckResult = withContext(Dispatchers.IO) {
         fetchIpWhoIs() ?: fetchIpifyFallback() ?: TunnelCheckResult(error = "unreachable")
     }
 
-    private fun fetchIpWhoIs(): TunnelCheckResult? = runCatching {
+    private fun readBoundedText(stream: InputStream): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n < 0) break
+            total += n
+            require(total <= MAX_RESPONSE_BYTES) { "response too large" }
+            out.write(buf, 0, n)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private fun fetchIpWhoIs(): TunnelCheckResult? = runCatchingNonCancelable {
         val conn = (URL("https://ipwho.is/").openConnection() as HttpURLConnection).apply {
             connectTimeout = TIMEOUT_MS
             readTimeout = TIMEOUT_MS
@@ -35,11 +53,11 @@ object TunnelHealthChecker {
             setRequestProperty("Accept", "application/json")
         }
         try {
-            if (conn.responseCode !in 200..299) return null
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            if (conn.responseCode !in 200..299) return@runCatchingNonCancelable null
+            val body = conn.inputStream.use { readBoundedText(it) }
             val json = JSONObject(body)
-            if (!json.optBoolean("success", true)) return null
-            val ip = json.optString("ip").takeIf { it.isNotBlank() } ?: return null
+            if (!json.optBoolean("success", true)) return@runCatchingNonCancelable null
+            val ip = json.optString("ip").takeIf { it.isNotBlank() } ?: return@runCatchingNonCancelable null
             val isp = json.optJSONObject("connection")?.optString("isp")?.takeIf { it.isNotBlank() }
                 ?: json.optString("isp").takeIf { it.isNotBlank() }
             TunnelCheckResult(
@@ -53,16 +71,16 @@ object TunnelHealthChecker {
         }
     }.getOrNull()
 
-    private fun fetchIpifyFallback(): TunnelCheckResult? = runCatching {
+    private fun fetchIpifyFallback(): TunnelCheckResult? = runCatchingNonCancelable {
         val conn = (URL("https://api.ipify.org?format=json").openConnection() as HttpURLConnection).apply {
             connectTimeout = TIMEOUT_MS
             readTimeout = TIMEOUT_MS
             requestMethod = "GET"
         }
         try {
-            if (conn.responseCode !in 200..299) return null
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val ip = JSONObject(body).optString("ip").takeIf { it.isNotBlank() } ?: return null
+            if (conn.responseCode !in 200..299) return@runCatchingNonCancelable null
+            val body = conn.inputStream.use { readBoundedText(it) }
+            val ip = JSONObject(body).optString("ip").takeIf { it.isNotBlank() } ?: return@runCatchingNonCancelable null
             TunnelCheckResult(ip = ip)
         } finally {
             conn.disconnect()

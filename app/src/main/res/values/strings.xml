@@ -38,8 +38,6 @@
     <string name="servers_empty">no servers yet</string>
     <string name="servers_ms">%1$d ms</string>
     <string name="servers_ms_timeout">timeout</string>
-    <string name="servers_active_label">selected</string>
-    <string name="servers_ping_progress">testing %1$d / %2$d</string>
 
     <string name="subs_empty">tap + to add link, base64 or uri</string>
     <string name="subs_nodes_count">%1$d</string>
@@ -84,7 +82,6 @@
     <string name="settings_route_global">global</string>
     <string name="settings_route_direct">direct</string>
     <string name="settings_private_dns_conflict">private dns conflict</string>
-    <string name="settings_network_dns">network</string>
     <string name="settings_fakeip">fakeip</string>
     <string name="settings_anti_quic">anti-quic</string>
     <string name="settings_tls_fragment">tls fragment</string>
@@ -197,7 +194,6 @@
     <string name="settings_version">version</string>
     <string name="logs_title">logs</string>
     <string name="logs_empty">no events yet</string>
-    <string name="home_add_sub_hint">tap to add your first subscription</string>
 
     <string name="settings_section_appearance">appearance</string>
     <string name="settings_section_connection">connection</string>
@@ -205,8 +201,6 @@
     <string name="settings_section_diagnostics">diagnostics</string>
     <string name="settings_liquid_glass">liquid glass</string>
     <string name="settings_liquid_glass_desc">translucent sheen and optical rim</string>
-    <string name="settings_appearance_summary">theme, palette, language &amp; glass</string>
-    <string name="settings_connection_summary">routing, dns, ipv6, mtu &amp; auto-ping</string>
     <string name="settings_back">back</string>
     <string name="settings_section_automation">automation</string>
     <string name="settings_section_tunnel">tunnel &amp; dns</string>

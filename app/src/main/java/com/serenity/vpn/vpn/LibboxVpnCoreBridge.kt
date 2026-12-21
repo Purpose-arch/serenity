@@ -157,8 +157,8 @@ class LibboxVpnCoreBridge(
         }
         val client = Libbox.newCommandClient(logClientHandler, options)
         logClient = client
-        logExecutor.execute {
-            if (logGeneration.get() != gen) return@execute
+        executeSafely(logExecutor) {
+            if (logGeneration.get() != gen) return@executeSafely
             runCatching { client.connect() }
                 .onFailure { Log.w(LOG_TAG, "log stream connect failed: ${it.message}") }
         }
@@ -210,24 +210,36 @@ class LibboxVpnCoreBridge(
             runCatching { server.close() }
                 .onFailure { Log.w(LOG_TAG, "server.close failed: ${it.message}") }
         }
-        return if (returnFuture) {
-            controlExecutor.submit(task)
-        } else {
-            controlExecutor.execute(task)
+        if (controlExecutor.isShutdown) {
+            task.run()
+            return null
+        }
+        return runCatching {
+            if (returnFuture) controlExecutor.submit(task) else { controlExecutor.execute(task); null }
+        }.getOrElse {
+            task.run()
             null
         }
     }
 
+    private fun executeSafely(executor: java.util.concurrent.ExecutorService, block: () -> Unit) {
+        if (executor.isShutdown) return
+        try {
+            executor.execute(block)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Ignore late callbacks arriving after destroy().
+        }
+    }
+
     override fun freeOsMemory() {
-        // Never call commandServer?.pause() here: Android sends onTrimMemory(TRIM_MEMORY_BACKGROUND)
-        // while the user uses other apps, and pausing without waking freezes the active tunnel.
-        runCatching { System.gc() }
+        // Never call commandServer?.pause() or System.gc() here: Android sends onTrimMemory(TRIM_MEMORY_BACKGROUND)
+        // while the user uses other apps; Go heap is bounded by GOMEMLIMIT.
     }
 
     fun onScreenStateChanged(screenOn: Boolean) {
         val server = synchronized(lock) { commandServer } ?: return
-        controlExecutor.execute {
-            if (synchronized(lock) { commandServer !== server }) return@execute
+        executeSafely(controlExecutor) {
+            if (synchronized(lock) { commandServer !== server }) return@executeSafely
             runCatching { server.recordScreenState(screenOn) }
                 .onFailure { Log.w(LOG_TAG, "recordScreenState failed: ${it.message}") }
             if (screenOn) {
@@ -245,8 +257,8 @@ class LibboxVpnCoreBridge(
         if (prev > 0L && now - prev < NETWORK_RESET_COOLDOWN_MS) return
         if (!lastNetworkResetMs.compareAndSet(prev, now)) return
         val server = synchronized(lock) { commandServer } ?: return
-        controlExecutor.execute {
-            if (synchronized(lock) { commandServer !== server }) return@execute
+        executeSafely(controlExecutor) {
+            if (synchronized(lock) { commandServer !== server }) return@executeSafely
             runCatching { server.resetNetwork() }
                 .onFailure { Log.w(LOG_TAG, "resetNetwork failed: ${it.message}") }
             runCatching { server.rebindStaleEndpoints() }
@@ -628,7 +640,7 @@ class LibboxVpnCoreBridge(
     override fun setSystemProxyEnabled(enabled: Boolean) = Unit
     override fun serviceReload() = Unit
     override fun serviceStop() {
-        controlExecutor.execute { stop() }
+        executeSafely(controlExecutor) { stop() }
     }
     override fun triggerNativeCrash() = Unit
     override fun writeDebugMessage(message: String) {

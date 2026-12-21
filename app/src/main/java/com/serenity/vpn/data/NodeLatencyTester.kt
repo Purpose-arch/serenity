@@ -466,7 +466,7 @@ object NodeLatencyTester {
                 val shouldVerifyTls = (spec.alwaysVerifyTls || tcpMs <= SUSPICIOUS_FAST_TCP_MS) &&
                     !isPrivateLan(spec.address)
                 val sslFactory = if (spec.strictCertVerify) {
-                    (SSLSocketFactory.getDefault() as? SSLSocketFactory) ?: timingSslFactory
+                    SSLSocketFactory.getDefault() as? SSLSocketFactory
                 } else {
                     timingSslFactory
                 }
@@ -484,6 +484,15 @@ object NodeLatencyTester {
                             runCatching {
                                 val params = createdSsl.sslParameters
                                 params.serverNames = listOf(SNIHostName(spec.sniHost))
+                                if (spec.strictCertVerify) {
+                                    params.endpointIdentificationAlgorithm = "HTTPS"
+                                }
+                                createdSsl.sslParameters = params
+                            }
+                        } else if (spec.strictCertVerify) {
+                            runCatching {
+                                val params = createdSsl.sslParameters
+                                params.endpointIdentificationAlgorithm = "HTTPS"
                                 createdSsl.sslParameters = params
                             }
                         }

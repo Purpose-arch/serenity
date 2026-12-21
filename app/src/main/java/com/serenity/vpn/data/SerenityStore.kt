@@ -204,7 +204,7 @@ class SerenityStore(
     private fun decodeFile(file: File): DecodeResult {
         if (!file.exists() || file.length() < 2L) return DecodeResult.Missing
         val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return DecodeResult.CorruptJson
-        val isEncrypted = raw.startsWith("ENC1:")
+        val isEncrypted = raw.startsWith(AndroidKeystoreCipher.PREFIX)
         val plaintext = try {
             cipher.decryptFromString(raw)
         } catch (t: Throwable) {

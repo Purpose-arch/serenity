@@ -5,6 +5,8 @@ import android.os.Build
 import com.serenity.vpn.data.AndroidKeystoreCipher
 import com.serenity.vpn.data.SerenityStore
 import com.serenity.vpn.ui.state.SerenityStateHolder
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,14 +37,9 @@ class SerenityApp : Application() {
         )
     }
 
-    @Volatile
-    private var autoConnectChecked: Boolean = false
+    private val autoConnectChecked = AtomicBoolean(false)
 
-    fun tryClaimAutoConnect(): Boolean {
-        if (autoConnectChecked) return false
-        autoConnectChecked = true
-        return true
-    }
+    fun tryClaimAutoConnect(): Boolean = autoConnectChecked.compareAndSet(false, true)
 
     override fun onCreate() {
         super.onCreate()
@@ -64,11 +61,12 @@ class SerenityApp : Application() {
     }
 
     private fun currentProcessName(): String {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            getProcessName()
-        } else {
-            packageName
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return getProcessName()
         }
+        return runCatching {
+            File("/proc/self/cmdline").readText(Charsets.UTF_8).substringBefore('\u0000').trim()
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: packageName
     }
 
     companion object {

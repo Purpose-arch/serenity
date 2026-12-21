@@ -122,8 +122,8 @@ class SereneVpnService : VpnService() {
             if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) && isRunning) {
                 val handle = network.networkHandle
                 val prev = lastNetworkHandle.getAndSet(handle)
-                lifecycleLog.record("NET_VALIDATED")
                 if (handle != prev) {
+                    lifecycleLog.record("NET_VALIDATED")
                     (coreBridge as? LibboxVpnCoreBridge)?.onNetworkChanged()
                 }
             }
@@ -218,22 +218,24 @@ class SereneVpnService : VpnService() {
         }
 
         val gen = startGeneration.incrementAndGet()
-        val activeBundle = VpnConfigHelper.readActiveBundle(filesDir)
-        val persistedMeta = activeBundle?.meta ?: readActiveTunnelMeta()
-        cachedNodeIdByTag = persistedMeta?.nodeIdByTag.orEmpty()
-        val bypass = persistedMeta?.bypassPackages?.takeIf { it.isNotEmpty() }
-            ?: readPersistedBypassPackages().takeIf { it.isNotEmpty() }
-            ?: intent?.getStringArrayListExtra(EXTRA_BYPASS_PACKAGES).orEmpty()
-        val metaLabel = persistedMeta?.activeLabel
-        if (activeLabel.isBlank() && !metaLabel.isNullOrBlank()) {
-            activeLabel = metaLabel
-        }
-        currentBypassPackages = bypass
+        val intentBypass = intent?.getStringArrayListExtra(EXTRA_BYPASS_PACKAGES).orEmpty()
 
         acquireHandshakeWakeLock()
         vpnExecutor.execute {
             try {
                 if (startGeneration.get() != gen) return@execute
+                val activeBundle = VpnConfigHelper.readActiveBundle(filesDir)
+                val persistedMeta = activeBundle?.meta ?: readActiveTunnelMeta()
+                cachedNodeIdByTag = persistedMeta?.nodeIdByTag.orEmpty()
+                val bypass = when {
+                    persistedMeta != null -> persistedMeta.bypassPackages
+                    else -> readPersistedBypassPackages().takeIf { it.isNotEmpty() } ?: intentBypass
+                }
+                val metaLabel = persistedMeta?.activeLabel
+                if (activeLabel.isBlank() && !metaLabel.isNullOrBlank()) {
+                    activeLabel = metaLabel
+                }
+                currentBypassPackages = bypass
                 val configJson = activeBundle?.configJson ?: run {
                     val configFile = File(filesDir, VpnConfigHelper.ACTIVE_CONFIG_FILE)
                     runCatching {
@@ -400,12 +402,15 @@ class SereneVpnService : VpnService() {
         unregisterNetworkCallback()
         releaseHandshakeWakeLock()
         val shouldRestart = VpnKeepAlive.isDesiredConnected(this) && !crashBreaker.isTripped()
+        // Drain vpnExecutor before destroying coreBridge to avoid start()/destroy() races.
+        vpnExecutor.shutdown()
+        runCatching {
+            vpnExecutor.awaitTermination(2_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
         if (isRunning) {
             stopTunnel(broadcast = true)
         }
         (coreBridge as? LibboxVpnCoreBridge)?.destroy()
-        // Graceful shutdown so an in-flight ACTION_STOP task is not interrupted mid-close.
-        vpnExecutor.shutdown()
         if (shouldRestart) {
             VpnKeepAlive.scheduleQuickRestart(this, delayMs = 2_000L)
         }
@@ -686,7 +691,6 @@ class SereneVpnService : VpnService() {
         const val EXTRA_ERROR = "error"
         const val EXTRA_CONNECTED_SINCE = "connected_since"
         const val EXTRA_ACTIVE_LABEL = "active_label"
-        const val EXTRA_MTU = "mtu"
         const val EXTRA_BYPASS_PACKAGES = "bypass_packages"
         const val EXTRA_SELECTED_NODE_ID = "selected_node_id"
         const val EXTRA_DELAYS_JSON = "delays_json"

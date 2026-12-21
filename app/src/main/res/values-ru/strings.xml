@@ -38,8 +38,6 @@
     <string name="servers_empty">нет серверов</string>
     <string name="servers_ms">%1$d мс</string>
     <string name="servers_ms_timeout">таймаут</string>
-    <string name="servers_active_label">выбран</string>
-    <string name="servers_ping_progress">замер %1$d / %2$d</string>
 
     <string name="subs_empty">нажмите +, чтобы добавить ссылку</string>
     <string name="subs_nodes_count">%1$d</string>
@@ -86,7 +84,6 @@
     <string name="settings_route_global">весь трафик</string>
     <string name="settings_route_direct">напрямую</string>
     <string name="settings_private_dns_conflict">конфликт private dns</string>
-    <string name="settings_network_dns">сеть</string>
     <string name="settings_fakeip">fakeip</string>
     <string name="settings_anti_quic">анти-quic</string>
     <string name="settings_tls_fragment">фрагментация tls</string>
@@ -201,7 +198,6 @@
     <string name="settings_version">версия</string>
     <string name="logs_title">логи</string>
     <string name="logs_empty">пока нет событий</string>
-    <string name="home_add_sub_hint">нажмите, чтобы добавить подписку</string>
 
     <string name="settings_section_appearance">внешний вид</string>
     <string name="settings_section_connection">подключение</string>
@@ -209,8 +205,6 @@
     <string name="settings_section_diagnostics">диагностика</string>
     <string name="settings_liquid_glass">liquid glass</string>
     <string name="settings_liquid_glass_desc">стеклянные блики и полупрозрачность</string>
-    <string name="settings_appearance_summary">тема, палитра, язык и стекло</string>
-    <string name="settings_connection_summary">маршруты, dns, ipv6, mtu и автопинг</string>
     <string name="settings_back">назад</string>
     <string name="settings_section_automation">автоматизация</string>
     <string name="settings_section_tunnel">туннель и dns</string>

@@ -60,19 +60,32 @@ class NodeLatencyCache(
 
     fun updateAll(newDelays: Map<String, Int>) {
         if (newDelays.isEmpty()) return
-        val next = _latencies.value + newDelays.filterValues { it > 0 }
-        if (next != _latencies.value) {
-            _latencies.value = next
-            persistQueue.trySend(next)
+        val positive = newDelays.filterValues { it > 0 }
+        if (positive.isEmpty()) return
+        var changed = false
+        var snapshot: Map<String, Int> = emptyMap()
+        _latencies.update { current ->
+            val next = current + positive
+            changed = next != current
+            snapshot = next
+            if (changed) next else current
+        }
+        if (changed) {
+            persistQueue.trySend(snapshot)
         }
     }
 
     fun retainOnly(validNodeIds: Set<String>) {
-        val current = _latencies.value
-        val filtered = current.filterKeys { it in validNodeIds }
-        if (filtered.size != current.size) {
-            _latencies.value = filtered
-            persistQueue.trySend(filtered)
+        var changed = false
+        var snapshot: Map<String, Int> = emptyMap()
+        _latencies.update { current ->
+            val filtered = current.filterKeys { it in validNodeIds }
+            changed = filtered.size != current.size
+            snapshot = filtered
+            if (changed) filtered else current
+        }
+        if (changed) {
+            persistQueue.trySend(snapshot)
         }
     }
 
