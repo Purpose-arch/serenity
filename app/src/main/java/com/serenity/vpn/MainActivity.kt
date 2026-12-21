@@ -160,6 +160,15 @@ class MainActivity : ComponentActivity() {
             stateHolder.startVpnService()
         }
 
+        val initialAppearance = initialSnap.settings.let { s ->
+            RootUiAppearance(
+                language = s.language,
+                themeMode = s.themeMode,
+                themePreset = s.themePreset,
+                liquidGlassEnabled = s.liquidGlassEnabled,
+            )
+        }
+
         setContent {
             val appearanceFlow = remember(stateHolder) {
                 stateHolder.snapshot
@@ -173,16 +182,7 @@ class MainActivity : ComponentActivity() {
                     }
                     .distinctUntilChanged()
             }
-            val appearance by appearanceFlow.collectAsState(
-                initial = stateHolder.snapshot.value.settings.let { s ->
-                    RootUiAppearance(
-                        language = s.language,
-                        themeMode = s.themeMode,
-                        themePreset = s.themePreset,
-                        liquidGlassEnabled = s.liquidGlassEnabled,
-                    )
-                },
-            )
+            val appearance by appearanceFlow.collectAsState(initial = initialAppearance)
             LaunchedEffect(appearance.language) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     persistAppLanguage(applicationContext, appearance.language)
