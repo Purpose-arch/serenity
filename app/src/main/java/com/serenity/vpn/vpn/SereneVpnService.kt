@@ -47,13 +47,14 @@ class SereneVpnService : VpnService() {
     private val crashBreaker by lazy {
         CrashLoopBreaker(storageFile = File(filesDir, "crash_breaker.txt"))
     }
-    private val coreBridge: VpnCoreBridge by lazy {
+    private val coreBridgeLazy = lazy {
         LibboxBridgeLoader.createServiceBridge(
             vpnService = this,
             bypassPackagesProvider = { currentBypassPackages },
             onOutboundStatusUpdated = ::onLibboxOutboundStatus,
         )
     }
+    private val coreBridge: VpnCoreBridge get() = coreBridgeLazy.value
 
     private val vpnExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "serenity-vpn-svc").apply { isDaemon = true }
@@ -105,10 +106,11 @@ class SereneVpnService : VpnService() {
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            val cm = getSystemService(ConnectivityManager::class.java)
-            val caps = cm?.getNetworkCapabilities(network)
+            val cm = getSystemService(ConnectivityManager::class.java) ?: return
+            val caps = cm.getNetworkCapabilities(network)
             if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
-            val handle = network.networkHandle
+            val best = AndroidNetworkHelper.findUnderlyingNetwork(cm) ?: network
+            val handle = best.networkHandle
             val prev = lastNetworkHandle.getAndSet(handle)
             if (handle == prev) return
             lifecycleLog.record("NET_AVAILABLE")
@@ -120,7 +122,9 @@ class SereneVpnService : VpnService() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
             if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) && isRunning) {
-                val handle = network.networkHandle
+                val cm = getSystemService(ConnectivityManager::class.java) ?: return
+                val best = AndroidNetworkHelper.findUnderlyingNetwork(cm) ?: return
+                val handle = best.networkHandle
                 val prev = lastNetworkHandle.getAndSet(handle)
                 if (handle != prev) {
                     lifecycleLog.record("NET_VALIDATED")
@@ -407,10 +411,12 @@ class SereneVpnService : VpnService() {
         runCatching {
             vpnExecutor.awaitTermination(2_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
-        if (isRunning) {
+        if (isRunning && coreBridgeLazy.isInitialized()) {
             stopTunnel(broadcast = true)
         }
-        (coreBridge as? LibboxVpnCoreBridge)?.destroy()
+        if (coreBridgeLazy.isInitialized()) {
+            (coreBridge as? LibboxVpnCoreBridge)?.destroy()
+        }
         if (shouldRestart) {
             VpnKeepAlive.scheduleQuickRestart(this, delayMs = 2_000L)
         }

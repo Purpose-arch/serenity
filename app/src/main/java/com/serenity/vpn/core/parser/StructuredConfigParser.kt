@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 internal object StructuredConfigParser {
     private val json = Json { ignoreUnknownKeys = true }
+    private val IGNORED_PROTOCOLS = setOf("freedom", "blackhole", "direct", "block", "dns", "selector", "urltest")
 
     fun looksLikeXrayJson(text: String): Boolean {
         val trimmed = text.trimStart()
@@ -41,7 +42,7 @@ internal object StructuredConfigParser {
             val obj = runCatching { elem.jsonObject }.getOrNull() ?: continue
             val protoRaw = (obj["protocol"]?.jsonPrimitive?.contentOrNull
                 ?: obj["type"]?.jsonPrimitive?.contentOrNull).orEmpty().lowercase()
-            if (protoRaw in setOf("freedom", "blackhole", "direct", "block", "dns", "selector", "urltest")) continue
+            if (protoRaw in IGNORED_PROTOCOLS) continue
             val protocol = mapProtocol(protoRaw)
             if (protocol == null || protocol == NodeProtocol.WIREGUARD) {
                 skipped.add(SkippedNode(protoRaw, SkipReason.UNSUPPORTED_PROTOCOL))

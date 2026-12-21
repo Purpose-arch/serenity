@@ -93,19 +93,22 @@ class VpnLifecycleLog(
             block()
             return
         }
-        runCatching {
+        val fileLock = runCatching {
             lf.parentFile?.mkdirs()
-            RandomAccessFile(lf, "rw").use { raf ->
-                val fileLock = raf.channel.lock()
-                try {
-                    block()
-                } finally {
-                    runCatching { fileLock.release() }
-                }
-            }
-        }.onFailure {
+            val raf = RandomAccessFile(lf, "rw")
+            raf to raf.channel.lock()
+        }.getOrNull()
+        if (fileLock == null) {
             // Fall back cleanly if filesystem rejects flock (rare OEM/test sandbox cases).
             block()
+            return
+        }
+        val (raf, lock) = fileLock
+        try {
+            block()
+        } finally {
+            runCatching { lock.release() }
+            runCatching { raf.close() }
         }
     }
 

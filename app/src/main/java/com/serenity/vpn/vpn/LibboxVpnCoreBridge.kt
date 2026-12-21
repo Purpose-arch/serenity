@@ -59,8 +59,13 @@ class LibboxVpnCoreBridge(
 
     private val lock = Any()
     private val tunLock = Any()
+    @Volatile
+    private var controlThread: Thread? = null
     private val controlExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "serenity-libbox-ctrl-${threadSeq.incrementAndGet()}").apply { isDaemon = true }
+        Thread(runnable, "serenity-libbox-ctrl-${threadSeq.incrementAndGet()}").apply {
+            isDaemon = true
+            controlThread = this
+        }
     }
     private val logExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "serenity-libbox-logs-${threadSeq.incrementAndGet()}").apply { isDaemon = true }
@@ -210,7 +215,8 @@ class LibboxVpnCoreBridge(
             runCatching { server.close() }
                 .onFailure { Log.w(LOG_TAG, "server.close failed: ${it.message}") }
         }
-        if (controlExecutor.isShutdown) {
+        if (controlExecutor.isShutdown || Thread.currentThread() === controlThread) {
+            // Avoid self-deadlock when stop() is triggered from controlExecutor (e.g. serviceStop()).
             task.run()
             return null
         }

@@ -178,15 +178,15 @@ fun ServersScreen(
             isTestingLatency || ms == null || ms > 0 || node.nodeId == manualNodeId
         }
         val base = if (healthy.isNotEmpty() || groupNodes.isEmpty()) healthy else groupNodes
-        val trimmedQuery = searchQuery.trim().lowercase()
+        val trimmedQuery = searchQuery.trim()
         val filtered = if (trimmedQuery.isEmpty()) {
             base
         } else {
             base.filter { node ->
-                node.name.lowercase().contains(trimmedQuery) ||
-                    node.protocol.name.lowercase().contains(trimmedQuery) ||
-                    (node.countryCode?.lowercase()?.contains(trimmedQuery) == true) ||
-                    (subTitleById[node.subscriptionId]?.lowercase()?.contains(trimmedQuery) == true)
+                node.name.contains(trimmedQuery, ignoreCase = true) ||
+                    node.protocol.name.contains(trimmedQuery, ignoreCase = true) ||
+                    (node.countryCode?.contains(trimmedQuery, ignoreCase = true) == true) ||
+                    (subTitleById[node.subscriptionId]?.contains(trimmedQuery, ignoreCase = true) == true)
             }
         }
         val order = frozenOrderIds

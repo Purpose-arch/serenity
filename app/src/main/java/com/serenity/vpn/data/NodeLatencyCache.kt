@@ -89,6 +89,26 @@ class NodeLatencyCache(
         }
     }
 
+    fun removeKeys(keysToRemove: Set<String>) {
+        if (keysToRemove.isEmpty()) return
+        var changed = false
+        var snapshot: Map<String, Int> = emptyMap()
+        _latencies.update { current ->
+            if (keysToRemove.none { it in current }) {
+                changed = false
+                current
+            } else {
+                val filtered = current.filterKeys { it !in keysToRemove }
+                changed = true
+                snapshot = filtered
+                filtered
+            }
+        }
+        if (changed) {
+            persistQueue.trySend(snapshot)
+        }
+    }
+
     fun clear() {
         _latencies.value = emptyMap()
         persistQueue.trySend(emptyMap())

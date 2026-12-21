@@ -146,33 +146,8 @@ object NodeLatencyTester {
             }
         }
 
-        // Probe UDP-only protocols (Hysteria2 / TUIC) via lightweight DNS + UDP datagram check
-        // so groups containing only QUIC nodes don't return an empty latency map.
-        val udpNodes = uniqueNodes.filter { isUdpOnlyProtocol(it.protocol) }
-        val tcpNodes = uniqueNodes.filter { !isUdpOnlyProtocol(it.protocol) }
-        if (udpNodes.isNotEmpty()) {
-            coroutineScope {
-                udpNodes.map { node ->
-                    async {
-                        semaphore.withPermit {
-                            currentCoroutineContext().ensureActive()
-                            val rtt = probeUdpReachability(node, physicalNetwork, timeoutMs)
-                            if (rtt != null && rtt > 0) {
-                                results[node.nodeId] = rtt
-                                maybeEmit(force = false)
-                            }
-                        }
-                    }
-                }.awaitAll()
-            }
-        }
-        if (tcpNodes.isEmpty()) {
-            maybeEmit(force = true)
-            return@withContext HashMap(results)
-        }
-
-        // Pre-resolve unique hosts in parallel with per-host timeout.
-        val uniqueHosts = tcpNodes
+        // Pre-resolve unique hosts in parallel with per-host timeout (shared by both UDP and TCP probes).
+        val uniqueHosts = uniqueNodes
             .map { it.server.trim().lowercase() }
             .filter { it.isNotBlank() && !isLiteralIp(it) }
             .distinct()
@@ -195,6 +170,31 @@ object NodeLatencyTester {
                     }
                 }.awaitAll()
             }
+        }
+
+        // Probe UDP-only protocols (Hysteria2 / TUIC) via lightweight DNS + UDP datagram check
+        // so groups containing only QUIC nodes don't return an empty latency map.
+        val udpNodes = uniqueNodes.filter { isUdpOnlyProtocol(it.protocol) }
+        val tcpNodes = uniqueNodes.filter { !isUdpOnlyProtocol(it.protocol) }
+        if (udpNodes.isNotEmpty()) {
+            coroutineScope {
+                udpNodes.map { node ->
+                    async {
+                        semaphore.withPermit {
+                            currentCoroutineContext().ensureActive()
+                            val rtt = probeUdpReachability(node, physicalNetwork, timeoutMs, dnsCache, dnsMisses)
+                            if (rtt != null && rtt > 0) {
+                                results[node.nodeId] = rtt
+                                maybeEmit(force = false)
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+        if (tcpNodes.isEmpty()) {
+            maybeEmit(force = true)
+            return@withContext HashMap(results)
         }
 
         // Phase 1: Parallel initial sweep with endpoint deduplication.
@@ -333,18 +333,20 @@ object NodeLatencyTester {
         node: Node,
         physicalNetwork: Network?,
         timeoutMs: Int,
+        dnsCache: ConcurrentHashMap<String, InetAddress>,
+        dnsMisses: MutableSet<String>,
     ): Int? = runCatching {
         val host = node.server.trim()
         val port = node.port
         if (host.isBlank() || port !in 1..65535) return@runCatching null
-        val startNs = System.nanoTime()
-        val address = resolvePublicAddress(host, physicalNetwork) ?: return@runCatching null
+        val address = resolveCached(host, physicalNetwork, dnsCache, dnsMisses) ?: return@runCatching null
         java.net.DatagramSocket().use { socket ->
             physicalNetwork?.bindSocket(socket)
             socket.soTimeout = timeoutMs.coerceIn(400, 1_500)
             socket.connect(InetSocketAddress(address, port))
             val probe = ByteArray(16).apply { this[0] = 0xC0.toByte() }
             val packet = java.net.DatagramPacket(probe, probe.size)
+            val startNs = System.nanoTime()
             socket.send(packet)
             val reply = ByteArray(64)
             val replyPacket = java.net.DatagramPacket(reply, reply.size)

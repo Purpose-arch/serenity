@@ -46,6 +46,16 @@ object SingBoxConfigGenerator {
         NodeProtocol.HYSTERIA2,
         NodeProtocol.TUIC,
     )
+    private val TCP_OUTBOUND_PROTOCOLS = setOf(
+        NodeProtocol.VLESS,
+        NodeProtocol.VMESS,
+        NodeProtocol.TROJAN,
+        NodeProtocol.SHADOWSOCKS,
+    )
+    private val REALITY_SAFE_FPS = setOf("chrome", "firefox", "safari")
+    private val HY2_OBFS_TYPES = setOf("salamander", "gecko")
+    private val TUIC_RELAY_MODES = setOf("native", "quic")
+    private val XHTTP_MODES = setOf("auto", "packet-up", "stream-up", "stream-one")
 
     /**
      * Deterministically maps each supported node's `nodeId` to a collision-free outbound tag.
@@ -428,13 +438,7 @@ object SingBoxConfigGenerator {
         put("server", node.server)
         put("server_port", node.port)
         put("connect_timeout", "5s")
-        if (node.protocol in setOf(
-                NodeProtocol.VLESS,
-                NodeProtocol.VMESS,
-                NodeProtocol.TROJAN,
-                NodeProtocol.SHADOWSOCKS,
-            )
-        ) {
+        if (node.protocol in TCP_OUTBOUND_PROTOCOLS) {
             put("tcp_keep_alive", "60s")
             put("tcp_keep_alive_interval", "15s")
         }
@@ -496,7 +500,7 @@ object SingBoxConfigGenerator {
                 parseMbps(p["down"]).takeIf { it != null && it > 0 }?.let { put("down_mbps", it) }
                 val obfsType = p["obfs"].orEmpty().trim().lowercase()
                 val obfsPass = p["obfs-password"].orEmpty()
-                if (obfsType in setOf("salamander", "gecko") && obfsPass.isNotBlank()) {
+                if (obfsType in HY2_OBFS_TYPES && obfsPass.isNotBlank()) {
                     putJsonObject("obfs") {
                         put("type", obfsType)
                         put("password", obfsPass)
@@ -516,7 +520,7 @@ object SingBoxConfigGenerator {
                     put("congestion_control", it)
                 }
                 val relayMode = p["udp_relay_mode"].orEmpty().trim().lowercase()
-                if (relayMode in setOf("native", "quic")) {
+                if (relayMode in TUIC_RELAY_MODES) {
                     put("udp_relay_mode", relayMode)
                 }
                 writeTlsIfNeeded(p, sni, security, forceTls = true, tlsFragment = tlsFragment, isQuic = true)
@@ -546,7 +550,7 @@ object SingBoxConfigGenerator {
         // uTLS fingerprints apply to TCP-TLS only; QUIC (Hysteria2/TUIC) ignores/rejects them.
         val fp = when {
             isQuic -> ""
-            security == "reality" -> if (rawFp in setOf("chrome", "firefox", "safari")) rawFp else "firefox"
+            security == "reality" -> if (rawFp in REALITY_SAFE_FPS) rawFp else "firefox"
             else -> rawFp.ifBlank { "firefox" }
         }
         val alpnList = p["alpn"].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -632,7 +636,7 @@ object SingBoxConfigGenerator {
             "xhttp", "splithttp" -> putJsonObject("transport") {
                 put("type", "xhttp")
                 val mode = p["mode"].orEmpty().trim().lowercase()
-                if (mode in setOf("auto", "packet-up", "stream-up", "stream-one")) {
+                if (mode in XHTTP_MODES) {
                     put("mode", mode)
                 } else {
                     put("mode", "auto")

@@ -35,6 +35,7 @@ internal class SubscriptionController(
     private val setStatusBanner: (String?) -> Unit,
     private val onNodesUpdated: () -> Unit,
     private val onAllNodesRemoved: () -> Unit,
+    private val onRetainNodeIds: (Set<String>) -> Unit = {},
 ) {
     private fun loc() = context.localizedFor(store.snapshot.value.settings.language)
 
@@ -147,6 +148,7 @@ internal class SubscriptionController(
                     setStatusBanner(loc().getString(R.string.banner_refresh_empty))
                     return@launch
                 }
+                var retainedIds: Set<String> = emptySet()
                 store.update { snap ->
                     val currentSub = snap.subscriptions.firstOrNull { it.id == sub.id }
                         ?: return@update snap
@@ -161,11 +163,13 @@ internal class SubscriptionController(
                     )
                     val retainedNodes = NodeOwnershipHelper.removeOwners(snap.nodes, setOf(sub.id))
                     val mergedNodes = NodeOwnershipHelper.mergeNodes(retainedNodes, parsed.nodes)
+                    retainedIds = mergedNodes.mapTo(HashSet(mergedNodes.size)) { it.nodeId }
                     snap.copy(
                         subscriptions = snap.subscriptions.map { if (it.id == sub.id) updatedSub else it },
                         nodes = mergedNodes,
                     )
                 }
+                if (retainedIds.isNotEmpty()) onRetainNodeIds(retainedIds)
                 setStatusBanner(loc().getString(R.string.banner_refresh_done, parsed.nodes.size))
                 onNodesUpdated()
             } finally {
@@ -243,12 +247,13 @@ internal class SubscriptionController(
     fun deleteSubscription(subId: String) {
         scope.launch {
             var emptyAfterDelete = false
+            var remainingIds: Set<String> = emptySet()
             store.update { snap ->
                 val remainingNodes = NodeOwnershipHelper.removeOwners(snap.nodes, setOf(subId))
                 if (remainingNodes.isEmpty()) {
                     emptyAfterDelete = true
                 }
-                val remainingIds = remainingNodes.map { it.nodeId }.toSet()
+                remainingIds = remainingNodes.mapTo(HashSet(remainingNodes.size)) { it.nodeId }
                 val prunedGroups = snap.groups.map { group ->
                     if (group.kind == GroupKind.DYNAMIC_TOP) {
                         group.copy(dynamicNodeIds = group.dynamicNodeIds.filter { it in remainingIds })
@@ -265,6 +270,7 @@ internal class SubscriptionController(
                     globalSelectionMode = if (keepManual) snap.globalSelectionMode else SelectionMode.AUTO_URLTEST,
                 )
             }
+            onRetainNodeIds(remainingIds)
             if (emptyAfterDelete) {
                 onAllNodesRemoved()
                 store.clearActiveConfig()

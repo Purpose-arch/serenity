@@ -112,6 +112,9 @@ class SerenityStateHolder(
                 stopVpnService()
             }
         },
+        onRetainNodeIds = { validIds ->
+            latencyCache.retainOnly(validIds)
+        },
     )
 
     private fun loc() = context.localizedFor(snapshot.value.settings.language)
@@ -499,6 +502,13 @@ class SerenityStateHolder(
                         }
                     }
                 }
+                val freshPositive = LinkedHashMap<String, Int>()
+                val deadOrMissing = HashSet<String>()
+                for ((id, ms) in results) {
+                    if (ms != null && ms > 0) freshPositive[id] = ms else deadOrMissing.add(id)
+                }
+                if (deadOrMissing.isNotEmpty()) latencyCache.removeKeys(deadOrMissing)
+                if (freshPositive.isNotEmpty()) latencyCache.updateAll(freshPositive)
                 store.update { snap ->
                     val withLatencies = snap.copy(
                         nodes = snap.nodes.map { node ->

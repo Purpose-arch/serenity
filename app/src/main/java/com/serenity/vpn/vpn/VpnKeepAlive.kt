@@ -25,12 +25,7 @@ object VpnKeepAlive {
         runCatching {
             val file = File(context.filesDir, DESIRED_FILE)
             if (connected) {
-                val tmp = File(context.filesDir, "$DESIRED_FILE.tmp")
-                tmp.writeText("1", Charsets.UTF_8)
-                if (!tmp.renameTo(file)) {
-                    file.writeText("1", Charsets.UTF_8)
-                    tmp.delete()
-                }
+                com.serenity.vpn.core.util.AtomicFiles.writeTextSafe("1", file)
             } else if (file.exists()) {
                 file.delete()
             }
