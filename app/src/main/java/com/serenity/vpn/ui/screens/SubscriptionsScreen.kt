@@ -290,6 +290,8 @@ fun SubscriptionsScreen(
                 }
             } else {
                 val nowSec = remember(subscriptions) { System.currentTimeMillis() / 1000L }
+                val gbFormat = stringResource(R.string.unit_gb)
+                val mbFormat = stringResource(R.string.unit_mb)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
@@ -361,7 +363,7 @@ fun SubscriptionsScreen(
                                 else -> palette.accent
                             }
                             SmoothOdometerText(
-                                text = "${formatBytesCompact(sub.usedBytes, stringResource(R.string.unit_gb), stringResource(R.string.unit_mb))} / ${formatBytesCompact(sub.totalBytes, stringResource(R.string.unit_gb), stringResource(R.string.unit_mb))}",
+                                text = "${formatBytesCompact(sub.usedBytes, gbFormat, mbFormat)} / ${formatBytesCompact(sub.totalBytes, gbFormat, mbFormat)}",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = if (trafficWarn) barColor else palette.textSecondary,
                             )

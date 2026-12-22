@@ -3,10 +3,12 @@ package com.serenity.vpn.ui.i18n
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.os.LocaleList
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -43,7 +45,12 @@ fun resolveEffectiveLocale(language: AppLanguage, context: Context? = null): Loc
 
 fun persistAppLanguage(context: Context, language: AppLanguage) {
     runCatching {
-        File(context.filesDir, LANG_FILE_NAME).writeText(language.name, Charsets.UTF_8)
+        val file = File(context.filesDir, LANG_FILE_NAME)
+        val desired = language.name
+        if (file.exists() && file.readText(Charsets.UTF_8).trim() == desired) {
+            return@runCatching
+        }
+        file.writeText(desired, Charsets.UTF_8)
     }
 }
 
@@ -57,11 +64,14 @@ fun Context.localizedFor(language: AppLanguage = readPersistedAppLanguage(this))
     val locale = resolveEffectiveLocale(language, this)
     val config = Configuration(resources.configuration)
     config.setLocale(locale)
+    config.setLocales(LocaleList(locale))
     return createConfigurationContext(config)
 }
 
 fun wrapActivityBaseContext(base: Context): Context {
     val lang = readPersistedAppLanguage(base)
+    val locale = resolveEffectiveLocale(lang, base)
+    Locale.setDefault(locale)
     return base.localizedFor(lang)
 }
 
@@ -72,11 +82,21 @@ fun ProvideSereneLocale(
 ) {
     val baseContext = LocalContext.current
     val baseConfig = LocalConfiguration.current
-    val locale = remember(language, baseContext) { resolveEffectiveLocale(language, baseContext) }
+    val locale = remember(language, baseContext, baseConfig) {
+        resolveEffectiveLocale(language, baseContext)
+    }
+
+    // Keep JVM default locale in sync so helpers like Locale.getDisplayCountry / sorting match the UI.
+    SideEffect {
+        if (Locale.getDefault() != locale) {
+            Locale.setDefault(locale)
+        }
+    }
 
     val (localizedContext, localizedConfig) = remember(baseContext, baseConfig, locale) {
         val cfg = Configuration(baseConfig)
         cfg.setLocale(locale)
+        cfg.setLocales(LocaleList(locale))
         val ctx = baseContext.createConfigurationContext(cfg)
         ctx to cfg
     }

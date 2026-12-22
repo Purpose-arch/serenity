@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -33,7 +34,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,6 +77,8 @@ fun SereneMorphDialog(
     val palette = LocalSerenePalette.current
     val density = LocalDensity.current
     val config = LocalConfiguration.current
+    val parentContext = LocalContext.current
+    val parentLayoutDirection = LocalLayoutDirection.current
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberPrefersReducedMotion()
 
@@ -208,6 +213,11 @@ fun SereneMorphDialog(
             dialogWindow?.setWindowAnimations(0)
         }
 
+        CompositionLocalProvider(
+            LocalContext provides parentContext,
+            LocalConfiguration provides config,
+            LocalLayoutDirection provides parentLayoutDirection,
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -287,6 +297,7 @@ fun SereneMorphDialog(
                     morphScope.content(1f)
                 }
             }
+        }
         }
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -118,14 +119,26 @@ fun SubgroupEditorDialog(
             }
         }
     }
-    val availableCountries = remember(countryCounts) { countryCounts.keys.sortedBy { localizedCountryName(it) } }
-    val filteredCountries = remember(availableCountries, countryQuery) {
-        val q = countryQuery.trim().lowercase()
+    val activeLocale = LocalConfiguration.current.locales.get(0) ?: java.util.Locale.getDefault()
+    val countryNameMaps = remember(countryCounts, activeLocale) {
+        val localized = HashMap<String, String>(countryCounts.size)
+        val english = HashMap<String, String>(countryCounts.size)
+        countryCounts.keys.forEach { code ->
+            localized[code] = localizedCountryName(code, activeLocale)
+            english[code] = java.util.Locale.Builder().setRegion(code).build()
+                .getDisplayCountry(java.util.Locale.ENGLISH).lowercase(java.util.Locale.ENGLISH)
+        }
+        localized to english
+    }
+    val availableCountries = remember(countryNameMaps) {
+        countryNameMaps.first.keys.sortedBy { countryNameMaps.first[it].orEmpty() }
+    }
+    val filteredCountries = remember(availableCountries, countryQuery, countryNameMaps, activeLocale) {
+        val q = countryQuery.trim().lowercase(activeLocale)
         if (q.isEmpty()) availableCountries else availableCountries.filter { code ->
-            val localized = localizedCountryName(code)
-            val english = java.util.Locale.Builder().setRegion(code).build()
-                .getDisplayCountry(java.util.Locale.ENGLISH).lowercase()
-            code.lowercase().contains(q) || localized.contains(q) || english.contains(q)
+            val localized = countryNameMaps.first[code].orEmpty()
+            val english = countryNameMaps.second[code].orEmpty()
+            code.lowercase(java.util.Locale.ROOT).contains(q) || localized.contains(q) || english.contains(q)
         }
     }
     val availableProtocols = remember(allNodes) {
