@@ -230,4 +230,6 @@
     <string name="vpn_error_too_many_failures">слишком много сбоев, подождите 60с</string>
     <string name="vpn_error_empty_config">пустой конфиг</string>
     <string name="vpn_error_invalid_config">некорректный конфиг</string>
+    <string name="oem_kill_banner_title">система закрыла vpn в фоне</string>
+    <string name="oem_kill_banner_action">разрешить</string>
 </resources>

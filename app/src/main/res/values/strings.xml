@@ -226,4 +226,6 @@
     <string name="vpn_error_too_many_failures">too many failures, wait 60s</string>
     <string name="vpn_error_empty_config">empty config</string>
     <string name="vpn_error_invalid_config">invalid config</string>
+    <string name="oem_kill_banner_title">system closed background vpn</string>
+    <string name="oem_kill_banner_action">allow</string>
 </resources>
