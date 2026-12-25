@@ -30,11 +30,10 @@ jobs:
         run: |
           mkdir -p app/libs
           curl -L -f -o app/libs/libbox.aar \
-            "https://github.com/Purpose-arch/serenity/releases/download/libbox-v1.14.9-lx.56-slim/libbox-1.14.9-lx.56-slim.aar"
-          echo "d8d5a25143f802bf27d27cc6201973a0ecf07b69af99237277c0fda96ddf9dc2  app/libs/libbox.aar" | sha256sum -c -
+            "https://github.com/Purpose-arch/serenity/releases/download/libbox-v1.14.9-lx.56-slim-16kb/libbox-1.14.9-lx.56-slim-16kb.aar"
+          echo "f5eda3e832048ee614adf8b24282f129089c19c8eca62130f699a6cae765f407  app/libs/libbox.aar" | sha256sum -c -
 
-      - name: Check 16 KB ELF alignment (non-blocking until libbox.aar rebuild)
-        continue-on-error: true
+      - name: Check 16 KB ELF alignment
         run: python3 scripts/check_16kb_alignment.py app/libs/libbox.aar
 
       - name: Enforce 800-line Kotlin file limit

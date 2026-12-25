@@ -131,7 +131,7 @@ dependencies {
 
 tasks.register("verifyLibboxChecksum") {
     val aarFile = file("libs/libbox.aar")
-    val expectedSha256 = "d8d5a25143f802bf27d27cc6201973a0ecf07b69af99237277c0fda96ddf9dc2"
+    val expectedSha256 = "f5eda3e832048ee614adf8b24282f129089c19c8eca62130f699a6cae765f407"
     inputs.file(aarFile).optional()
     doLast {
         if (!aarFile.exists()) {
