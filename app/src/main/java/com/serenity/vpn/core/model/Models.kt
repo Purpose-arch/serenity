@@ -34,6 +34,14 @@ enum class Ipv6Mode {
 }
 
 @Serializable
+enum class TunStack {
+    AUTO,
+    SYSTEM,
+    MIXED,
+    GVISOR,
+}
+
+@Serializable
 enum class ThemeMode {
     AUTO,
     DARK,
@@ -223,6 +231,9 @@ data class AppSettings(
     val fakeIpEnabled: Boolean = true,
     val antiQuicEnabled: Boolean = true,
     val tlsFragmentEnabled: Boolean = false,
+    val tunStack: TunStack = TunStack.GVISOR,
+    val endpointIndependentNat: Boolean = false,
+    val strictRouteEnabled: Boolean = false,
     val autoConnectOnLaunch: Boolean = false,
     val autoLatencyCheckMinutes: Int = 0,
     val themeMode: ThemeMode = ThemeMode.AUTO,

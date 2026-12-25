@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.screens
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -8,24 +10,33 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.AppSettings
 import com.serenity.vpn.core.model.Ipv6Mode
 import com.serenity.vpn.core.model.RouteMode
+import com.serenity.vpn.core.model.TunStack
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
+import com.serenity.vpn.ui.components.sereneClickable
+import com.serenity.vpn.ui.icons.SereneIcons
 
 @Composable
 internal fun SettingsConnectionPage(
@@ -35,6 +46,9 @@ internal fun SettingsConnectionPage(
     onSelectRouteMode: (RouteMode) -> Unit,
     onSelectIpv6Mode: (Ipv6Mode) -> Unit,
     onSelectMtu: (Int) -> Unit,
+    onSelectTunStack: (TunStack) -> Unit,
+    onToggleEndpointIndependentNat: () -> Unit,
+    onToggleStrictRoute: () -> Unit,
     onToggleFakeIp: () -> Unit,
     onToggleAntiQuic: () -> Unit,
     onToggleTlsFragment: () -> Unit,
@@ -43,6 +57,7 @@ internal fun SettingsConnectionPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val palette = LocalSerenePalette.current
 
     val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase()
@@ -75,6 +90,19 @@ internal fun SettingsConnectionPage(
             Ipv6Mode.PREFER_IPV4 to ipv6PreferV4,
             Ipv6Mode.AUTO to ipv6Auto,
             Ipv6Mode.ON to ipv6On,
+        )
+    }
+
+    val stackAuto = stringResource(R.string.settings_tun_stack_auto).lowercase()
+    val stackSystem = stringResource(R.string.settings_tun_stack_system).lowercase()
+    val stackMixed = stringResource(R.string.settings_tun_stack_mixed).lowercase()
+    val stackGvisor = stringResource(R.string.settings_tun_stack_gvisor).lowercase()
+    val tunStackItems = remember(stackAuto, stackSystem, stackMixed, stackGvisor) {
+        listOf(
+            TunStack.AUTO to stackAuto,
+            TunStack.SYSTEM to stackSystem,
+            TunStack.MIXED to stackMixed,
+            TunStack.GVISOR to stackGvisor,
         )
     }
 
@@ -155,6 +183,63 @@ internal fun SettingsConnectionPage(
                     onToggleTlsFragment()
                 }
                 SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_full_cone_nat), settings.endpointIndependentNat) {
+                    onToggleEndpointIndependentNat()
+                }
+                Text(
+                    text = stringResource(R.string.settings_full_cone_nat_hint).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_strict_route), settings.strictRouteEnabled) {
+                    onToggleStrictRoute()
+                }
+                Text(
+                    text = stringResource(R.string.settings_strict_route_hint).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+                SettingsHairlineDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sereneClickable {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_VPN_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    },
+                                )
+                            }
+                        },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_system_vpn).lowercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textPrimary,
+                    )
+                    Icon(
+                        imageVector = SereneIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(SereneTokens.IconInline),
+                    )
+                }
+                SettingsHairlineDivider()
+                Text(
+                    text = stringResource(R.string.settings_tun_stack).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+                AdaptiveSegmentedControl(
+                    items = tunStackItems,
+                    selected = settings.tunStack,
+                    onSelect = onSelectTunStack,
+                    height = SereneTokens.SegmentedCompactHeight,
+                )
                 Text(
                     text = stringResource(R.string.settings_ipv6).lowercase(),
                     style = MaterialTheme.typography.labelMedium,

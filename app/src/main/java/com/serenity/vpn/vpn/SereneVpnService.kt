@@ -1,12 +1,8 @@
 package com.serenity.vpn.vpn
 
 import android.app.ActivityManager
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -20,15 +16,18 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
-import android.service.quicksettings.TileService
 import android.util.Log
-import com.serenity.vpn.MainActivity
+import androidx.core.content.ContextCompat
 import com.serenity.vpn.R
+import com.serenity.vpn.data.ActiveTunnelMeta
+import com.serenity.vpn.data.SerenityStore
 import com.serenity.vpn.ui.i18n.localizedFor
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.serialization.json.Json
 import org.json.JSONObject
 
 /**
@@ -148,7 +147,6 @@ class SereneVpnService : VpnService() {
                         (coreBridge as? LibboxVpnCoreBridge)?.onNetworkChanged()
                     }
                 } else if (wasActive) {
-                    // Notify core even on complete offline transition so stale sockets are dropped.
                     lifecycleLog.record("NET_OFFLINE")
                     (coreBridge as? LibboxVpnCoreBridge)?.onNetworkChanged()
                 }
@@ -200,7 +198,7 @@ class SereneVpnService : VpnService() {
             lifecycleLog.record("CORE_MISSING", "libbox.aar not bundled")
             VpnKeepAlive.setDesiredConnected(this, false)
             VpnKeepAlive.cancelWatchdog(this)
-            showErrorNotification(msg)
+            VpnNotificationBuilder.showErrorNotification(this, locCtx, msg)
             broadcastState(STATE_ERROR, error = msg)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -214,7 +212,7 @@ class SereneVpnService : VpnService() {
             lifecycleLog.record("CRASH_BREAKER_OPEN")
             VpnKeepAlive.setDesiredConnected(this, false)
             VpnKeepAlive.cancelWatchdog(this)
-            showErrorNotification(msg)
+            VpnNotificationBuilder.showErrorNotification(this, locCtx, msg)
             broadcastState(STATE_ERROR, error = locCtx.getString(R.string.vpn_error_too_many_failures))
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -226,120 +224,115 @@ class SereneVpnService : VpnService() {
 
         acquireHandshakeWakeLock()
         vpnExecutor.execute {
-            try {
-                if (startGeneration.get() != gen) return@execute
-                val activeBundle = VpnConfigHelper.readActiveBundle(filesDir)
-                val persistedMeta = activeBundle?.meta ?: readActiveTunnelMeta()
-                cachedNodeIdByTag = persistedMeta?.nodeIdByTag.orEmpty()
-                val bypass = when {
-                    persistedMeta != null -> persistedMeta.bypassPackages
-                    else -> readPersistedBypassPackages().takeIf { it.isNotEmpty() } ?: intentBypass
-                }
-                val metaLabel = persistedMeta?.activeLabel
-                if (activeLabel.isBlank() && !metaLabel.isNullOrBlank()) {
-                    activeLabel = metaLabel
-                }
-                currentBypassPackages = bypass
-                val configJson = activeBundle?.configJson ?: run {
-                    val configFile = File(filesDir, VpnConfigHelper.ACTIVE_CONFIG_FILE)
-                    runCatching {
-                        if (configFile.exists()) configFile.readText(Charsets.UTF_8) else ""
-                    }.getOrDefault("")
-                }
-                val configSummary = inspectConfig(configJson)
-                if (configJson.isBlank() || !configSummary.hasProxyOutbounds) {
-                    lifecycleLog.record("CONFIG_EMPTY")
-                    VpnKeepAlive.setDesiredConnected(this, false)
-                    VpnKeepAlive.cancelWatchdog(this)
-                    val msg = locCtx.getString(R.string.status_no_subs)
-                    showErrorNotification(msg)
-                    broadcastState(STATE_ERROR, error = locCtx.getString(R.string.vpn_error_empty_config))
-                    if (!isRunning && startGeneration.get() == gen) {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelfResult(startId)
-                    }
-                    return@execute
-                }
-
-                val preflight = coreBridge.checkConfig(configJson)
-                if (startGeneration.get() != gen) return@execute
-                if (preflight.isFailure) {
-                    val errMsg = preflight.exceptionOrNull()?.message ?: locCtx.getString(R.string.vpn_error_invalid_config)
-                    lifecycleLog.record("CONFIG_INVALID", errMsg)
-                    crashBreaker.recordFailure()
-                    VpnKeepAlive.setDesiredConnected(this, false)
-                    VpnKeepAlive.cancelWatchdog(this)
-                    showErrorNotification(errMsg)
-                    broadcastState(STATE_ERROR, error = errMsg)
-                    if (!isRunning && startGeneration.get() == gen) {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelfResult(startId)
-                    }
-                    return@execute
-                }
-
-                // Read actual MTU from the validated config parsed once above.
-                val configMtu = configSummary.mtu
-
-                // Always tear down any previous tunnel cleanly before starting a fresh one
-                // to prevent hot-reload TUN fd races inside libbox.
-                if (isRunning) {
-                    stopTunnel(broadcast = false)
-                }
-
-                VpnKeepAlive.setDesiredConnected(this, true)
-                VpnKeepAlive.scheduleWatchdog(this)
-
-                tunInterface?.close()
-                tunInterface = null
-                coreBridge.start(configJson, -1).getOrThrow()
-
-                if (startGeneration.get() != gen) {
-                    stopTunnel(broadcast = false)
-                    return@execute
-                }
-
-                isRunning = true
-                connectedSinceMs = System.currentTimeMillis()
-                lastPingCheckElapsedMs = SystemClock.elapsedRealtime()
-                crashBreaker.reset()
-                lifecycleLog.record("TUN_STARTED", "mtu=$configMtu bypass=${bypass.size}")
-
-                val label = activeLabel.ifBlank { locCtx.getString(R.string.mode_auto) }
-                ensureForeground(
-                    text = locCtx.getString(R.string.vpn_notif_connected, label),
-                    isConnected = true,
-                )
-                broadcastState(STATE_CONNECTED)
-            } catch (t: Throwable) {
-                if (startGeneration.get() != gen) return@execute
-                val errMsg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
-                lifecycleLog.record("TUN_FAIL", errMsg)
-                val tripped = crashBreaker.recordFailure()
-                stopTunnel(broadcast = false)
-                showErrorNotification(errMsg)
-                broadcastState(STATE_ERROR, error = errMsg)
-                if (!tripped) {
-                    VpnKeepAlive.scheduleQuickRestart(this, delayMs = 5_000L)
-                } else {
-                    VpnKeepAlive.setDesiredConnected(this, false)
-                    VpnKeepAlive.cancelWatchdog(this)
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                }
-            } finally {
-                if (startGeneration.get() == gen) {
-                    releaseHandshakeWakeLock()
-                }
-            }
+            runStartSequence(gen, startId, locCtx, intentBypass)
         }
         return START_STICKY
     }
 
-    private data class ConfigSummary(
-        val hasProxyOutbounds: Boolean,
-        val mtu: Int,
-    )
+    private fun runStartSequence(gen: Int, startId: Int, locCtx: Context, intentBypass: List<String>) {
+        try {
+            if (startGeneration.get() != gen) return
+            val activeBundle = VpnConfigHelper.readActiveBundle(filesDir)
+            val persistedMeta = activeBundle?.meta ?: readActiveTunnelMeta()
+            cachedNodeIdByTag = persistedMeta?.nodeIdByTag.orEmpty()
+            val bypass = when {
+                persistedMeta != null -> persistedMeta.bypassPackages
+                else -> readPersistedBypassPackages().takeIf { it.isNotEmpty() } ?: intentBypass
+            }
+            val metaLabel = persistedMeta?.activeLabel
+            if (activeLabel.isBlank() && !metaLabel.isNullOrBlank()) {
+                activeLabel = metaLabel
+            }
+            currentBypassPackages = bypass
+            val configJson = activeBundle?.configJson ?: run {
+                val configFile = File(filesDir, VpnConfigHelper.ACTIVE_CONFIG_FILE)
+                runCatching {
+                    if (configFile.exists()) configFile.readText(Charsets.UTF_8) else ""
+                }.getOrDefault("")
+            }
+            val configSummary = inspectConfig(configJson)
+            if (configJson.isBlank() || !configSummary.hasProxyOutbounds) {
+                lifecycleLog.record("CONFIG_EMPTY")
+                VpnKeepAlive.setDesiredConnected(this, false)
+                VpnKeepAlive.cancelWatchdog(this)
+                VpnNotificationBuilder.showErrorNotification(this, locCtx, locCtx.getString(R.string.status_no_subs))
+                broadcastState(STATE_ERROR, error = locCtx.getString(R.string.vpn_error_empty_config))
+                if (!isRunning && startGeneration.get() == gen) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelfResult(startId)
+                }
+                return
+            }
+
+            val preflight = coreBridge.checkConfig(configJson)
+            if (startGeneration.get() != gen) return
+            if (preflight.isFailure) {
+                val errMsg = preflight.exceptionOrNull()?.message ?: locCtx.getString(R.string.vpn_error_invalid_config)
+                lifecycleLog.record("CONFIG_INVALID", errMsg)
+                crashBreaker.recordFailure()
+                VpnKeepAlive.setDesiredConnected(this, false)
+                VpnKeepAlive.cancelWatchdog(this)
+                VpnNotificationBuilder.showErrorNotification(this, locCtx, errMsg)
+                broadcastState(STATE_ERROR, error = errMsg)
+                if (!isRunning && startGeneration.get() == gen) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelfResult(startId)
+                }
+                return
+            }
+
+            if (isRunning) {
+                stopTunnel(broadcast = false)
+            }
+
+            VpnKeepAlive.setDesiredConnected(this, true)
+            VpnKeepAlive.scheduleWatchdog(this)
+
+            tunInterface?.close()
+            tunInterface = null
+            coreBridge.start(configJson, -1).getOrThrow()
+
+            if (startGeneration.get() != gen) {
+                stopTunnel(broadcast = false)
+                return
+            }
+
+            isRunning = true
+            connectedSinceMs = System.currentTimeMillis()
+            lastPingCheckElapsedMs = SystemClock.elapsedRealtime()
+            crashBreaker.reset()
+            lifecycleLog.record("TUN_STARTED", "mtu=${configSummary.mtu} bypass=${bypass.size}")
+
+            val label = activeLabel.ifBlank { locCtx.getString(R.string.mode_auto) }
+            ensureForeground(
+                text = locCtx.getString(R.string.vpn_notif_connected, label),
+                isConnected = true,
+            )
+            broadcastState(STATE_CONNECTED)
+        } catch (t: Throwable) {
+            if (startGeneration.get() != gen) return
+            val errMsg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+            lifecycleLog.record("TUN_FAIL", errMsg)
+            val tripped = crashBreaker.recordFailure()
+            stopTunnel(broadcast = false)
+            VpnNotificationBuilder.showErrorNotification(this, locCtx, errMsg)
+            broadcastState(STATE_ERROR, error = errMsg)
+            if (!tripped) {
+                VpnKeepAlive.scheduleQuickRestart(this, delayMs = 5_000L)
+            } else {
+                VpnKeepAlive.setDesiredConnected(this, false)
+                VpnKeepAlive.cancelWatchdog(this)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        } finally {
+            if (startGeneration.get() == gen) {
+                releaseHandshakeWakeLock()
+            }
+        }
+    }
+
+    private data class ConfigSummary(val hasProxyOutbounds: Boolean, val mtu: Int)
 
     private fun inspectConfig(configJson: String): ConfigSummary {
         if (configJson.isBlank()) return ConfigSummary(hasProxyOutbounds = false, mtu = 1400)
@@ -349,8 +342,7 @@ class SereneVpnService : VpnService() {
             val outbounds = root.optJSONArray("outbounds")
             if (outbounds != null) {
                 for (i in 0 until outbounds.length()) {
-                    val ob = outbounds.optJSONObject(i) ?: continue
-                    val type = ob.optString("type")
+                    val type = outbounds.optJSONObject(i)?.optString("type") ?: continue
                     if (type !in NON_PROXY_OUTBOUND_TYPES) {
                         hasProxy = true
                         break
@@ -406,20 +398,11 @@ class SereneVpnService : VpnService() {
         unregisterNetworkCallback()
         releaseHandshakeWakeLock()
         val shouldRestart = VpnKeepAlive.isDesiredConnected(this) && !crashBreaker.isTripped()
-        // Drain vpnExecutor before destroying coreBridge to avoid start()/destroy() races.
         vpnExecutor.shutdown()
-        runCatching {
-            vpnExecutor.awaitTermination(2_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
-        }
-        if (isRunning && coreBridgeLazy.isInitialized()) {
-            stopTunnel(broadcast = true)
-        }
-        if (coreBridgeLazy.isInitialized()) {
-            (coreBridge as? LibboxVpnCoreBridge)?.destroy()
-        }
-        if (shouldRestart) {
-            VpnKeepAlive.scheduleQuickRestart(this, delayMs = 2_000L)
-        }
+        runCatching { vpnExecutor.awaitTermination(2_500L, TimeUnit.MILLISECONDS) }
+        if (isRunning && coreBridgeLazy.isInitialized()) stopTunnel(broadcast = true)
+        if (coreBridgeLazy.isInitialized()) (coreBridge as? LibboxVpnCoreBridge)?.destroy()
+        if (shouldRestart) VpnKeepAlive.scheduleQuickRestart(this, delayMs = 2_000L)
         super.onDestroy()
     }
 
@@ -432,17 +415,12 @@ class SereneVpnService : VpnService() {
                 }
             }
             wakeLock?.acquire(30_000L)
-        }.onFailure {
-            Log.w(LOG_TAG, "acquireHandshakeWakeLock failed: ${it.message}")
-        }
+        }.onFailure { Log.w(LOG_TAG, "acquireHandshakeWakeLock failed: ${it.message}") }
     }
 
     private fun releaseHandshakeWakeLock() {
-        runCatching {
-            if (wakeLock?.isHeld == true) wakeLock?.release()
-        }.onFailure {
-            Log.w(LOG_TAG, "releaseHandshakeWakeLock failed: ${it.message}")
-        }
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+            .onFailure { Log.w(LOG_TAG, "releaseHandshakeWakeLock failed: ${it.message}") }
     }
 
     private fun registerNetworkCallback() {
@@ -455,18 +433,13 @@ class SereneVpnService : VpnService() {
                 .build()
             cm.registerNetworkCallback(request, networkCallback)
             netCallbackRegistered = true
-        }.onFailure {
-            Log.w(LOG_TAG, "registerNetworkCallback failed: ${it.message}")
-        }
+        }.onFailure { Log.w(LOG_TAG, "registerNetworkCallback failed: ${it.message}") }
     }
 
     private fun unregisterNetworkCallback() {
         if (!netCallbackRegistered) return
-        runCatching {
-            getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback)
-        }.onFailure {
-            Log.w(LOG_TAG, "unregisterNetworkCallback failed: ${it.message}")
-        }
+        runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback) }
+            .onFailure { Log.w(LOG_TAG, "unregisterNetworkCallback failed: ${it.message}") }
         netCallbackRegistered = false
     }
 
@@ -476,12 +449,7 @@ class SereneVpnService : VpnService() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
         }
-        androidx.core.content.ContextCompat.registerReceiver(
-            this,
-            screenReceiver,
-            filter,
-            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
+        ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         screenReceiverRegistered = true
     }
 
@@ -491,11 +459,10 @@ class SereneVpnService : VpnService() {
         screenReceiverRegistered = false
     }
 
-    private fun readActiveTunnelMeta(): com.serenity.vpn.data.ActiveTunnelMeta? = runCatching {
-        val file = File(filesDir, com.serenity.vpn.data.SerenityStore.ACTIVE_META_FILE)
+    private fun readActiveTunnelMeta(): ActiveTunnelMeta? = runCatching {
+        val file = File(filesDir, SerenityStore.ACTIVE_META_FILE)
         if (!file.exists()) return@runCatching null
-        val raw = file.readText(Charsets.UTF_8)
-        META_JSON.decodeFromString(com.serenity.vpn.data.ActiveTunnelMeta.serializer(), raw)
+        META_JSON.decodeFromString(ActiveTunnelMeta.serializer(), file.readText(Charsets.UTF_8))
     }.getOrNull()
 
     private fun readPersistedBypassPackages(): List<String> = runCatching {
@@ -510,92 +477,20 @@ class SereneVpnService : VpnService() {
         val prev = lastDelaysBroadcastElapsedMs.get()
         if (prev > 0L && now - prev < 2_000L) return
         if (!lastDelaysBroadcastElapsedMs.compareAndSet(prev, now)) return
-        val nodeIdByTag = cachedNodeIdByTag
-        if (nodeIdByTag.isEmpty()) return
-        val jsonDelays = JSONObject()
-        for ((tag, ms) in delaysByTag) {
-            val key = nodeIdByTag[tag] ?: continue
-            jsonDelays.put(key, ms)
-        }
-        val selectedNodeId = selectedTag?.let { nodeIdByTag[it] }
-        if (selectedNodeId != null || jsonDelays.length() > 0) {
-            sendBroadcast(
-                Intent(ACTION_DELAYS_UPDATED).apply {
-                    setPackage(packageName)
-                    if (selectedNodeId != null) putExtra(EXTRA_SELECTED_NODE_ID, selectedNodeId)
-                    if (jsonDelays.length() > 0) putExtra(EXTRA_DELAYS_JSON, jsonDelays.toString())
-                },
-            )
-        }
+        VpnStateBroadcasts.broadcastDelays(this, selectedTag, delaysByTag, cachedNodeIdByTag)
     }
 
     private fun stopTunnel(broadcast: Boolean) {
         isRunning = false
         connectedSinceMs = 0L
-        runCatching { coreBridge.stop() }
-            .onFailure { Log.w(LOG_TAG, "coreBridge.stop failed: ${it.message}") }
+        runCatching { coreBridge.stop() }.onFailure { Log.w(LOG_TAG, "coreBridge.stop failed: ${it.message}") }
         runCatching { tunInterface?.close() }
         tunInterface = null
         if (broadcast) broadcastState(STATE_DISCONNECTED)
     }
 
     private fun broadcastState(state: String, error: String? = null) {
-        com.serenity.vpn.core.util.AtomicFiles.writeTextSafe(
-            content = state,
-            target = File(filesDir, TILE_STATE_FILE),
-        )
-        sendBroadcast(
-            Intent(ACTION_STATE_CHANGED).apply {
-                setPackage(packageName)
-                putExtra(EXTRA_STATE, state)
-                putExtra(EXTRA_CONNECTED_SINCE, connectedSinceMs)
-                if (!error.isNullOrBlank()) putExtra(EXTRA_ERROR, error)
-            },
-        )
-        runCatching {
-            TileService.requestListeningState(
-                this,
-                ComponentName(this, SereneTileService::class.java),
-            )
-        }
-    }
-
-    private fun showErrorNotification(text: String) {
-        runCatching {
-            val locCtx = localizedFor()
-            val manager = getSystemService(NotificationManager::class.java) ?: return
-            ensureNotificationChannel(manager, locCtx)
-            val openAppIntent = PendingIntent.getActivity(
-                this,
-                1,
-                Intent(this, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            val notification = Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle(locCtx.getString(R.string.app_name))
-                .setContentText(text)
-                .setSmallIcon(R.drawable.ic_stat_serenity)
-                .setContentIntent(openAppIntent)
-                .setAutoCancel(true)
-                .setCategory(Notification.CATEGORY_ERROR)
-                .build()
-            manager.notify(ERROR_NOTIFICATION_ID, notification)
-        }
-    }
-
-    private fun ensureNotificationChannel(manager: NotificationManager, locCtx: Context) {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            locCtx.getString(R.string.vpn_channel_name),
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            description = locCtx.getString(R.string.vpn_channel_desc)
-            setShowBadge(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-        manager.createNotificationChannel(channel)
+        VpnStateBroadcasts.broadcastState(this, filesDir, state, connectedSinceMs, error)
     }
 
     private fun ensureForeground(text: String, isConnected: Boolean) {
@@ -603,75 +498,26 @@ class SereneVpnService : VpnService() {
             val locCtx = localizedFor()
             val manager = getSystemService(NotificationManager::class.java)
             if (manager != null) {
-                ensureNotificationChannel(manager, locCtx)
-                if (isConnected) {
-                    manager.cancel(ERROR_NOTIFICATION_ID)
-                }
+                VpnNotificationBuilder.ensureNotificationChannel(manager, locCtx)
+                if (isConnected) manager.cancel(VpnNotificationBuilder.ERROR_NOTIFICATION_ID)
             }
-
-            val openAppIntent = PendingIntent.getActivity(
-                this,
-                1,
-                Intent(this, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            val lockdown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLockdownEnabled
+            val notification = VpnNotificationBuilder.buildForegroundNotification(
+                context = this,
+                locCtx = locCtx,
+                text = text,
+                isConnected = isConnected,
+                connectedSinceMs = connectedSinceMs,
+                showStopAction = VpnNotificationBuilder.shouldShowStopAction(lockdown),
             )
-
-            val stopIntent = PendingIntent.getService(
-                this,
-                2,
-                Intent(this, SereneVpnService::class.java).apply { action = ACTION_STOP },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-
-            val reconnectIntent = PendingIntent.getService(
-                this,
-                3,
-                Intent(this, SereneVpnService::class.java).apply { action = ACTION_RECONNECT },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-
-            val builder = Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle(locCtx.getString(R.string.app_name))
-                .setContentText(text)
-                .setSmallIcon(R.drawable.ic_stat_serenity)
-                .setContentIntent(openAppIntent)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setCategory(Notification.CATEGORY_SERVICE)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .addAction(
-                    Notification.Action.Builder(
-                        null,
-                        locCtx.getString(R.string.action_reconnect),
-                        reconnectIntent,
-                    ).build(),
-                )
-                .addAction(
-                    Notification.Action.Builder(
-                        null,
-                        locCtx.getString(R.string.action_disconnect),
-                        stopIntent,
-                    ).build(),
-                )
-
-            if (isConnected && connectedSinceMs > 0L) {
-                builder.setWhen(connectedSinceMs).setUsesChronometer(true).setShowWhen(true)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            }
-
-            val notification = builder.build()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
-                    NOTIFICATION_ID,
+                    VpnNotificationBuilder.NOTIFICATION_ID,
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
                 )
             } else {
-                startForeground(NOTIFICATION_ID, notification)
+                startForeground(VpnNotificationBuilder.NOTIFICATION_ID, notification)
             }
             lifecycleLog.record("SVC_FOREGROUND_OK")
         } catch (t: Throwable) {
@@ -681,11 +527,8 @@ class SereneVpnService : VpnService() {
 
     companion object {
         private const val LOG_TAG = "SereneVpnService"
-        private val META_JSON = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        private val META_JSON = Json { ignoreUnknownKeys = true }
         private val NON_PROXY_OUTBOUND_TYPES = setOf("selector", "urltest", "direct", "block", "dns", "")
-        private const val CHANNEL_ID = "serenity_vpn_status"
-        private const val NOTIFICATION_ID = 1001
-        private const val ERROR_NOTIFICATION_ID = 1002
         private const val PING_STALE_MS = 10 * 60 * 1000L
         const val TILE_STATE_FILE = "tile_state.txt"
         const val BYPASS_PACKAGES_FILE = "bypass_packages.txt"

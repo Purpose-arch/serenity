@@ -345,4 +345,47 @@ class SingBoxConfigGeneratorTest {
         assertFalse(json.contains("\"fragment\":true"))
         assertFalse(json.contains("\"record_fragment\""))
     }
+
+    @Test
+    fun emitsConfiguredTunStackFullConeNatAndStrictRoute() {
+        val nodes = listOf(
+            Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.example.com", 443),
+        )
+        val systemJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(
+                tunStack = com.serenity.vpn.core.model.TunStack.SYSTEM,
+                endpointIndependentNat = true,
+                strictRouteEnabled = true,
+            ),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+        assertTrue(systemJson.contains("\"stack\":\"system\""))
+        assertTrue(systemJson.contains("\"strict_route\":true"))
+        assertTrue(systemJson.contains("\"endpoint_independent_nat\":true"))
+
+        val auto114Json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(tunStack = com.serenity.vpn.core.model.TunStack.AUTO),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+            useSingBox115Stack = false,
+        )
+        assertTrue(auto114Json.contains("\"stack\":\"mixed\""))
+        assertTrue(auto114Json.contains("\"strict_route\":false"))
+        assertFalse(auto114Json.contains("endpoint_independent_nat"))
+
+        val auto115Json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(tunStack = com.serenity.vpn.core.model.TunStack.AUTO),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+            useSingBox115Stack = true,
+        )
+        assertFalse(auto115Json.contains("\"stack\""))
+    }
 }

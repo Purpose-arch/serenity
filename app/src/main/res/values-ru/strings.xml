@@ -232,4 +232,14 @@
     <string name="vpn_error_invalid_config">некорректный конфиг</string>
     <string name="oem_kill_banner_title">система закрыла vpn в фоне</string>
     <string name="oem_kill_banner_action">разрешить</string>
+    <string name="settings_tun_stack">стек tun</string>
+    <string name="settings_tun_stack_auto">авто</string>
+    <string name="settings_tun_stack_system">system</string>
+    <string name="settings_tun_stack_mixed">mixed</string>
+    <string name="settings_tun_stack_gvisor">gvisor</string>
+    <string name="settings_full_cone_nat">full-cone nat</string>
+    <string name="settings_full_cone_nat_hint">ниже задержка для игр и voip</string>
+    <string name="settings_strict_route">strict route (kill switch)</string>
+    <string name="settings_strict_route_hint">блокирует утечки мимо vpn; может мешать lan и chromecast</string>
+    <string name="settings_system_vpn">системный always-on vpn</string>
 </resources>

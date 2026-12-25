@@ -1,0 +1,344 @@
+package com.serenity.vpn.core.config
+
+import com.serenity.vpn.core.model.Node
+import com.serenity.vpn.core.model.NodeProtocol
+import com.serenity.vpn.core.parser.Base64AndUrl
+import com.serenity.vpn.core.util.NetworkAddressUtil
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+/**
+ * Builds individual `sing-box` outbound objects, TLS/REALITY blocks, and transports.
+ */
+internal object SingBoxOutboundBuilder {
+    val SUPPORTED_OUTBOUND_PROTOCOLS = setOf(
+        NodeProtocol.VLESS,
+        NodeProtocol.VMESS,
+        NodeProtocol.TROJAN,
+        NodeProtocol.SHADOWSOCKS,
+        NodeProtocol.HYSTERIA2,
+        NodeProtocol.TUIC,
+    )
+    private val TCP_OUTBOUND_PROTOCOLS = setOf(
+        NodeProtocol.VLESS,
+        NodeProtocol.VMESS,
+        NodeProtocol.TROJAN,
+        NodeProtocol.SHADOWSOCKS,
+    )
+    private val REALITY_SAFE_FPS = setOf("chrome", "firefox", "safari")
+    private val HY2_OBFS_TYPES = setOf("salamander", "gecko")
+    private val TUIC_RELAY_MODES = setOf("native", "quic")
+    private val XHTTP_MODES = setOf("auto", "packet-up", "stream-up", "stream-one")
+
+    fun JsonObjectBuilder.writeNodeOutbound(
+        node: Node,
+        outboundTag: String = node.tag,
+        tlsFragment: Boolean = false,
+        useSingBox115TlsFragment: Boolean = false,
+    ) {
+        val p = node.rawParams
+        val auth = p["auth"].orEmpty()
+        val sni = p["sni"].orEmpty().ifBlank {
+            node.server.takeUnless { NetworkAddressUtil.isIpLiteral(it) }.orEmpty()
+        }
+        val security = p["security"].orEmpty().lowercase()
+        val netType = p["type"].orEmpty().ifBlank { node.transport }.lowercase()
+
+        put("type", node.protocol.name.lowercase())
+        put("tag", outboundTag)
+        put("server", node.server)
+        put("server_port", node.port)
+        put("connect_timeout", "5s")
+        if (node.protocol in TCP_OUTBOUND_PROTOCOLS) {
+            put("tcp_keep_alive", "60s")
+            put("tcp_keep_alive_interval", "15s")
+        }
+
+        when (node.protocol) {
+            NodeProtocol.VLESS -> {
+                if (auth.isNotBlank()) put("uuid", auth)
+                val isRawTcp = netType.isEmpty() || netType == "tcp"
+                if (isRawTcp) {
+                    p["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
+                }
+                p["encryption"]?.takeIf { it.isNotBlank() && !it.equals("none", true) }?.let {
+                    put("encryption", it)
+                }
+                writeTlsIfNeeded(
+                    p = p,
+                    sni = sni,
+                    security = security,
+                    forceTls = security == "tls" || security == "reality",
+                    tlsFragment = tlsFragment,
+                    useSingBox115TlsFragment = useSingBox115TlsFragment,
+                )
+                writeTransportIfNeeded(p, netType)
+            }
+            NodeProtocol.VMESS -> {
+                if (auth.isNotBlank()) put("uuid", auth)
+                put("security", p["scy"].orEmpty().ifBlank { "auto" })
+                p["aid"]?.toIntOrNull()?.let { put("alter_id", it) }
+                writeTlsIfNeeded(
+                    p = p,
+                    sni = sni,
+                    security = security,
+                    forceTls = security == "tls",
+                    tlsFragment = tlsFragment,
+                    useSingBox115TlsFragment = useSingBox115TlsFragment,
+                )
+                writeTransportIfNeeded(p, netType)
+            }
+            NodeProtocol.TROJAN -> {
+                if (auth.isNotBlank()) put("password", auth)
+                writeTlsIfNeeded(
+                    p = p,
+                    sni = sni,
+                    security = security,
+                    forceTls = true,
+                    tlsFragment = tlsFragment,
+                    useSingBox115TlsFragment = useSingBox115TlsFragment,
+                )
+                writeTransportIfNeeded(p, netType)
+            }
+            NodeProtocol.SHADOWSOCKS -> {
+                val decoded = if (auth.contains(':')) {
+                    auth
+                } else {
+                    Base64AndUrl.decodeFlexibleBase64(auth)?.takeIf { it.contains(':') } ?: auth
+                }
+                val sep = decoded.indexOf(':')
+                if (sep > 0) {
+                    put("method", decoded.substring(0, sep))
+                    put("password", decoded.substring(sep + 1))
+                } else if (decoded.isNotBlank()) {
+                    put("password", decoded)
+                }
+                val pluginRaw = p["plugin"].orEmpty().trim()
+                if (pluginRaw.isNotEmpty()) {
+                    val semiIdx = pluginRaw.indexOf(';')
+                    val pluginName = if (semiIdx >= 0) pluginRaw.substring(0, semiIdx).trim() else pluginRaw
+                    val pluginOpts = if (semiIdx >= 0) pluginRaw.substring(semiIdx + 1).trim() else p["plugin-opts"].orEmpty().trim()
+                    if (pluginName.isNotEmpty()) {
+                        put("plugin", pluginName)
+                        if (pluginOpts.isNotEmpty()) put("plugin_opts", pluginOpts)
+                    }
+                }
+            }
+            NodeProtocol.HYSTERIA2 -> {
+                if (auth.isNotBlank()) put("password", auth)
+                val serverPorts = parseHysteria2ServerPorts(p["mport"].orEmpty())
+                if (serverPorts.isNotEmpty()) {
+                    putJsonArray("server_ports") { serverPorts.forEach { add(it) } }
+                }
+                parseMbps(p["up"]).takeIf { it != null && it > 0 }?.let { put("up_mbps", it) }
+                parseMbps(p["down"]).takeIf { it != null && it > 0 }?.let { put("down_mbps", it) }
+                val obfsType = p["obfs"].orEmpty().trim().lowercase()
+                val obfsPass = p["obfs-password"].orEmpty()
+                if (obfsType in HY2_OBFS_TYPES && obfsPass.isNotBlank()) {
+                    putJsonObject("obfs") {
+                        put("type", obfsType)
+                        put("password", obfsPass)
+                    }
+                }
+                writeTlsIfNeeded(
+                    p = p,
+                    sni = sni,
+                    security = security,
+                    forceTls = true,
+                    tlsFragment = tlsFragment,
+                    isQuic = true,
+                )
+            }
+            NodeProtocol.TUIC -> {
+                val sep = auth.indexOf(':')
+                if (sep > 0) {
+                    put("uuid", auth.substring(0, sep))
+                    put("password", auth.substring(sep + 1))
+                } else if (auth.isNotBlank()) {
+                    put("uuid", auth)
+                }
+                p["congestion_control"]?.takeIf { it.isNotBlank() }?.let {
+                    put("congestion_control", it)
+                }
+                val relayMode = p["udp_relay_mode"].orEmpty().trim().lowercase()
+                if (relayMode in TUIC_RELAY_MODES) {
+                    put("udp_relay_mode", relayMode)
+                }
+                writeTlsIfNeeded(
+                    p = p,
+                    sni = sni,
+                    security = security,
+                    forceTls = true,
+                    tlsFragment = tlsFragment,
+                    isQuic = true,
+                )
+            }
+            NodeProtocol.WIREGUARD -> Unit
+        }
+    }
+
+    private fun JsonObjectBuilder.writeTlsIfNeeded(
+        p: Map<String, String>,
+        sni: String,
+        security: String,
+        forceTls: Boolean,
+        tlsFragment: Boolean = false,
+        isQuic: Boolean = false,
+        useSingBox115TlsFragment: Boolean = false,
+    ) {
+        if (!forceTls && security != "tls" && security != "reality") return
+        // Never silently disable TLS certificate verification when a pin (`pcs`) is present.
+        val hasPin = !p["pcs"].isNullOrBlank()
+        val insecure = !hasPin && (
+            p["insecure"] == "1" || p["insecure"].equals("true", true) ||
+                p["allowInsecure"] == "1" || p["allowInsecure"].equals("true", true)
+            )
+        val rawFp = p["fp"].orEmpty().trim().lowercase()
+        // In sing-box-lx, Xray >= 26.9.8 REALITY requires the hybrid X25519MLKEM768 key share,
+        // which is only emitted on chrome, firefox, and safari uTLS fingerprints (not edge/qq).
+        // uTLS fingerprints apply to TCP-TLS only; QUIC (Hysteria2/TUIC) ignores/rejects them.
+        val fp = when {
+            isQuic -> ""
+            security == "reality" -> if (rawFp in REALITY_SAFE_FPS) rawFp else "firefox"
+            else -> rawFp.ifBlank { "firefox" }
+        }
+        val alpnList = p["alpn"].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val pbk = p["pbk"].orEmpty().trim()
+        val sid = sanitizeRealityShortId(p["sid"].orEmpty())
+
+        putJsonObject("tls") {
+            put("enabled", true)
+            if (sni.isNotBlank()) put("server_name", sni)
+            if (insecure) put("insecure", true)
+            if (alpnList.isNotEmpty()) {
+                putJsonArray("alpn") { alpnList.forEach { add(it) } }
+            }
+            // sing-box 1.15+ replaces boolean fragment/record_fragment with string modes (segment/disorder/record).
+            // Keep 1.14 boolean format as default until libbox.aar is upgraded to 1.15+.
+            if (tlsFragment && !isQuic) {
+                if (useSingBox115TlsFragment) {
+                    put("fragment", "disorder")
+                    put("fragment_fallback_delay", "500ms")
+                } else {
+                    put("fragment", true)
+                    put("fragment_fallback_delay", "500ms")
+                    if (security == "reality") {
+                        put("record_fragment", true)
+                    }
+                }
+            }
+            if (fp.isNotBlank()) {
+                putJsonObject("utls") {
+                    put("enabled", true)
+                    put("fingerprint", fp)
+                }
+            }
+            if (security == "reality" && pbk.isNotBlank()) {
+                putJsonObject("reality") {
+                    put("enabled", true)
+                    put("public_key", pbk)
+                    if (sid.isNotBlank()) put("short_id", sid)
+                }
+            }
+        }
+    }
+
+    /**
+     * Validates REALITY `short_id`: must be hex up to 16 chars (8 bytes).
+     * sing-box-lx rejects longer short_ids as a configuration error.
+     */
+    private fun sanitizeRealityShortId(raw: String): String {
+        val clean = raw.trim().lowercase()
+        if (clean.isEmpty() || clean.length > 16) return ""
+        return if (clean.all { it in '0'..'9' || it in 'a'..'f' }) clean else ""
+    }
+
+    /**
+     * Converts Hysteria2 URI `mport` (`20000-40000,443`) to sing-box `server_ports` (`["20000:40000","443"]`).
+     */
+    private fun parseHysteria2ServerPorts(mport: String): List<String> {
+        if (mport.isBlank()) return emptyList()
+        return mport.split(',').mapNotNull { token ->
+            val part = token.trim()
+            if (part.isEmpty()) return@mapNotNull null
+            val range = part.split('-')
+            when (range.size) {
+                1 -> range[0].toIntOrNull()?.takeIf { it in 1..65535 }?.toString()
+                2 -> {
+                    val start = range[0].toIntOrNull()?.takeIf { it in 1..65535 }
+                    val end = range[1].toIntOrNull()?.takeIf { it in 1..65535 }
+                    if (start != null && end != null && start <= end) "$start:$end" else null
+                }
+                else -> null
+            }
+        }
+    }
+
+    private fun parseMbps(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        val digits = raw.trim().takeWhile { it.isDigit() }
+        return digits.toIntOrNull()
+    }
+
+    private fun JsonObjectBuilder.writeTransportIfNeeded(
+        p: Map<String, String>,
+        netType: String,
+    ) {
+        val path = p["path"].orEmpty()
+        val host = p["host"].orEmpty()
+        val serviceName = p["serviceName"].orEmpty()
+        when (netType) {
+            "xhttp", "splithttp" -> putJsonObject("transport") {
+                put("type", "xhttp")
+                val mode = p["mode"].orEmpty().trim().lowercase()
+                if (mode in XHTTP_MODES) {
+                    put("mode", mode)
+                } else {
+                    put("mode", "auto")
+                }
+                if (host.isNotBlank()) put("host", host)
+                put("path", path.ifBlank { "/" })
+                put("x_padding_bytes", p["x_padding_bytes"]?.takeIf { it.isNotBlank() } ?: "100-1000")
+                val noGrpc = p["no_grpc_header"] == "true" || p["no_grpc_header"] == "1"
+                if (noGrpc) put("no_grpc_header", true)
+            }
+            "ws" -> putJsonObject("transport") {
+                put("type", "ws")
+                if (path.isNotBlank()) put("path", path)
+                if (host.isNotBlank()) {
+                    putJsonObject("headers") { put("Host", host) }
+                }
+            }
+            "grpc" -> putJsonObject("transport") {
+                put("type", "grpc")
+                if (serviceName.isNotBlank()) put("service_name", serviceName)
+            }
+            "httpupgrade" -> putJsonObject("transport") {
+                put("type", "httpupgrade")
+                if (path.isNotBlank()) put("path", path)
+                if (host.isNotBlank()) put("host", host)
+            }
+            "http", "h2" -> putJsonObject("transport") {
+                put("type", "http")
+                if (path.isNotBlank()) put("path", path)
+                if (host.isNotBlank()) {
+                    putJsonArray("host") { add(host) }
+                }
+            }
+            "tcp", "" -> {
+                if (p["headerType"].equals("http", ignoreCase = true)) {
+                    putJsonObject("transport") {
+                        put("type", "http")
+                        if (path.isNotBlank()) put("path", path)
+                        if (host.isNotBlank()) {
+                            putJsonArray("host") { add(host) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

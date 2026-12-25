@@ -228,4 +228,14 @@
     <string name="vpn_error_invalid_config">invalid config</string>
     <string name="oem_kill_banner_title">system closed background vpn</string>
     <string name="oem_kill_banner_action">allow</string>
+    <string name="settings_tun_stack">tun stack</string>
+    <string name="settings_tun_stack_auto">auto</string>
+    <string name="settings_tun_stack_system">system</string>
+    <string name="settings_tun_stack_mixed">mixed</string>
+    <string name="settings_tun_stack_gvisor">gvisor</string>
+    <string name="settings_full_cone_nat">full-cone nat</string>
+    <string name="settings_full_cone_nat_hint">better latency for games and voip</string>
+    <string name="settings_strict_route">strict route (kill switch)</string>
+    <string name="settings_strict_route_hint">blocks leaks outside vpn; may affect lan or chromecast</string>
+    <string name="settings_system_vpn">system always-on vpn</string>
 </resources>

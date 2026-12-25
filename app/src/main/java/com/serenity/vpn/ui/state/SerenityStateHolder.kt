@@ -297,6 +297,9 @@ class SerenityStateHolder(
     fun toggleLiquidGlass() = updateTunnelSetting { it.copy(liquidGlassEnabled = !it.liquidGlassEnabled) }
     fun toggleAntiQuic() = updateTunnelSetting { it.copy(antiQuicEnabled = !it.antiQuicEnabled) }
     fun toggleTlsFragment() = updateTunnelSetting { it.copy(tlsFragmentEnabled = !it.tlsFragmentEnabled) }
+    fun setTunStack(stack: com.serenity.vpn.core.model.TunStack) = updateTunnelSetting { it.copy(tunStack = stack) }
+    fun toggleEndpointIndependentNat() = updateTunnelSetting { it.copy(endpointIndependentNat = !it.endpointIndependentNat) }
+    fun toggleStrictRoute() = updateTunnelSetting { it.copy(strictRouteEnabled = !it.strictRouteEnabled) }
     fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }
     fun setAutoLatencyCheckMinutes(minutes: Int) = updateSettings { it.copy(autoLatencyCheckMinutes = minutes.coerceAtLeast(0)) }
     fun updateDisplaySettings(display: com.serenity.vpn.core.model.NodeDisplaySettings) =
