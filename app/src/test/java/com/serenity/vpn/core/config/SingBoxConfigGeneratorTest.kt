@@ -455,4 +455,40 @@ class SingBoxConfigGeneratorTest {
         assertTrue(json.contains("\"xmux\":{\"maxConcurrency\":\"16-32\"}"))
         assertFalse(json.contains("\"type\":\"amneziawg\""))
     }
+
+    @Test
+    fun respectsPerAppModeInRouteRules() {
+        val nodes = listOf(
+            Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.invalid", 443),
+        )
+        val bypassJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(perAppMode = com.serenity.vpn.core.model.PerAppMode.BYPASS),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            bypassPackages = listOf("ru.sberbankmobile"),
+            localRulesDir = "",
+        )
+        assertTrue(bypassJson.contains("\"package_name\":[\"ru.sberbankmobile\"]"))
+
+        val allJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(perAppMode = com.serenity.vpn.core.model.PerAppMode.ALL),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            bypassPackages = listOf("ru.sberbankmobile"),
+            localRulesDir = "",
+        )
+        assertFalse(allJson.contains("\"package_name\""))
+
+        val allowOnlyJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(perAppMode = com.serenity.vpn.core.model.PerAppMode.ALLOW_ONLY),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            bypassPackages = listOf("ru.sberbankmobile"),
+            localRulesDir = "",
+        )
+        assertFalse(allowOnlyJson.contains("\"package_name\""))
+    }
 }

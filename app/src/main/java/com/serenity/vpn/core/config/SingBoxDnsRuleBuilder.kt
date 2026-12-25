@@ -208,7 +208,7 @@ internal object SingBoxDnsRuleBuilder {
                     put("ip_is_private", true)
                     put("outbound", "direct")
                 }
-                if (cleanBypassPackages.isNotEmpty()) {
+                if (settings.perAppMode == com.serenity.vpn.core.model.PerAppMode.BYPASS && cleanBypassPackages.isNotEmpty()) {
                     addJsonObject {
                         putJsonArray("package_name") {
                             cleanBypassPackages.forEach { add(it) }

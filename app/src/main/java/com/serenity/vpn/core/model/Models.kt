@@ -42,6 +42,13 @@ enum class TunStack {
 }
 
 @Serializable
+enum class PerAppMode {
+    ALL,
+    BYPASS,
+    ALLOW_ONLY,
+}
+
+@Serializable
 enum class ThemeMode {
     AUTO,
     DARK,
@@ -239,6 +246,7 @@ data class AppSettings(
     val tunStack: TunStack = TunStack.GVISOR,
     val endpointIndependentNat: Boolean = false,
     val strictRouteEnabled: Boolean = false,
+    val perAppMode: PerAppMode = PerAppMode.BYPASS,
     val autoConnectOnLaunch: Boolean = false,
     val autoLatencyCheckMinutes: Int = 0,
     val themeMode: ThemeMode = ThemeMode.AUTO,

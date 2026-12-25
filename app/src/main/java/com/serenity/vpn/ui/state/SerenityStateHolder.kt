@@ -300,6 +300,7 @@ class SerenityStateHolder(
     fun setTunStack(stack: com.serenity.vpn.core.model.TunStack) = updateTunnelSetting { it.copy(tunStack = stack) }
     fun toggleEndpointIndependentNat() = updateTunnelSetting { it.copy(endpointIndependentNat = !it.endpointIndependentNat) }
     fun toggleStrictRoute() = updateTunnelSetting { it.copy(strictRouteEnabled = !it.strictRouteEnabled) }
+    fun setPerAppMode(mode: com.serenity.vpn.core.model.PerAppMode) = updateTunnelSetting { it.copy(perAppMode = mode) }
     fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }
     fun setAutoLatencyCheckMinutes(minutes: Int) = updateSettings { it.copy(autoLatencyCheckMinutes = minutes.coerceAtLeast(0)) }
     fun updateDisplaySettings(display: com.serenity.vpn.core.model.NodeDisplaySettings) =
