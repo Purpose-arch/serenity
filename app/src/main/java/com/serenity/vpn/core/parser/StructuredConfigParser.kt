@@ -96,10 +96,16 @@ internal object StructuredConfigParser {
                 else -> Unit
             }
         } else {
-            obj["uuid"]?.jsonPrimitive?.contentOrNull?.let { params["auth"] = it }
-            obj["password"]?.jsonPrimitive?.contentOrNull?.let { pw ->
-                val method = obj["method"]?.jsonPrimitive?.contentOrNull
-                params["auth"] = if (protocol == NodeProtocol.SHADOWSOCKS && !method.isNullOrBlank()) "$method:$pw" else pw
+            val uuid = obj["uuid"]?.jsonPrimitive?.contentOrNull
+            val pw = obj["password"]?.jsonPrimitive?.contentOrNull
+            val method = obj["method"]?.jsonPrimitive?.contentOrNull
+            when {
+                protocol == NodeProtocol.TUIC && !uuid.isNullOrBlank() && !pw.isNullOrBlank() ->
+                    params["auth"] = "$uuid:$pw"
+                protocol == NodeProtocol.SHADOWSOCKS && !method.isNullOrBlank() && !pw.isNullOrBlank() ->
+                    params["auth"] = "$method:$pw"
+                !pw.isNullOrBlank() -> params["auth"] = pw
+                !uuid.isNullOrBlank() -> params["auth"] = uuid
             }
             obj["flow"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { params["flow"] = it }
         }
@@ -108,18 +114,30 @@ internal object StructuredConfigParser {
 
         val transport = stream?.get("network")?.jsonPrimitive?.contentOrNull
             ?: obj["transport"]?.jsonObject?.get("type")?.jsonPrimitive?.contentOrNull.orEmpty()
+        val singBoxTls = obj["tls"]?.jsonObject
+        val singBoxReality = singBoxTls?.get("reality")?.jsonObject
         val security = stream?.get("security")?.jsonPrimitive?.contentOrNull
-            ?: if (obj["tls"]?.jsonObject?.get("enabled")?.jsonPrimitive?.booleanOrNull == true) "tls" else ""
+            ?: when {
+                singBoxReality?.get("enabled")?.jsonPrimitive?.booleanOrNull == true -> "reality"
+                singBoxTls?.get("enabled")?.jsonPrimitive?.booleanOrNull == true -> "tls"
+                else -> ""
+            }
         if (transport.isNotBlank()) params["type"] = transport
         if (security.isNotBlank()) params["security"] = security
         val tlsObj = stream?.get("tlsSettings")?.jsonObject
             ?: stream?.get("realitySettings")?.jsonObject
-            ?: obj["tls"]?.jsonObject
+            ?: singBoxTls
         val sni = (tlsObj?.get("serverName")?.jsonPrimitive?.contentOrNull
             ?: tlsObj?.get("server_name")?.jsonPrimitive?.contentOrNull).orEmpty()
         if (sni.isNotBlank()) params["sni"] = sni
-        tlsObj?.get("publicKey")?.jsonPrimitive?.contentOrNull?.let { params["pbk"] = it }
-        tlsObj?.get("shortId")?.jsonPrimitive?.contentOrNull?.let { params["sid"] = it }
+        (singBoxReality?.get("public_key")?.jsonPrimitive?.contentOrNull
+            ?: tlsObj?.get("publicKey")?.jsonPrimitive?.contentOrNull
+            ?: tlsObj?.get("public_key")?.jsonPrimitive?.contentOrNull)?.takeIf { it.isNotBlank() }?.let { params["pbk"] = it }
+        (singBoxReality?.get("short_id")?.jsonPrimitive?.contentOrNull
+            ?: tlsObj?.get("shortId")?.jsonPrimitive?.contentOrNull
+            ?: tlsObj?.get("short_id")?.jsonPrimitive?.contentOrNull)?.takeIf { it.isNotBlank() }?.let { params["sid"] = it }
+        singBoxTls?.get("utls")?.jsonObject?.get("fingerprint")?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.isNotBlank() }?.let { params["fp"] = it }
         val ws = stream?.get("wsSettings")?.jsonObject ?: obj["transport"]?.jsonObject
         val path = ws?.get("path")?.jsonPrimitive?.contentOrNull.orEmpty()
         if (path.isNotBlank()) params["path"] = path

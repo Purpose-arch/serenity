@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
 
+private const val MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
 private val BASE64_PAYLOAD_REGEX = Regex("^[A-Za-z0-9+/=_-]{16,}$")
 private val KNOWN_PROXY_SCHEMES = setOf(
     "vless", "vmess", "trojan", "ss", "ssr",
@@ -87,7 +88,19 @@ fun AddSubscriptionDialog(
     ) { uri ->
         if (uri != null) {
             val content = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = stream.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_IMPORT_FILE_BYTES) return@use null
+                        out.write(buf, 0, n)
+                    }
+                    out.toString(Charsets.UTF_8.name())
+                }
             }.getOrNull()?.trim()
             if (!content.isNullOrEmpty()) {
                 payload = content
@@ -185,7 +198,7 @@ fun AddSubscriptionDialog(
                                 label = stringResource(R.string.action_paste).lowercase(),
                                 onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    val text = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                                    val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
                                     if (!text.isNullOrEmpty()) {
                                         payload = text
                                     }

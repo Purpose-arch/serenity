@@ -426,7 +426,7 @@ object SingBoxConfigGenerator {
 
     private fun JsonObjectBuilder.writeNodeOutbound(node: Node, outboundTag: String = node.tag, tlsFragment: Boolean = false) {
         val p = node.rawParams
-        val auth = Base64AndUrl.decodeFragment(p["auth"])
+        val auth = p["auth"].orEmpty()
         val sni = p["sni"].orEmpty().ifBlank {
             node.server.takeUnless { NetworkAddressUtil.isIpLiteral(it) }.orEmpty()
         }
@@ -446,8 +446,8 @@ object SingBoxConfigGenerator {
         when (node.protocol) {
             NodeProtocol.VLESS -> {
                 if (auth.isNotBlank()) put("uuid", auth)
-                val isXhttp = netType == "xhttp" || netType == "splithttp"
-                if (!isXhttp) {
+                val isRawTcp = netType.isEmpty() || netType == "tcp"
+                if (isRawTcp) {
                     p["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
                 }
                 p["encryption"]?.takeIf { it.isNotBlank() && !it.equals("none", true) }?.let {

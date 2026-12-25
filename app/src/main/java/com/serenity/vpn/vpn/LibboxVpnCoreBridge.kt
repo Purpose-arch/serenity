@@ -81,6 +81,8 @@ class LibboxVpnCoreBridge(
     private val logGeneration = AtomicInteger(0)
     private val lastNetworkResetMs = AtomicLong(0L)
     private var tunPfd: ParcelFileDescriptor? = null
+    private val interfaceLock = Any()
+    @Volatile
     private var interfaceCallback: ConnectivityManager.NetworkCallback? = null
 
     @Volatile
@@ -470,8 +472,10 @@ class LibboxVpnCoreBridge(
             }
         }
         runCatching {
-            cm.registerNetworkCallback(request, callback)
-            interfaceCallback = callback
+            synchronized(interfaceLock) {
+                cm.registerNetworkCallback(request, callback)
+                interfaceCallback = callback
+            }
         }
     }
 
@@ -513,8 +517,11 @@ class LibboxVpnCoreBridge(
     }
 
     private fun unregisterDefaultInterfaceMonitor() {
-        val cb = interfaceCallback ?: return
-        interfaceCallback = null
+        val cb = synchronized(interfaceLock) {
+            val existing = interfaceCallback
+            interfaceCallback = null
+            existing
+        } ?: return
         runCatching { connectivityManager?.unregisterNetworkCallback(cb) }
             .onFailure { Log.w(LOG_TAG, "unregisterNetworkCallback failed: ${it.message}") }
     }

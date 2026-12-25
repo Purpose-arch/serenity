@@ -25,7 +25,12 @@ class VpnPermissionActivity : Activity() {
             return
         }
         @Suppress("DEPRECATION")
-        startActivityForResult(prepareIntent, REQ_VPN_PERMISSION)
+        runCatching {
+            startActivityForResult(prepareIntent, REQ_VPN_PERMISSION)
+        }.onFailure {
+            Log.w(LOG_TAG, "startActivityForResult failed: ${it.message}")
+            finish()
+        }
     }
 
     @Deprecated("Deprecated in Java")

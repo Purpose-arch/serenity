@@ -85,6 +85,7 @@ object RuleSetUpdater {
             }
 
             var updated = 0
+            var failed = 0
             val extraAllowedHosts = sources.flatMap { (_, urls) ->
                 urls.mapNotNull { runCatching { URL(it).host.lowercase() }.getOrNull() }
             }.toSet()
@@ -96,9 +97,11 @@ object RuleSetUpdater {
                 }
                 if (downloadFirstValid(urls, dir, target, allowedHosts)) {
                     updated++
+                } else {
+                    failed++
                 }
             }
-            if (updated > 0 || allPresent) {
+            if (failed == 0 && (updated > 0 || allPresent)) {
                 runCatching { stampFile.writeText(now.toString(), Charsets.UTF_8) }
             }
             updated

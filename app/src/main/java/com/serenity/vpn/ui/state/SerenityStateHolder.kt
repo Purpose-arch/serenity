@@ -519,8 +519,13 @@ class SerenityStateHolder(
                             }
                             if (activeSpeedVerdict?.first == node.nodeId) {
                                 val v = activeSpeedVerdict.second
+                                val resolvedLatency = if (v.stabilityPassed && (nextLatency == null || nextLatency <= 0)) {
+                                    node.latencyMs?.takeIf { it > 0 } ?: nextLatency
+                                } else {
+                                    nextLatency
+                                }
                                 node.copy(
-                                    latencyMs = nextLatency,
+                                    latencyMs = resolvedLatency,
                                     throughputKbps = v.throughputKbps,
                                     stabilityPassed = v.stabilityPassed,
                                 )

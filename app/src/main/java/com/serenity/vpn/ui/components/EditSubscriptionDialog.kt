@@ -126,7 +126,7 @@ fun EditSubscriptionDialog(
                                 label = stringResource(R.string.action_paste).lowercase(),
                                 onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    val text = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                                    val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
                                     if (!text.isNullOrEmpty()) {
                                         url = text
                                     }

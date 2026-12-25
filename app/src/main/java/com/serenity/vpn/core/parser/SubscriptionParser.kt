@@ -234,7 +234,7 @@ object SubscriptionParser {
         val storedParams = LinkedHashMap<String, String>().apply {
             putAll(params)
             if (sni.isNotBlank() && params["sni"].isNullOrBlank()) put("sni", sni)
-            if (normalizedAuth.isNotBlank()) put("auth", rawAuth)
+            if (normalizedAuth.isNotBlank()) put("auth", normalizedAuth)
         }
         return ParseLineResult.Ok(
             Node(
@@ -257,7 +257,7 @@ object SubscriptionParser {
      * into SIP002 form so [URI] can parse host/port/userinfo consistently.
      */
     private fun expandLegacyShadowsocks(line: String): String {
-        val afterScheme = line.removePrefix("ss://")
+        val afterScheme = line.substringAfter("://", line)
         val fragmentIdx = afterScheme.indexOf('#')
         val mainPart = if (fragmentIdx >= 0) afterScheme.substring(0, fragmentIdx) else afterScheme
         val fragment = if (fragmentIdx >= 0) afterScheme.substring(fragmentIdx) else ""
@@ -286,7 +286,7 @@ object SubscriptionParser {
     }
 
     private fun parseVmess(line: String, subscriptionId: String): ParseLineResult {
-        val payload = Base64AndUrl.decodeFlexibleBase64(line.removePrefix("vmess://"))
+        val payload = Base64AndUrl.decodeFlexibleBase64(line.substringAfter("://", line))
             ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)
         val obj = runCatching { json.parseToJsonElement(payload).jsonObject }.getOrNull()
             ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)

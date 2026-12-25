@@ -28,6 +28,7 @@ internal object SerenityWidgetUpdater {
         if (!VpnConfigHelper.hasValidConfigOrNodes(context)) {
             val openApp = Intent(context, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             runCatching { context.startActivity(openApp) }
+                .onFailure { android.util.Log.w("SerenityWidget", "openApp failed: ${it.message}") }
             return
         }
         val state = readPersistedState(context)
@@ -35,9 +36,11 @@ internal object SerenityWidgetUpdater {
         if (active) {
             val stopIntent = Intent(context, SereneVpnService::class.java).apply { action = SereneVpnService.ACTION_STOP }
             runCatching { ContextCompat.startForegroundService(context, stopIntent) }
+                .onFailure { android.util.Log.w("SerenityWidget", "ACTION_STOP failed: ${it.message}") }
         } else {
             val permIntent = Intent(context, VpnPermissionActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             runCatching { context.startActivity(permIntent) }
+                .onFailure { android.util.Log.w("SerenityWidget", "start VpnPermissionActivity failed: ${it.message}") }
         }
         updateAll(context)
     }

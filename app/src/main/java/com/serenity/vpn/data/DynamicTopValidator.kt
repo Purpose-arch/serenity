@@ -4,6 +4,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -36,7 +38,10 @@ object DynamicTopValidator {
                 var currentUrl = URL(urlString)
                 var redirects = 0
                 while (true) {
-                    val isHttps = currentUrl.protocol.equals("https", ignoreCase = true)
+                    val scheme = currentUrl.protocol.lowercase()
+                    if (scheme != "https" && scheme != "http") return@withContext null
+                    if (SubscriptionFetcher.isBlockedSsrfHost(currentUrl.host)) return@withContext null
+                    val isHttps = scheme == "https"
                     val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"
                         connectTimeout = CONNECT_TIMEOUT_MS
@@ -51,7 +56,9 @@ object DynamicTopValidator {
                             val location = conn.getHeaderField("Location") ?: return@withContext null
                             if (redirects >= MAX_REDIRECTS) return@withContext null
                             val nextUrl = URL(currentUrl, location)
-                            if (isHttps && nextUrl.protocol.equals("http", ignoreCase = true)) {
+                            val nextScheme = nextUrl.protocol.lowercase()
+                            if (nextScheme != "https" && nextScheme != "http") return@withContext null
+                            if (isHttps && nextScheme == "http") {
                                 return@withContext null
                             }
                             if (SubscriptionFetcher.isBlockedSsrfHost(nextUrl.host)) {
@@ -70,6 +77,7 @@ object DynamicTopValidator {
 
                         conn.inputStream.use { input ->
                             while (totalBytes < MAX_PROBE_BYTES) {
+                                currentCoroutineContext().ensureActive()
                                 val n = input.read(buffer)
                                 if (n <= 0) break
                                 totalBytes += n

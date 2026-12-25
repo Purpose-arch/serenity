@@ -164,9 +164,12 @@ internal class SubscriptionController(
                     val retainedNodes = NodeOwnershipHelper.removeOwners(snap.nodes, setOf(sub.id))
                     val mergedNodes = NodeOwnershipHelper.mergeNodes(retainedNodes, parsed.nodes)
                     retainedIds = mergedNodes.mapTo(HashSet(mergedNodes.size)) { it.nodeId }
+                    val keepManual = snap.manualNodeId != null && mergedNodes.any { it.nodeId == snap.manualNodeId }
                     snap.copy(
                         subscriptions = snap.subscriptions.map { if (it.id == sub.id) updatedSub else it },
                         nodes = mergedNodes,
+                        manualNodeId = if (keepManual) snap.manualNodeId else null,
+                        globalSelectionMode = if (keepManual) snap.globalSelectionMode else SelectionMode.AUTO_URLTEST,
                     )
                 }
                 if (retainedIds.isNotEmpty()) onRetainNodeIds(retainedIds)
@@ -214,6 +217,7 @@ internal class SubscriptionController(
                     val nowMs = System.currentTimeMillis()
                     val parsedById = succeeded.associate { (sub, parsed) -> sub.id to parsed }
                     val refreshedIds = parsedById.keys
+                    var retainedIds: Set<String> = emptySet()
                     store.update { snap ->
                         val updatedSubs = snap.subscriptions.map { currentSub ->
                             val parsed = parsedById[currentSub.id] ?: return@map currentSub
@@ -229,13 +233,25 @@ internal class SubscriptionController(
                         }
                         val retainedNodes = NodeOwnershipHelper.removeOwners(snap.nodes, refreshedIds)
                         val incomingNodes = succeeded.flatMap { it.second.nodes }
+                        val mergedNodes = NodeOwnershipHelper.mergeNodes(retainedNodes, incomingNodes)
+                        retainedIds = mergedNodes.mapTo(HashSet(mergedNodes.size)) { it.nodeId }
+                        val keepManual = snap.manualNodeId != null && mergedNodes.any { it.nodeId == snap.manualNodeId }
                         snap.copy(
                             subscriptions = updatedSubs,
-                            nodes = NodeOwnershipHelper.mergeNodes(retainedNodes, incomingNodes),
+                            nodes = mergedNodes,
+                            manualNodeId = if (keepManual) snap.manualNodeId else null,
+                            globalSelectionMode = if (keepManual) snap.globalSelectionMode else SelectionMode.AUTO_URLTEST,
                         )
                     }
+                    if (retainedIds.isNotEmpty()) onRetainNodeIds(retainedIds)
                 }
-                setStatusBanner(loc().getString(R.string.banner_refresh_done, updatedTotal))
+                setStatusBanner(
+                    if (succeeded.isEmpty() && failedCount > 0) {
+                        loc().getString(R.string.banner_refresh_error, "$failedCount")
+                    } else {
+                        loc().getString(R.string.banner_refresh_done, updatedTotal)
+                    },
+                )
                 lifecycleLog.record("sub_refresh_all", "nodes=$updatedTotal failed=$failedCount")
                 if (updatedTotal > 0) onNodesUpdated()
             } finally {
@@ -250,9 +266,7 @@ internal class SubscriptionController(
             var remainingIds: Set<String> = emptySet()
             store.update { snap ->
                 val remainingNodes = NodeOwnershipHelper.removeOwners(snap.nodes, setOf(subId))
-                if (remainingNodes.isEmpty()) {
-                    emptyAfterDelete = true
-                }
+                emptyAfterDelete = remainingNodes.isEmpty()
                 remainingIds = remainingNodes.mapTo(HashSet(remainingNodes.size)) { it.nodeId }
                 val prunedGroups = snap.groups.map { group ->
                     if (group.kind == GroupKind.DYNAMIC_TOP) {
