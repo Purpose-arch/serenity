@@ -147,6 +147,24 @@ internal object SingBoxDnsRuleBuilder {
                     }
                 }
             }
+            if (settings.lanSharingEnabled &&
+                settings.lanSharingUser.isNotBlank() &&
+                settings.lanSharingPassword.isNotBlank()
+            ) {
+                val safePort = settings.lanSharingPort.coerceIn(1024, 65535)
+                addJsonObject {
+                    put("type", "socks")
+                    put("tag", "lan-socks-in")
+                    put("listen", "0.0.0.0")
+                    put("listen_port", safePort)
+                    putJsonArray("users") {
+                        addJsonObject {
+                            put("username", settings.lanSharingUser)
+                            put("password", settings.lanSharingPassword)
+                        }
+                    }
+                }
+            }
         }
     }
 

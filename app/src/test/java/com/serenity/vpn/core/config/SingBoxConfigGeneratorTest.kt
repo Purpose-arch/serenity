@@ -491,4 +491,45 @@ class SingBoxConfigGeneratorTest {
         )
         assertFalse(allowOnlyJson.contains("\"package_name\""))
     }
+
+    @Test
+    fun enforcesAuthForOptInLanSharingAndClosesPortsByDefault() {
+        val nodes = listOf(
+            Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.invalid", 443),
+        )
+        val defaultJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+        assertFalse(defaultJson.contains("\"type\":\"socks\""))
+        assertFalse(defaultJson.contains("\"listen\""))
+
+        val noCredsJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(lanSharingEnabled = true, lanSharingUser = "", lanSharingPassword = ""),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+        assertFalse(noCredsJson.contains("\"type\":\"socks\""))
+
+        val enabledJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(
+                lanSharingEnabled = true,
+                lanSharingPort = 10808,
+                lanSharingUser = "serenity",
+                lanSharingPassword = "strong-test-password",
+            ),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+        assertTrue(enabledJson.contains("\"type\":\"socks\""))
+        assertTrue(enabledJson.contains("\"listen_port\":10808"))
+        assertTrue(enabledJson.contains("\"users\":[{\"username\":\"serenity\",\"password\":\"strong-test-password\"}]"))
+    }
 }
