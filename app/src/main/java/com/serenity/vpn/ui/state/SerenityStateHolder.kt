@@ -457,6 +457,22 @@ class SerenityStateHolder(
         pingNodes(activeGroupNodes(snapshot.value))
     }
 
+    /**
+     * Battery- and DPI-friendly periodic probe: refreshes only the top fastest alive
+     * (plus untested) nodes instead of sweeping the entire pool.
+     */
+    fun pingSmartKeepTop() {
+        val snap = snapshot.value
+        val pool = activeGroupNodes(snap)
+        val targets = NodeLatencyTester.selectSmartKeepTopNodes(
+            nodes = pool,
+            latencyProvider = { effectiveLatency(it) },
+        )
+        if (targets.isNotEmpty()) {
+            pingNodes(targets)
+        }
+    }
+
     fun pingNodes(targetNodes: List<Node>? = null) {
         val currentNodes = (targetNodes ?: activeGroupNodes(snapshot.value)).distinctBy { it.nodeId }
         if (currentNodes.isEmpty()) return

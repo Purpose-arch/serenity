@@ -312,7 +312,7 @@ private fun SerenityRoot(
                     delay(minutes * 60_000L)
                     val screenOn = powerManager?.isInteractive != false
                     if (screenOn && !stateHolder.isTestingLatency.value && stateHolder.activeGroupNodes().isNotEmpty()) {
-                        stateHolder.pingActiveGroupNodes()
+                        stateHolder.pingSmartKeepTop()
                     }
                 }
             }
