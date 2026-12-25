@@ -89,6 +89,11 @@ enum class NodeProtocol {
     HYSTERIA2,
     TUIC,
     WIREGUARD,
+    ANYTLS,
+    AMNEZIAWG,
+    SHADOWTLS,
+    NAIVE,
+    MIERU,
 }
 
 @Immutable

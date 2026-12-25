@@ -293,6 +293,11 @@ internal object StructuredConfigParser {
         "ss", "shadowsocks" -> NodeProtocol.SHADOWSOCKS
         "hy2", "hysteria2" -> NodeProtocol.HYSTERIA2
         "tuic" -> NodeProtocol.TUIC
+        "anytls" -> NodeProtocol.ANYTLS
+        "shadowtls" -> NodeProtocol.SHADOWTLS
+        "awg", "amneziawg" -> NodeProtocol.AMNEZIAWG
+        "naive" -> NodeProtocol.NAIVE
+        "mieru" -> NodeProtocol.MIERU
         "wg", "wireguard" -> NodeProtocol.WIREGUARD
         else -> null
     }

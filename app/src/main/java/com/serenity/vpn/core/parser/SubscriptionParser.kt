@@ -193,6 +193,11 @@ object SubscriptionParser {
             "hysteria2", "hy2" -> parseGenericUri(line, subscriptionId, NodeProtocol.HYSTERIA2)
             "tuic" -> parseGenericUri(line, subscriptionId, NodeProtocol.TUIC)
             "ss" -> parseGenericUri(line, subscriptionId, NodeProtocol.SHADOWSOCKS)
+            "anytls" -> parseGenericUri(line, subscriptionId, NodeProtocol.ANYTLS)
+            "shadowtls" -> parseGenericUri(line, subscriptionId, NodeProtocol.SHADOWTLS)
+            "awg", "amneziawg" -> parseGenericUri(line, subscriptionId, NodeProtocol.AMNEZIAWG)
+            "naive", "naive+https", "naive+quic" -> parseGenericUri(line, subscriptionId, NodeProtocol.NAIVE)
+            "mieru" -> parseGenericUri(line, subscriptionId, NodeProtocol.MIERU)
             // WireGuard outbounds were removed in sing-box 1.14+; quarantine instead of counting as active.
             "wg", "wireguard" -> ParseLineResult.Skip(SkipReason.UNSUPPORTED_PROTOCOL)
             "vmess" -> parseVmess(line, subscriptionId)
@@ -205,10 +210,11 @@ object SubscriptionParser {
         subscriptionId: String,
         protocol: NodeProtocol,
     ): ParseLineResult {
-        val expandedLine = if (protocol == NodeProtocol.SHADOWSOCKS) {
-            expandLegacyShadowsocks(line)
-        } else {
-            line
+        val rawScheme = line.substringBefore("://", "").lowercase()
+        val expandedLine = when {
+            protocol == NodeProtocol.SHADOWSOCKS -> expandLegacyShadowsocks(line)
+            rawScheme.startsWith("naive+") -> line.replaceFirst(rawScheme, "naive", ignoreCase = true)
+            else -> line
         }
         val sanitized = sanitizeUri(expandedLine)
         val uri = runCatching { URI(sanitized) }.getOrNull()
@@ -235,6 +241,11 @@ object SubscriptionParser {
             putAll(params)
             if (sni.isNotBlank() && params["sni"].isNullOrBlank()) put("sni", sni)
             if (normalizedAuth.isNotBlank()) put("auth", normalizedAuth)
+            if (rawScheme == "naive+quic") put("naive_proto", "quic")
+            else if (rawScheme == "naive+https") put("naive_proto", "https")
+            val pin = params["pcs"]?.takeIf { it.isNotBlank() }
+                ?: params["pinnedPeerCertSha256"]?.takeIf { it.isNotBlank() }
+            if (!pin.isNullOrBlank()) put("pcs", pin)
         }
         return ParseLineResult.Ok(
             Node(

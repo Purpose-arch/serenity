@@ -388,4 +388,71 @@ class SingBoxConfigGeneratorTest {
         )
         assertFalse(auto115Json.contains("\"stack\""))
     }
+
+    @Test
+    fun emitsAnyTlsShadowTlsEchCertPinAndXmux() {
+        val nodes = listOf(
+            Node(
+                nodeId = "a1",
+                subscriptionId = "s1",
+                tag = "any_de",
+                name = "AnyTLS DE",
+                protocol = NodeProtocol.ANYTLS,
+                transport = "",
+                server = "any.invalid",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "secret-any",
+                    "sni" to "any.invalid",
+                    "pcs" to "AA:BB:CC",
+                    "insecure" to "1",
+                    "ech" to "test-ech-config",
+                ),
+            ),
+            Node(
+                nodeId = "st1",
+                subscriptionId = "s1",
+                tag = "st_nl",
+                name = "ShadowTLS NL",
+                protocol = NodeProtocol.SHADOWTLS,
+                transport = "",
+                server = "st.invalid",
+                port = 8443,
+                rawParams = mapOf("auth" to "st-pass", "version" to "3"),
+            ),
+            Node(
+                nodeId = "xm1",
+                subscriptionId = "s1",
+                tag = "xhttp_xmux",
+                name = "XHTTP XMUX",
+                protocol = NodeProtocol.VLESS,
+                transport = "xhttp",
+                server = "xm.invalid",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "uuid-xm",
+                    "type" to "xhttp",
+                    "security" to "tls",
+                    "xmux" to "{\"maxConcurrency\":\"16-32\"}",
+                ),
+            ),
+            Node("awg1", "s1", "awg_fi", "AWG FI", NodeProtocol.AMNEZIAWG, "", "192.0.2.1", 51820),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+
+        assertTrue(json.contains("\"type\":\"anytls\""))
+        assertTrue(json.contains("\"type\":\"shadowtls\""))
+        assertTrue(json.contains("\"version\":3"))
+        assertTrue(json.contains("\"certificate_public_key_sha256\":[\"AA:BB:CC\"]"))
+        assertFalse(json.contains("\"insecure\":true"))
+        assertTrue(json.contains("\"ech\":{\"enabled\":true,\"config\":[\"test-ech-config\"]}"))
+        assertTrue(json.contains("\"xmux\":{\"maxConcurrency\":\"16-32\"}"))
+        assertFalse(json.contains("\"type\":\"amneziawg\""))
+    }
 }
