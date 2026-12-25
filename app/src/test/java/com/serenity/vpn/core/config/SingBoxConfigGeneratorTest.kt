@@ -306,8 +306,43 @@ class SingBoxConfigGeneratorTest {
             val fakeIpIdx = json.indexOf("\"server\":\"fakeip\"")
             assertTrue(ruDnsIdx >= 0)
             assertTrue(fakeIpIdx > ruDnsIdx)
+            val ptrIdx = json.indexOf("\".in-addr.arpa\",\".ip6.arpa\"")
+            assertTrue(ptrIdx >= 0 && ptrIdx < fakeIpIdx)
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun emitsDisorderFragmentWithoutDeprecatedRecordFragmentForSingBox115() {
+        val nodes = listOf(
+            Node(
+                nodeId = "r1",
+                subscriptionId = "s1",
+                tag = "de_reality",
+                name = "DE Reality",
+                protocol = NodeProtocol.VLESS,
+                transport = "tcp",
+                server = "de.example.com",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "uuid-r",
+                    "security" to "reality",
+                    "pbk" to "pub123",
+                ),
+            ),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(tlsFragmentEnabled = true),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+            useSingBox115TlsFragment = true,
+        )
+
+        assertTrue(json.contains("\"fragment\":\"disorder\""))
+        assertFalse(json.contains("\"fragment\":true"))
+        assertFalse(json.contains("\"record_fragment\""))
     }
 }

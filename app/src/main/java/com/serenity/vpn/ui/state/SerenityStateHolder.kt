@@ -521,7 +521,7 @@ class SerenityStateHolder(
                 val freshPositive = LinkedHashMap<String, Int>()
                 val deadOrMissing = HashSet<String>()
                 for ((id, ms) in results) {
-                    if (ms != null && ms > 0) freshPositive[id] = ms else deadOrMissing.add(id)
+                    if (ms > 0) freshPositive[id] = ms else deadOrMissing.add(id)
                 }
                 if (deadOrMissing.isNotEmpty()) latencyCache.removeKeys(deadOrMissing)
                 if (freshPositive.isNotEmpty()) latencyCache.updateAll(freshPositive)

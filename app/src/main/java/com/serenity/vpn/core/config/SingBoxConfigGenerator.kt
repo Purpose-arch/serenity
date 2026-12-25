@@ -100,6 +100,7 @@ object SingBoxConfigGenerator {
         urlTestIntervalMinutes: Int = 5,
         urlTestToleranceMs: Int = DEFAULT_URL_TEST_TOLERANCE_MS,
         includeOnlyActiveGroup: Boolean = false,
+        useSingBox115TlsFragment: Boolean = false,
     ): String {
         val sourceNodes = if (includeOnlyActiveGroup && activeGroupNodes.isNotEmpty()) {
             val manualMatch = preferredDefaultTag?.let { pref ->
@@ -310,7 +311,12 @@ object SingBoxConfigGenerator {
 
                 uniqueNodes.forEach { node ->
                     addJsonObject {
-                        writeNodeOutbound(node, outboundTag = tagMap[node.nodeId] ?: node.tag, tlsFragment = settings.tlsFragmentEnabled)
+                        writeNodeOutbound(
+                            node,
+                            outboundTag = tagMap[node.nodeId] ?: node.tag,
+                            tlsFragment = settings.tlsFragmentEnabled,
+                            useSingBox115TlsFragment = useSingBox115TlsFragment,
+                        )
                     }
                 }
 
@@ -426,7 +432,12 @@ object SingBoxConfigGenerator {
         return compactJson.encodeToString(JsonObject.serializer(), root)
     }
 
-    private fun JsonObjectBuilder.writeNodeOutbound(node: Node, outboundTag: String = node.tag, tlsFragment: Boolean = false) {
+    private fun JsonObjectBuilder.writeNodeOutbound(
+        node: Node,
+        outboundTag: String = node.tag,
+        tlsFragment: Boolean = false,
+        useSingBox115TlsFragment: Boolean = false,
+    ) {
         val p = node.rawParams
         val auth = p["auth"].orEmpty()
         val sni = p["sni"].orEmpty().ifBlank {
@@ -455,19 +466,19 @@ object SingBoxConfigGenerator {
                 p["encryption"]?.takeIf { it.isNotBlank() && !it.equals("none", true) }?.let {
                     put("encryption", it)
                 }
-                writeTlsIfNeeded(p, sni, security, forceTls = security == "tls" || security == "reality", tlsFragment = tlsFragment)
+                writeTlsIfNeeded(p, sni, security, forceTls = security == "tls" || security == "reality", tlsFragment = tlsFragment, useSingBox115TlsFragment = useSingBox115TlsFragment)
                 writeTransportIfNeeded(p, netType)
             }
             NodeProtocol.VMESS -> {
                 if (auth.isNotBlank()) put("uuid", auth)
                 put("security", p["scy"].orEmpty().ifBlank { "auto" })
                 p["aid"]?.toIntOrNull()?.let { put("alter_id", it) }
-                writeTlsIfNeeded(p, sni, security, forceTls = security == "tls", tlsFragment = tlsFragment)
+                writeTlsIfNeeded(p, sni, security, forceTls = security == "tls", tlsFragment = tlsFragment, useSingBox115TlsFragment = useSingBox115TlsFragment)
                 writeTransportIfNeeded(p, netType)
             }
             NodeProtocol.TROJAN -> {
                 if (auth.isNotBlank()) put("password", auth)
-                writeTlsIfNeeded(p, sni, security, forceTls = true, tlsFragment = tlsFragment)
+                writeTlsIfNeeded(p, sni, security, forceTls = true, tlsFragment = tlsFragment, useSingBox115TlsFragment = useSingBox115TlsFragment)
                 writeTransportIfNeeded(p, netType)
             }
             NodeProtocol.SHADOWSOCKS -> {
@@ -538,6 +549,7 @@ object SingBoxConfigGenerator {
         forceTls: Boolean,
         tlsFragment: Boolean = false,
         isQuic: Boolean = false,
+        useSingBox115TlsFragment: Boolean = false,
     ) {
         if (!forceTls && security != "tls" && security != "reality") return
         // Never silently disable TLS certificate verification when a pin (`pcs`) is present.
@@ -566,13 +578,18 @@ object SingBoxConfigGenerator {
             if (alpnList.isNotEmpty()) {
                 putJsonArray("alpn") { alpnList.forEach { add(it) } }
             }
-            // In sing-box-lx 1.14, fragment and record_fragment apply to both plain TLS and REALITY.
-            // TODO(sing-box-1.15): migrate boolean fragment/record_fragment to segment/disorder object when upgrading libbox.aar.
+            // sing-box 1.15+ replaces boolean fragment/record_fragment with string modes (segment/disorder/record).
+            // Keep 1.14 boolean format as default until libbox.aar is upgraded to 1.15+.
             if (tlsFragment && !isQuic) {
-                put("fragment", true)
-                put("fragment_fallback_delay", "500ms")
-                if (security == "reality") {
-                    put("record_fragment", true)
+                if (useSingBox115TlsFragment) {
+                    put("fragment", "disorder")
+                    put("fragment_fallback_delay", "500ms")
+                } else {
+                    put("fragment", true)
+                    put("fragment_fallback_delay", "500ms")
+                    if (security == "reality") {
+                        put("record_fragment", true)
+                    }
                 }
             }
             if (fp.isNotBlank()) {
