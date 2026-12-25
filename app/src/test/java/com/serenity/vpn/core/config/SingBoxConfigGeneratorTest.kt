@@ -565,11 +565,13 @@ class SingBoxConfigGeneratorTest {
             allNodes = nodes,
             localRulesDir = "",
         )
-        val blockIdx = json.indexOf("\"198.51.100.0/24\"")
-        val directIdx = json.indexOf("\"direct.invalid\"")
-        val proxyIdx = json.indexOf("\"proxy.invalid\"")
-        val ruSuffixIdx = json.indexOf("\".ru\",\".su\"")
-        assertTrue(blockIdx in 0 until directIdx)
+        val routeStart = json.indexOf("\"route\":{")
+        val blockIdx = json.indexOf("\"198.51.100.0/24\"", startIndex = routeStart)
+        val directIdx = json.indexOf("\"direct.invalid\"", startIndex = routeStart)
+        val proxyIdx = json.indexOf("\"proxy.invalid\"", startIndex = routeStart)
+        val ruSuffixIdx = json.indexOf("\".ru\",\".su\"", startIndex = routeStart)
+        assertTrue(routeStart >= 0)
+        assertTrue(blockIdx in routeStart until directIdx)
         assertTrue(directIdx < proxyIdx)
         assertTrue(proxyIdx < ruSuffixIdx)
     }

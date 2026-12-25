@@ -265,6 +265,7 @@ fun CustomRulesDialog(
             ) {
                 DialogFooterGhostButton(
                     text = stringResource(R.string.action_cancel).lowercase(),
+                    color = palette.textSecondary,
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(

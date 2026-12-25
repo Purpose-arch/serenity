@@ -257,4 +257,8 @@
     <string name="settings_lan_sharing">раздавать прокси в lan</string>
     <string name="settings_lan_sharing_hint">socks5 с паролем · выкл по умолчанию</string>
     <string name="settings_lan_regen">новый пароль</string>
+    <string name="shortcut_connect">подключить</string>
+    <string name="shortcut_disconnect">отключить</string>
+    <string name="shortcut_toggle">переключить vpn</string>
+    <string name="settings_add_tile">добавить плитку в шторку</string>
 </resources>

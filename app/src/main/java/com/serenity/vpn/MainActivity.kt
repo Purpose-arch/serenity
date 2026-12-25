@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
             com.serenity.vpn.data.RuleSetUpdateJobService.schedule(applicationContext)
         }
         requestNotificationPermissionIfNeeded()
+        handleIncomingDeepLink(intent)
 
         lifecycleScope.launch {
             networkMonitor.privateDnsConflict.collectLatest { conflict ->
@@ -217,6 +218,25 @@ class MainActivity : ComponentActivity() {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingDeepLink(intent)
+    }
+
+    private fun handleIncomingDeepLink(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        when (val action = com.serenity.vpn.core.backup.DeepLinkParser.parse(intent.dataString)) {
+            is com.serenity.vpn.core.backup.DeepLinkAction.InstallSubscription -> {
+                stateHolder.importSubscription(action.name.orEmpty(), action.url)
+            }
+            is com.serenity.vpn.core.backup.DeepLinkAction.ImportProxyUri -> {
+                stateHolder.importSubscription("", action.uri)
+            }
+            null -> Unit
+        }
     }
 
     override fun onStop() {

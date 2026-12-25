@@ -253,4 +253,8 @@
     <string name="settings_lan_sharing">share proxy on lan</string>
     <string name="settings_lan_sharing_hint">socks5 with auth · off by default</string>
     <string name="settings_lan_regen">new password</string>
+    <string name="shortcut_connect">connect</string>
+    <string name="shortcut_disconnect">disconnect</string>
+    <string name="shortcut_toggle">toggle vpn</string>
+    <string name="settings_add_tile">add quick settings tile</string>
 </resources>

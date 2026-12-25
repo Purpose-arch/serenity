@@ -237,6 +237,30 @@ internal fun SettingsConnectionPage(
                         modifier = Modifier.size(SereneTokens.IconInline),
                     )
                 }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    SettingsHairlineDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .sereneClickable {
+                                com.serenity.vpn.vpn.TileRequestHelper.requestAddTile(context)
+                            },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_add_tile).lowercase(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.textPrimary,
+                        )
+                        Icon(
+                            imageVector = SereneIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(SereneTokens.IconInline),
+                        )
+                    }
+                }
                 SettingsHairlineDivider()
                 Text(
                     text = stringResource(R.string.settings_tun_stack).lowercase(),
