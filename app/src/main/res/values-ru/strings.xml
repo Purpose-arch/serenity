@@ -242,4 +242,19 @@
     <string name="settings_strict_route">strict route (kill switch)</string>
     <string name="settings_strict_route_hint">блокирует утечки мимо vpn; может мешать lan и chromecast</string>
     <string name="settings_system_vpn">системный always-on vpn</string>
+    <string name="bypass_mode_all">все</string>
+    <string name="bypass_mode_bypass">обход</string>
+    <string name="bypass_mode_allow">только эти</string>
+    <string name="bypass_show_system">системные</string>
+    <string name="bypass_export">экспорт</string>
+    <string name="bypass_import">импорт</string>
+    <string name="custom_rules_title">свои правила</string>
+    <string name="custom_rules_import_clash">из clash</string>
+    <string name="custom_rules_value_hint">домен, cidr или пакет</string>
+    <string name="custom_rules_invalid">ошибка правила или пустой буфер</string>
+    <string name="custom_rules_empty">пока нет правил</string>
+    <string name="logs_diag_pipeline">устройство → dns → прокси → сайт</string>
+    <string name="settings_lan_sharing">раздавать прокси в lan</string>
+    <string name="settings_lan_sharing_hint">socks5 с паролем · выкл по умолчанию</string>
+    <string name="settings_lan_regen">новый пароль</string>
 </resources>

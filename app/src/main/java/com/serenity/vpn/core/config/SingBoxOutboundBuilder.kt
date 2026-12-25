@@ -45,6 +45,7 @@ internal object SingBoxOutboundBuilder {
         outboundTag: String = node.tag,
         tlsFragment: Boolean = false,
         useSingBox115TlsFragment: Boolean = false,
+        detourTag: String? = null,
     ) {
         val p = node.rawParams
         val auth = p["auth"].orEmpty()
@@ -59,6 +60,9 @@ internal object SingBoxOutboundBuilder {
         put("server", node.server)
         put("server_port", node.port)
         put("connect_timeout", "5s")
+        if (!detourTag.isNullOrBlank() && detourTag != outboundTag) {
+            put("detour", detourTag)
+        }
         if (node.protocol in TCP_OUTBOUND_PROTOCOLS) {
             put("tcp_keep_alive", "60s")
             put("tcp_keep_alive_interval", "15s")

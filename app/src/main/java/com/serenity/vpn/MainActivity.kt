@@ -455,6 +455,11 @@ private fun SerenityRoot(
                                     onUpdateDisplaySettings = stateHolder::updateDisplaySettings,
                                     onToggleBypassPackage = stateHolder::toggleBypassPackage,
                                     onApplyRussianBypassPreset = stateHolder::applyRussianBypassPreset,
+                                    onSelectPerAppMode = stateHolder::setPerAppMode,
+                                    onImportBypassPackages = stateHolder::importBypassPackages,
+                                    onSaveCustomRouteRules = stateHolder::setCustomRouteRules,
+                                    onToggleLanSharing = stateHolder::toggleLanSharing,
+                                    onRegenerateLanSharingPassword = stateHolder::regenerateLanSharingPassword,
                                     logEntriesFlow = stateHolder.lifecycleLog.entriesFlow,
                                     onClearLogs = stateHolder.lifecycleLog::clear,
                                 )

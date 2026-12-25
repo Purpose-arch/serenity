@@ -289,6 +289,7 @@ data class AppSettings(
     val lanSharingPort: Int = 10808,
     val lanSharingUser: String = "",
     val lanSharingPassword: String = "",
+    val customRouteRules: List<CustomRouteRule> = emptyList(),
     val autoConnectOnLaunch: Boolean = false,
     val autoLatencyCheckMinutes: Int = 0,
     val themeMode: ThemeMode = ThemeMode.AUTO,

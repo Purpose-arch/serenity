@@ -113,6 +113,11 @@ fun SettingsScreen(
     logEntries: List<String> = emptyList(),
     logEntriesFlow: StateFlow<List<String>>? = null,
     onClearLogs: () -> Unit = {},
+    onSelectPerAppMode: (com.serenity.vpn.core.model.PerAppMode) -> Unit = {},
+    onImportBypassPackages: (Set<String>) -> Unit = {},
+    onSaveCustomRouteRules: (List<com.serenity.vpn.core.model.CustomRouteRule>) -> Unit = {},
+    onToggleLanSharing: () -> Unit = {},
+    onRegenerateLanSharingPassword: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
@@ -124,6 +129,7 @@ fun SettingsScreen(
     var displayRowBounds by remember { mutableStateOf<Rect?>(null) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var logsRowBounds by remember { mutableStateOf<Rect?>(null) }
+    var showCustomRulesDialog by remember { mutableStateOf(false) }
 
     val predictiveBackProgress = remember { mutableFloatStateOf(0f) }
 
@@ -232,6 +238,9 @@ fun SettingsScreen(
                 onToggleTlsFragment = onToggleTlsFragment,
                 onToggleAutoConnect = onToggleAutoConnect,
                 onSelectAutoPingMinutes = onSelectAutoPingMinutes,
+                onToggleLanSharing = onToggleLanSharing,
+                onRegenerateLanSharingPassword = onRegenerateLanSharingPassword,
+                onOpenCustomRules = { showCustomRulesDialog = true },
                 onBack = { activePage = SettingsPage.HUB },
             )
             SettingsPage.HUB -> {
@@ -438,6 +447,17 @@ fun SettingsScreen(
             onApplyRussianPreset = onApplyRussianBypassPreset,
             anchorBoundsInRoot = bypassRowBounds,
             onDismiss = { showBypassDialog = false },
+            perAppMode = settings.perAppMode,
+            onSelectPerAppMode = onSelectPerAppMode,
+            onImportPackages = onImportBypassPackages,
+        )
+    }
+
+    if (showCustomRulesDialog) {
+        com.serenity.vpn.ui.components.CustomRulesDialog(
+            initialRules = settings.customRouteRules,
+            onSave = onSaveCustomRouteRules,
+            onDismiss = { showCustomRulesDialog = false },
         )
     }
 

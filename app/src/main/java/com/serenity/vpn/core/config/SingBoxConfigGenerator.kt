@@ -81,6 +81,21 @@ object SingBoxConfigGenerator {
         return tagMap
     }
 
+    /**
+     * Resolves a safe `detour` outbound tag for [activeRule] if its `chainDetourGroupId`
+     * points to an existing group without introducing a cycle (DAG check).
+     */
+    fun resolveGroupDetourTag(
+        activeRule: com.serenity.vpn.core.model.NodeGroupRule?,
+        allGroups: List<com.serenity.vpn.core.model.NodeGroupRule>,
+    ): String? {
+        val detourId = activeRule?.chainDetourGroupId?.takeIf { it.isNotBlank() } ?: return null
+        if (detourId == activeRule.id) return null
+        if (allGroups.none { it.id == detourId }) return null
+        if (!com.serenity.vpn.core.subgroup.ProxyChainValidator.isAcyclic(allGroups)) return null
+        return detourId
+    }
+
     fun generate(
         settings: AppSettings,
         activeGroupTag: String,
@@ -94,6 +109,7 @@ object SingBoxConfigGenerator {
         includeOnlyActiveGroup: Boolean = false,
         useSingBox115TlsFragment: Boolean = false,
         useSingBox115Stack: Boolean = false,
+        groupDetourTag: String? = null,
     ): String {
         val sourceNodes = if (includeOnlyActiveGroup && activeGroupNodes.isNotEmpty()) {
             val manualMatch = preferredDefaultTag?.let { pref ->
@@ -213,6 +229,7 @@ object SingBoxConfigGenerator {
                             outboundTag = tagMap[node.nodeId] ?: node.tag,
                             tlsFragment = settings.tlsFragmentEnabled,
                             useSingBox115TlsFragment = useSingBox115TlsFragment,
+                            detourTag = groupDetourTag,
                         )
                     }
                 }

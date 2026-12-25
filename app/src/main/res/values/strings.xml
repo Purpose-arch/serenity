@@ -238,4 +238,19 @@
     <string name="settings_strict_route">strict route (kill switch)</string>
     <string name="settings_strict_route_hint">blocks leaks outside vpn; may affect lan or chromecast</string>
     <string name="settings_system_vpn">system always-on vpn</string>
+    <string name="bypass_mode_all">all</string>
+    <string name="bypass_mode_bypass">bypass</string>
+    <string name="bypass_mode_allow">allow only</string>
+    <string name="bypass_show_system">system apps</string>
+    <string name="bypass_export">export</string>
+    <string name="bypass_import">import</string>
+    <string name="custom_rules_title">custom rules</string>
+    <string name="custom_rules_import_clash">import clash</string>
+    <string name="custom_rules_value_hint">domain, cidr or package</string>
+    <string name="custom_rules_invalid">invalid rule or empty clipboard</string>
+    <string name="custom_rules_empty">no custom rules yet</string>
+    <string name="logs_diag_pipeline">device → dns → proxy → site</string>
+    <string name="settings_lan_sharing">share proxy on lan</string>
+    <string name="settings_lan_sharing_hint">socks5 with auth · off by default</string>
+    <string name="settings_lan_regen">new password</string>
 </resources>

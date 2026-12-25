@@ -301,6 +301,33 @@ class SerenityStateHolder(
     fun toggleEndpointIndependentNat() = updateTunnelSetting { it.copy(endpointIndependentNat = !it.endpointIndependentNat) }
     fun toggleStrictRoute() = updateTunnelSetting { it.copy(strictRouteEnabled = !it.strictRouteEnabled) }
     fun setPerAppMode(mode: com.serenity.vpn.core.model.PerAppMode) = updateTunnelSetting { it.copy(perAppMode = mode) }
+    fun setCustomRouteRules(rules: List<com.serenity.vpn.core.model.CustomRouteRule>) =
+        updateTunnelSetting { it.copy(customRouteRules = rules) }
+    fun toggleLanSharing() = updateTunnelSetting { s ->
+        val nextEnabled = !s.lanSharingEnabled
+        val nextUser = s.lanSharingUser.ifBlank { com.serenity.vpn.core.config.LanSharingHelper.DEFAULT_USER }
+        val nextPassword = s.lanSharingPassword.ifBlank {
+            com.serenity.vpn.core.config.LanSharingHelper.generatePassword()
+        }
+        s.copy(
+            lanSharingEnabled = nextEnabled,
+            lanSharingUser = nextUser,
+            lanSharingPassword = nextPassword,
+        )
+    }
+    fun regenerateLanSharingPassword() = updateTunnelSetting { s ->
+        s.copy(
+            lanSharingUser = s.lanSharingUser.ifBlank { com.serenity.vpn.core.config.LanSharingHelper.DEFAULT_USER },
+            lanSharingPassword = com.serenity.vpn.core.config.LanSharingHelper.generatePassword(),
+        )
+    }
+    fun importBypassPackages(packages: Set<String>) {
+        if (packages.isEmpty()) return
+        scope.launch {
+            store.update { snap -> snap.copy(bypassPackages = snap.bypassPackages + packages) }
+            if (_vpnState.value == VpnState.CONNECTED) startVpnService()
+        }
+    }
     fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }
     fun setAutoLatencyCheckMinutes(minutes: Int) = updateSettings { it.copy(autoLatencyCheckMinutes = minutes.coerceAtLeast(0)) }
     fun updateDisplaySettings(display: com.serenity.vpn.core.model.NodeDisplaySettings) =

@@ -226,6 +226,28 @@ internal object SingBoxDnsRuleBuilder {
                     put("ip_is_private", true)
                     put("outbound", "direct")
                 }
+                val sortedCustomRules = com.serenity.vpn.core.rules.CustomRouteRuleEngine.sortByPriority(settings.customRouteRules)
+                for (rule in sortedCustomRules) {
+                    addJsonObject {
+                        when (rule.matchType) {
+                            com.serenity.vpn.core.model.RouteRuleMatchType.DOMAIN ->
+                                putJsonArray("domain") { add(rule.value) }
+                            com.serenity.vpn.core.model.RouteRuleMatchType.DOMAIN_SUFFIX ->
+                                putJsonArray("domain_suffix") { add(rule.value) }
+                            com.serenity.vpn.core.model.RouteRuleMatchType.DOMAIN_KEYWORD ->
+                                putJsonArray("domain_keyword") { add(rule.value) }
+                            com.serenity.vpn.core.model.RouteRuleMatchType.IP_CIDR ->
+                                putJsonArray("ip_cidr") { add(rule.value) }
+                            com.serenity.vpn.core.model.RouteRuleMatchType.PACKAGE_NAME ->
+                                putJsonArray("package_name") { add(rule.value) }
+                        }
+                        when (rule.action) {
+                            com.serenity.vpn.core.model.RouteRuleAction.BLOCK -> put("action", "reject")
+                            com.serenity.vpn.core.model.RouteRuleAction.DIRECT -> put("outbound", "direct")
+                            com.serenity.vpn.core.model.RouteRuleAction.PROXY -> put("outbound", "proxy")
+                        }
+                    }
+                }
                 if (settings.perAppMode == com.serenity.vpn.core.model.PerAppMode.BYPASS && cleanBypassPackages.isNotEmpty()) {
                     addJsonObject {
                         putJsonArray("package_name") {

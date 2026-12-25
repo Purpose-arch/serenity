@@ -1,5 +1,8 @@
 package com.serenity.vpn.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
@@ -26,13 +29,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
+import com.serenity.vpn.core.config.LanSharingHelper
 import com.serenity.vpn.core.model.AppSettings
 import com.serenity.vpn.core.model.Ipv6Mode
 import com.serenity.vpn.core.model.RouteMode
 import com.serenity.vpn.core.model.TunStack
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneTokens
+import com.serenity.vpn.ui.components.DialogMiniActionPill
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.sereneClickable
@@ -56,6 +62,9 @@ internal fun SettingsConnectionPage(
     onSelectAutoPingMinutes: (Int) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleLanSharing: () -> Unit = {},
+    onRegenerateLanSharingPassword: () -> Unit = {},
+    onOpenCustomRules: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
@@ -267,6 +276,90 @@ internal fun SettingsConnectionPage(
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
+            }
+        }
+
+        item(key = "custom_rules_lan") {
+            SettingsCard(title = stringResource(R.string.settings_section_rules)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sereneClickable { onOpenCustomRules() },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.custom_rules_title).lowercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textPrimary,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${settings.customRouteRules.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textSecondary,
+                        )
+                        Icon(
+                            imageVector = SereneIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(SereneTokens.IconInline),
+                        )
+                    }
+                }
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_lan_sharing), settings.lanSharingEnabled) {
+                    onToggleLanSharing()
+                }
+                Text(
+                    text = stringResource(R.string.settings_lan_sharing_hint).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+                AnimatedVisibility(
+                    visible = settings.lanSharingEnabled &&
+                        settings.lanSharingUser.isNotBlank() &&
+                        settings.lanSharingPassword.isNotBlank(),
+                    enter = expandVertically(SereneMotion.ResizeSpring) +
+                        fadeIn(tween(180, easing = SereneMotion.FluidSheetEase)),
+                    exit = shrinkVertically(SereneMotion.CollapseVerticalTween) +
+                        fadeOut(SereneMotion.ExitFadeTween),
+                ) {
+                    val localIp = remember(settings.lanSharingEnabled) {
+                        LanSharingHelper.getLocalIpv4Address() ?: "0.0.0.0"
+                    }
+                    val credsSummary = "$localIp:${settings.lanSharingPort} · ${settings.lanSharingUser}:${settings.lanSharingPassword}"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = credsSummary,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DialogMiniActionPill(
+                                label = stringResource(R.string.action_copy).lowercase(),
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("serenity_lan_socks5", credsSummary))
+                                },
+                            )
+                            DialogMiniActionPill(
+                                label = stringResource(R.string.settings_lan_regen).lowercase(),
+                                accent = palette.accent,
+                                active = true,
+                                onClick = onRegenerateLanSharingPassword,
+                            )
+                        }
+                    }
+                }
             }
         }
 

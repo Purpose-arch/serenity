@@ -155,6 +155,36 @@ fun LogsDialog(
                 }
             }
 
+            val lastErrorLine = remember(entries) {
+                entries.lastOrNull { line ->
+                    line.contains("ERR", ignoreCase = true) ||
+                        line.contains("FAIL", ignoreCase = true) ||
+                        line.contains("CRASH", ignoreCase = true) ||
+                        line.contains("timeout", ignoreCase = true)
+                }
+            }
+            val translatedHint = remember(lastErrorLine) {
+                lastErrorLine?.let { com.serenity.vpn.vpn.CoreErrorTranslator.classify(it) }
+            }
+            val isRu = context.resources.configuration.locales.get(0)?.language == "ru"
+
+            DialogInsetCard(contentPadding = 10.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.logs_diag_pipeline).lowercase(),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = if (translatedHint != null) palette.warning else palette.connected,
+                    )
+                    if (translatedHint != null) {
+                        Text(
+                            text = if (isRu) translatedHint.messageRu else translatedHint.messageEn,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.danger,
+                        )
+                    }
+                }
+            }
+
             DialogInsetCard(
                 contentPadding = 14.dp,
             ) {

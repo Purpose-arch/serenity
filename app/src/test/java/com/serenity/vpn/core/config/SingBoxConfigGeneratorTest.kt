@@ -532,4 +532,74 @@ class SingBoxConfigGeneratorTest {
         assertTrue(enabledJson.contains("\"listen_port\":10808"))
         assertTrue(enabledJson.contains("\"users\":[{\"username\":\"serenity\",\"password\":\"strong-test-password\"}]"))
     }
+
+    @Test
+    fun emitsCustomRouteRulesInPriorityOrderBeforeBuiltInRules() {
+        val nodes = listOf(
+            Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.invalid", 443),
+        )
+        val rules = listOf(
+            com.serenity.vpn.core.model.CustomRouteRule(
+                id = "r1",
+                matchType = com.serenity.vpn.core.model.RouteRuleMatchType.DOMAIN_SUFFIX,
+                value = "proxy.invalid",
+                action = com.serenity.vpn.core.model.RouteRuleAction.PROXY,
+            ),
+            com.serenity.vpn.core.model.CustomRouteRule(
+                id = "r2",
+                matchType = com.serenity.vpn.core.model.RouteRuleMatchType.DOMAIN,
+                value = "direct.invalid",
+                action = com.serenity.vpn.core.model.RouteRuleAction.DIRECT,
+            ),
+            com.serenity.vpn.core.model.CustomRouteRule(
+                id = "r3",
+                matchType = com.serenity.vpn.core.model.RouteRuleMatchType.IP_CIDR,
+                value = "198.51.100.0/24",
+                action = com.serenity.vpn.core.model.RouteRuleAction.BLOCK,
+            ),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(routeMode = RouteMode.RULE, customRouteRules = rules),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+        val blockIdx = json.indexOf("\"198.51.100.0/24\"")
+        val directIdx = json.indexOf("\"direct.invalid\"")
+        val proxyIdx = json.indexOf("\"proxy.invalid\"")
+        val ruSuffixIdx = json.indexOf("\".ru\",\".su\"")
+        assertTrue(blockIdx in 0 until directIdx)
+        assertTrue(directIdx < proxyIdx)
+        assertTrue(proxyIdx < ruSuffixIdx)
+    }
+
+    @Test
+    fun emitsDetourForAcyclicGroupChainAndOmitsOnCycle() {
+        val bridge = com.serenity.vpn.core.model.NodeGroupRule(id = "grp_bridge", name = "bridge")
+        val exit = com.serenity.vpn.core.model.NodeGroupRule(
+            id = "grp_exit",
+            name = "exit",
+            chainDetourGroupId = "grp_bridge",
+        )
+        val validDetour = SingBoxConfigGenerator.resolveGroupDetourTag(exit, listOf(bridge, exit))
+        assertTrue(validDetour == "grp_bridge")
+
+        val cyclicBridge = bridge.copy(chainDetourGroupId = "grp_exit")
+        val cyclicDetour = SingBoxConfigGenerator.resolveGroupDetourTag(exit, listOf(cyclicBridge, exit))
+        assertTrue(cyclicDetour == null)
+
+        val nodes = listOf(
+            Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.invalid", 443),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(),
+            activeGroupTag = "grp_exit",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+            groupDetourTag = validDetour,
+        )
+        assertTrue(json.contains("\"detour\":\"grp_bridge\""))
+    }
 }
