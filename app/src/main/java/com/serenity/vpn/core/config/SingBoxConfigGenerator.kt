@@ -202,6 +202,8 @@ object SingBoxConfigGenerator {
                             add(".local")
                             add(".lan")
                             add(".home.arpa")
+                            add(".in-addr.arpa")
+                            add(".ip6.arpa")
                             add("localhost")
                             add("connectivitycheck.gstatic.com")
                             add("captive.apple.com")
@@ -564,7 +566,8 @@ object SingBoxConfigGenerator {
             if (alpnList.isNotEmpty()) {
                 putJsonArray("alpn") { alpnList.forEach { add(it) } }
             }
-            // In sing-box-lx, fragment and record_fragment apply to both plain TLS and REALITY.
+            // In sing-box-lx 1.14, fragment and record_fragment apply to both plain TLS and REALITY.
+            // TODO(sing-box-1.15): migrate boolean fragment/record_fragment to segment/disorder object when upgrading libbox.aar.
             if (tlsFragment && !isQuic) {
                 put("fragment", true)
                 put("fragment_fallback_delay", "500ms")
