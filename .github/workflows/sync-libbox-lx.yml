@@ -169,12 +169,16 @@ jobs:
         run: |
           cd "${{ runner.temp }}/sing-box-lx"
           go version
+          export PATH="$(go env GOPATH)/bin:${PATH}"
+          if ! command -v gomobile >/dev/null 2>&1; then
+            echo "==> Installing gomobile via make lib_install"
+            make lib_install
+          fi
           if [ -d "./cmd/internal/build_libbox" ]; then
             echo "==> Building via cmd/internal/build_libbox"
             go run ./cmd/internal/build_libbox -target android -platform android/arm64
           elif [ -f "Makefile" ] && grep -q '^lib_android:' Makefile; then
-            echo "==> Building via make lib_install && make lib_android"
-            make lib_install
+            echo "==> Building via make lib_android"
             make lib_android
           else
             echo "ERROR: Neither cmd/internal/build_libbox nor Makefile lib_android target found."
