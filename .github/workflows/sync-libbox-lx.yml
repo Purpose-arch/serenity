@@ -64,12 +64,16 @@ jobs:
           if input_tag:
               target_tag = input_tag
           else:
+              headers = {
+                  "Accept": "application/vnd.github+json",
+                  "User-Agent": "serenity-libbox-sync",
+              }
+              gh_token = os.environ.get("GH_TOKEN", "").strip()
+              if gh_token:
+                  headers["Authorization"] = f"Bearer {gh_token}"
               req = urllib.request.Request(
                   f"https://api.github.com/repos/{repo}/releases?per_page=20",
-                  headers={
-                      "Accept": "application/vnd.github+json",
-                      "User-Agent": "serenity-libbox-sync",
-                  },
+                  headers=headers,
               )
               with urllib.request.urlopen(req, timeout=30) as resp:
                   releases = json.loads(resp.read().decode("utf-8"))
