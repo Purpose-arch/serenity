@@ -49,9 +49,11 @@ import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.CountryFlagBadge
+import com.serenity.vpn.ui.components.SereneAmbientMeshBackground
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneMacOsVpnToggle
 import com.serenity.vpn.ui.components.SereneMotion
+import com.serenity.vpn.ui.components.SereneSwipeDismissPill
 import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.sereneClickable
 import com.serenity.vpn.ui.components.sereneRowSurface
@@ -126,11 +128,16 @@ fun HomeScreen(
         activeLatencyMs > 0 &&
         activeLatencyMs != NodeLatencyTester.TIMEOUT_MS
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = SereneTokens.ScreenPaddingH),
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        SereneAmbientMeshBackground(
+            vpnState = vpnState,
+            accentColor = accentColor,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = SereneTokens.ScreenPaddingH),
+        ) {
         // Top header anchored independently so the toggle stays locked to exact screen center
         Row(
             modifier = Modifier
@@ -312,61 +319,69 @@ fun HomeScreen(
         ) {
             val event = oemKillEvent
             if (event != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .sereneRowSurface(
-                            shape = SereneShapes.Outer,
-                            fillColor = palette.surfaceRow.copy(alpha = 0.94f),
-                            borderColor = palette.warning.copy(alpha = 0.32f),
-                        )
-                        .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                SereneSwipeDismissPill(
+                    onDismiss = {
+                        OemKillDiagnostics.dismissExit(context, event.timestampMs)
+                        oemKillEvent = null
+                    },
                 ) {
-                    Text(
-                        text = stringResource(R.string.oem_kill_banner_title).lowercase(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.warning,
-                        modifier = Modifier.weight(1f).padding(end = SereneTokens.Space12),
-                    )
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .sereneRowSurface(
+                                shape = SereneShapes.Outer,
+                                fillColor = palette.surfaceRow.copy(alpha = 0.94f),
+                                borderColor = palette.warning.copy(alpha = 0.32f),
+                            )
+                            .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stringResource(R.string.oem_kill_banner_action).lowercase(),
+                            text = stringResource(R.string.oem_kill_banner_title).lowercase(),
                             style = MaterialTheme.typography.labelMedium,
-                            color = palette.accent,
-                            modifier = Modifier
-                                .sereneClickable {
-                                    OemKillDiagnostics.openBatteryOptimizationSettings(context)
-                                    OemKillDiagnostics.dismissExit(context, event.timestampMs)
-                                    oemKillEvent = null
-                                }
-                                .padding(horizontal = SereneTokens.Space8, vertical = SereneTokens.Space4),
+                            color = palette.warning,
+                            modifier = Modifier.weight(1f).padding(end = SereneTokens.Space12),
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .sereneClickable {
-                                    OemKillDiagnostics.dismissExit(context, event.timestampMs)
-                                    oemKillEvent = null
-                                },
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            androidx.compose.material3.Icon(
-                                imageVector = com.serenity.vpn.ui.icons.SereneIcons.Plus,
-                                contentDescription = stringResource(R.string.action_cancel),
-                                tint = palette.textSecondary,
+                            Text(
+                                text = stringResource(R.string.oem_kill_banner_action).lowercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.accent,
                                 modifier = Modifier
-                                    .size(16.dp)
-                                    .graphicsLayer { rotationZ = 45f },
+                                    .sereneClickable {
+                                        OemKillDiagnostics.openBatteryOptimizationSettings(context)
+                                        OemKillDiagnostics.dismissExit(context, event.timestampMs)
+                                        oemKillEvent = null
+                                    }
+                                    .padding(horizontal = SereneTokens.Space8, vertical = SereneTokens.Space4),
                             )
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .sereneClickable {
+                                        OemKillDiagnostics.dismissExit(context, event.timestampMs)
+                                        oemKillEvent = null
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                androidx.compose.material3.Icon(
+                                    imageVector = com.serenity.vpn.ui.icons.SereneIcons.Plus,
+                                    contentDescription = stringResource(R.string.action_cancel),
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .graphicsLayer { rotationZ = 45f },
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
         }
     }
 }

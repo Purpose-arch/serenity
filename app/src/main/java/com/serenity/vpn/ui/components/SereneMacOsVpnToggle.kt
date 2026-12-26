@@ -113,11 +113,15 @@ fun SereneMacOsVpnToggle(
     var isDragging by remember { mutableStateOf(false) }
     var dragVelocity by remember { mutableFloatStateOf(0f) }
 
+    val reducedMotion = rememberPrefersReducedMotion()
+
     // Synchronize toggle position whenever VpnState changes externally
-    LaunchedEffect(targetOn, isDragging) {
+    LaunchedEffect(targetOn, isDragging, reducedMotion) {
         if (!isDragging) {
             val target = if (targetOn) 1f else 0f
-            if (fractionAnim.targetValue != target) {
+            if (reducedMotion) {
+                fractionAnim.snapTo(target)
+            } else if (fractionAnim.targetValue != target) {
                 fractionAnim.animateTo(
                     targetValue = target,
                     animationSpec = spring(
@@ -143,7 +147,7 @@ fun SereneMacOsVpnToggle(
     }
 
     // Subtle breathing shimmer while connecting/disconnecting instead of a cheap spinning arc
-    val busyPulse by if (isBusy && isActiveTab) {
+    val busyPulse by if (isBusy && isActiveTab && !reducedMotion) {
         val transition = rememberInfiniteTransition(label = "LiquidToggleBusyPulse")
         transition.animateFloat(
             initialValue = 0.84f,
@@ -180,6 +184,17 @@ fun SereneMacOsVpnToggle(
                     ),
             )
         }
+
+        // PulsingBorder sweep strictly while connecting (zero cost at idle or connected)
+        SerenePulsingBorderHalo(
+            active = isConnecting && isActiveTab,
+            accentColor = accentColor,
+            strokeWidth = 2.dp,
+            cornerRadius = (trackHeight + 8.dp) / 2f,
+            modifier = Modifier
+                .width(trackWidth + 8.dp)
+                .height(trackHeight + 8.dp),
+        )
 
         // Track capsule
         Box(

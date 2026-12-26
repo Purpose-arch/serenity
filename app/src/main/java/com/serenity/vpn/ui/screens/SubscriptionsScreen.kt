@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -64,6 +65,7 @@ import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.SereneHairlineDivider
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SmoothOdometerText
+import com.serenity.vpn.ui.components.rememberPrefersReducedMotion
 import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.SereneGlassTokens
 import com.serenity.vpn.ui.components.sereneClickable
@@ -251,6 +253,9 @@ fun SubscriptionsScreen(
                 val nowSec = remember(subscriptions) { System.currentTimeMillis() / 1000L }
                 val gbFormat = stringResource(R.string.unit_gb)
                 val mbFormat = stringResource(R.string.unit_mb)
+                val reducedMotion = rememberPrefersReducedMotion()
+                var barsEntered by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { barsEntered = true }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
@@ -266,8 +271,8 @@ fun SubscriptionsScreen(
                         (sub.usedBytes.toFloat() / sub.totalBytes.toFloat()).coerceIn(0f, 1f)
                     } else null
                     val animRatio by animateFloatAsState(
-                        targetValue = targetRatio ?: 0f,
-                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 260f),
+                        targetValue = if (barsEntered || reducedMotion) targetRatio ?: 0f else 0f,
+                        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 260f),
                         label = "SubTrafficBar",
                     )
                     val isArmed = armedDeleteId == sub.id

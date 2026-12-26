@@ -30,9 +30,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,8 +48,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -76,7 +82,7 @@ import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ServersScreen(
     nodes: List<Node>,
@@ -100,6 +106,8 @@ fun ServersScreen(
     isActiveTab: Boolean = true,
 ) {
     val palette = LocalSerenePalette.current
+    val haptics = LocalHapticFeedback.current
+    val pullToRefreshState = rememberPullToRefreshState()
     var showEditor by remember { mutableStateOf(false) }
     var editorClosing by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<NodeGroupRule?>(null) }
@@ -497,31 +505,50 @@ fun ServersScreen(
                     },
                 )
             } else {
-                LazyColumn(
-                    state = listState,
+                PullToRefreshBox(
+                    isRefreshing = isTestingLatency,
+                    onRefresh = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onPingNodes(groupNodes)
+                    },
+                    state = pullToRefreshState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = SereneTokens.ScreenPaddingH,
-                        end = SereneTokens.ScreenPaddingH,
-                        top = 4.dp,
-                        bottom = SereneTokens.BottomBarClearance,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
-                ) {
-                    itemsIndexed(visibleNodes, key = { _, node -> node.nodeId }) { index, node ->
-                        ServerNodeRow(
-                            node = node,
-                            isSelected = selectedNodeId == node.nodeId,
-                            itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size),
-                            nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs,
-                            displaySettings = displaySettings,
-                            onSelect = { onSelectNode(node.nodeId) },
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
-                                placementSpec = SereneMotion.PlacementSpring,
-                                fadeOutSpec = tween(150),
-                            ),
+                    indicator = {
+                        PullToRefreshDefaults.Indicator(
+                            state = pullToRefreshState,
+                            isRefreshing = isTestingLatency,
+                            containerColor = palette.surfaceElevated,
+                            color = palette.accent,
+                            modifier = Modifier.align(Alignment.TopCenter),
                         )
+                    },
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = SereneTokens.ScreenPaddingH,
+                            end = SereneTokens.ScreenPaddingH,
+                            top = 4.dp,
+                            bottom = SereneTokens.BottomBarClearance,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
+                    ) {
+                        itemsIndexed(visibleNodes, key = { _, node -> node.nodeId }) { index, node ->
+                            ServerNodeRow(
+                                node = node,
+                                isSelected = selectedNodeId == node.nodeId,
+                                itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size),
+                                nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs,
+                                displaySettings = displaySettings,
+                                onSelect = { onSelectNode(node.nodeId) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
+                                    placementSpec = SereneMotion.PlacementSpring,
+                                    fadeOutSpec = tween(150),
+                                ),
+                            )
+                        }
                     }
                 }
             }
