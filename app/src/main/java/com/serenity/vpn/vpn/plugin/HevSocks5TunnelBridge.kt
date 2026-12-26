@@ -1,6 +1,15 @@
 package com.serenity.vpn.vpn.plugin
 
+import hev.htproxy.TProxyService
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+
+data class HevTunnelStats(
+    val txPackets: Long,
+    val txBytes: Long,
+    val rxPackets: Long,
+    val rxBytes: Long,
+)
 
 /**
  * Lightweight C + lwIP TUN bridge wrapper for `libhev-socks5-tunnel.so` (`P1-02`).
@@ -26,16 +35,65 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
         if (configJson.isBlank()) {
             return Result.failure(IllegalArgumentException("hev-socks5-tunnel config is empty"))
         }
-        running.set(true)
-        return Result.success(Unit)
+        return Result.failure(
+            IllegalStateException("hev-socks5-tunnel requires a TUN file descriptor; use startWithFd()"),
+        )
+    }
+
+    /** Starts `libhev-socks5-tunnel.so` using a YAML config file path and an open TUN [fd]. */
+    fun startWithFd(configPath: String, fd: Int): Result<Unit> {
+        if (!isAvailable) {
+            return Result.failure(IllegalStateException("libhev-socks5-tunnel.so not loaded"))
+        }
+        if (fd < 0) {
+            return Result.failure(IllegalArgumentException("invalid tun fd: $fd"))
+        }
+        val file = File(configPath)
+        if (!file.isFile) {
+            return Result.failure(IllegalArgumentException("hev-socks5-tunnel config file missing: $configPath"))
+        }
+        return runCatching {
+            val started = TProxyService.TProxyStartService(file.absolutePath, fd)
+            if (!started) {
+                error("TProxyStartService returned false")
+            }
+            running.set(true)
+        }
     }
 
     override fun stop(): Result<Unit> {
-        running.set(false)
-        return Result.success(Unit)
+        if (!isAvailable) {
+            running.set(false)
+            return Result.success(Unit)
+        }
+        return runCatching {
+            TProxyService.TProxyStopService()
+        }.also {
+            running.set(false)
+        }
     }
 
-    fun isRunning(): Boolean = running.get()
+    fun getStats(): HevTunnelStats? {
+        if (!isAvailable) return null
+        return runCatching {
+            val raw = TProxyService.TProxyGetStats()
+            if (raw.size >= 4) {
+                HevTunnelStats(
+                    txPackets = raw[0],
+                    txBytes = raw[1],
+                    rxPackets = raw[2],
+                    rxBytes = raw[3],
+                )
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
+    fun isRunning(): Boolean {
+        if (!isAvailable) return running.get()
+        return runCatching { TProxyService.TProxyIsRunning() }.getOrDefault(running.get())
+    }
 
     companion object {
         const val BACKEND_ID = "hev-socks5-tunnel"

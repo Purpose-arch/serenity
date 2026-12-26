@@ -18,3 +18,7 @@
 -keep class go.** { *; }
 -dontwarn io.nekohasekai.libbox.**
 -dontwarn go.**
+
+# Preserve hev-socks5-tunnel JNI bindings
+-keep class hev.htproxy.TProxyService { *; }
+-dontwarn hev.htproxy.**

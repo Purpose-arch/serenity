@@ -133,7 +133,14 @@ if [[ "${DO_SDK36}" == true ]]; then
   done
 
   if [[ -n "${SDKMANAGER}" ]]; then
+    set +o pipefail
     yes | "${SDKMANAGER}" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+    SDK_RC=$?
+    set -o pipefail
+    if [[ "${SDK_RC}" -ne 0 ]]; then
+      echo "    ERROR: sdkmanager exited with ${SDK_RC}"
+      exit "${SDK_RC}"
+    fi
     python3 - << 'PY'
 from pathlib import Path
 p = Path("app/build.gradle.kts")
