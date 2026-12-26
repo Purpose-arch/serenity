@@ -119,20 +119,7 @@ fun <T> SereneLiquidSegmentedControl(
     val animFraction = remember { Animatable(selectedIndex.toFloat()) }
     val pillSpring = remember { spring<Float>(dampingRatio = 0.80f, stiffness = 480f) }
 
-    val progressVisible = progressFraction != null
-    val animatedProgress by animateFloatAsState(
-        targetValue = progressFraction?.coerceIn(0f, 1f) ?: 1f,
-        animationSpec = spring(dampingRatio = 0.90f, stiffness = 220f),
-        label = "SegmentProgressFill",
-    )
-    val progressAlpha by animateFloatAsState(
-        targetValue = if (progressVisible) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (progressVisible) 200 else 420,
-            easing = com.serenity.vpn.ui.components.SereneMotion.FluidSheetEase,
-        ),
-        label = "SegmentProgressAlpha",
-    )
+
 
     val reducedMotion = rememberPrefersReducedMotion()
     LaunchedEffect(selectedIndex, isDragging, reducedMotion) {
@@ -170,34 +157,6 @@ fun <T> SereneLiquidSegmentedControl(
             )
             .clip(SereneShapes.Capsule),
     ) {
-        if (progressAlpha > 0.005f && innerWidthPx > 0) {
-            val totalTrackDp = with(density) { (innerWidthPx.toDp() + 8.dp) }
-            val minCapsuleDp = height
-            val targetFillDp = (totalTrackDp * animatedProgress.coerceIn(0f, 1f))
-                .coerceAtLeast(minCapsuleDp)
-                .coerceAtMost(totalTrackDp)
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { alpha = progressAlpha },
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(targetFillDp)
-                        .fillMaxHeight()
-                        .clip(SereneShapes.Capsule)
-                        .background(
-                            brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                0f to progressColor.copy(alpha = if (palette.isDark) 0.16f else 0.10f),
-                                0.72f to progressColor.copy(alpha = if (palette.isDark) 0.25f else 0.16f),
-                                1f to progressColor.copy(alpha = if (palette.isDark) 0.34f else 0.22f),
-                            ),
-                            shape = SereneShapes.Capsule,
-                        ),
-                )
-            }
-        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()

@@ -369,16 +369,13 @@ fun ServersScreen(
                         active = showFilters || hasActiveFilter,
                         onClick = { showFilters = !showFilters },
                     )
-                    SereneGlassIconButton(
-                        enabled = !isTestingLatency,
+                    SereneRefreshProgressButton(
+                        isTestingLatency = isTestingLatency,
+                        pingProgress = pingProgress,
+                        pullProgress = pullToRefreshState.distanceFraction.coerceIn(0f, 1.35f),
+                        contentDescription = stringResource(R.string.action_refresh),
                         onClick = { onPingNodes(groupNodes) },
-                    ) {
-                        SpinningRefreshIcon(
-                            spinning = isTestingLatency,
-                            contentDescription = stringResource(R.string.action_refresh),
-                            tint = if (isTestingLatency) palette.accent else palette.textPrimary,
-                        )
-                    }
+                    )
                 }
                 SereneGlassIconButton(
                     icon = SereneIcons.Plus,
@@ -396,11 +393,6 @@ fun ServersScreen(
         // owns its top spacing; this prevents Arrangement.spacedBy from removing a full
         // 12dp slot in one frame after shrinkVertically finishes.
         Column(modifier = Modifier.fillMaxWidth()) {
-            val pillProgressFraction = if (isTestingLatency && pingProgress != null && pingProgress.second > 0) {
-                (pingProgress.first.toFloat() / pingProgress.second.toFloat()).coerceIn(0f, 1f)
-            } else {
-                null
-            }
             Box(modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH)) {
                 SereneLiquidSegmentedControl(
                     items = listOf(
@@ -410,8 +402,6 @@ fun ServersScreen(
                     selected = selectionMode,
                     onSelect = onSetSelectionMode,
                     height = SereneTokens.SegmentedHeight,
-                    progressFraction = pillProgressFraction,
-                    progressColor = palette.accent,
                 )
             }
 
@@ -546,6 +536,7 @@ fun ServersScreen(
                                 itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size),
                                 nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs,
                                 displaySettings = displaySettings,
+                                isPending = isTestingLatency && node.nodeId !in liveLatencies,
                                 onSelect = { onSelectNode(node.nodeId) },
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
