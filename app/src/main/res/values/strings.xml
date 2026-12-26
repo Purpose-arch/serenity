@@ -307,4 +307,14 @@
     <string name="webdav_test_ok">connection ok</string>
     <string name="webdav_upload_ok">backup uploaded</string>
     <string name="webdav_download_ok">restored nodes</string>
+    <string name="deeplink_confirm_title">import subscription</string>
+    <string name="deeplink_confirm_hint">verify the source domain before importing</string>
+    <string name="settings_shizuku_title">shizuku (optional)</string>
+    <string name="settings_shizuku_ready">ready</string>
+    <string name="settings_shizuku_perm">grant access</string>
+    <string name="settings_shizuku_not_running">not running</string>
+    <string name="settings_shizuku_missing">not installed</string>
+    <string name="settings_shizuku_protect">allow background</string>
+    <string name="settings_shizuku_diag">check system dns</string>
+    <string name="settings_shizuku_protected_ok">background limits cleared</string>
 </resources>

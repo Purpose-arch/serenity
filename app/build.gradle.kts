@@ -131,8 +131,16 @@ dependencies {
 
 tasks.register("verifyLibboxChecksum") {
     val aarFile = file("libs/libbox.aar")
-    val expectedSha256 = "f5eda3e832048ee614adf8b24282f129089c19c8eca62130f699a6cae765f407"
+    val lockFile = rootProject.file("libbox.lock.json")
+    val expectedSha256 = if (lockFile.exists()) {
+        @Suppress("UNCHECKED_CAST")
+        val parsed = groovy.json.JsonSlurper().parse(lockFile) as Map<String, Any?>
+        parsed["sha256"]?.toString()?.trim().orEmpty()
+    } else {
+        "f5eda3e832048ee614adf8b24282f129089c19c8eca62130f699a6cae765f407"
+    }
     inputs.file(aarFile).optional()
+    inputs.file(lockFile).optional()
     doLast {
         if (!aarFile.exists()) {
             logger.warn("WARNING: libs/libbox.aar not present; skipping checksum verification.")

@@ -24,7 +24,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -398,6 +403,82 @@ internal fun SettingsConnectionPage(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        item(key = "shizuku_section") {
+            val scope = rememberCoroutineScope()
+            var shizukuStatus by remember(context) {
+                mutableStateOf(com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context))
+            }
+            var shizukuNote by remember { mutableStateOf<String?>(null) }
+            val protectedOkMsg = stringResource(R.string.settings_shizuku_protected_ok).lowercase()
+            val statusLabel = when (shizukuStatus) {
+                com.serenity.vpn.vpn.privileged.ShizukuStatus.READY -> stringResource(R.string.settings_shizuku_ready)
+                com.serenity.vpn.vpn.privileged.ShizukuStatus.PERMISSION_REQUIRED -> stringResource(R.string.settings_shizuku_perm)
+                com.serenity.vpn.vpn.privileged.ShizukuStatus.NOT_RUNNING -> stringResource(R.string.settings_shizuku_not_running)
+                com.serenity.vpn.vpn.privileged.ShizukuStatus.NOT_INSTALLED -> stringResource(R.string.settings_shizuku_missing)
+            }.lowercase()
+            SettingsCard(title = stringResource(R.string.settings_shizuku_title)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.READY) {
+                            palette.connected
+                        } else {
+                            palette.textSecondary
+                        },
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.PERMISSION_REQUIRED) {
+                            DialogMiniActionPill(
+                                label = stringResource(R.string.settings_shizuku_perm).lowercase(),
+                                accent = palette.accent,
+                                active = true,
+                                onClick = {
+                                    com.serenity.vpn.vpn.privileged.ShizukuHelper.requestPermission()
+                                    shizukuStatus = com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context)
+                                },
+                            )
+                        } else if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.READY) {
+                            DialogMiniActionPill(
+                                label = stringResource(R.string.settings_shizuku_protect).lowercase(),
+                                accent = palette.connected,
+                                active = true,
+                                onClick = {
+                                    scope.launch {
+                                        com.serenity.vpn.vpn.privileged.ShizukuHelper.applyBackgroundProtection().fold(
+                                            onSuccess = { shizukuNote = protectedOkMsg },
+                                            onFailure = { e -> shizukuNote = e.message?.lowercase() },
+                                        )
+                                    }
+                                },
+                            )
+                            DialogMiniActionPill(
+                                label = stringResource(R.string.settings_shizuku_diag).lowercase(),
+                                onClick = {
+                                    scope.launch {
+                                        com.serenity.vpn.vpn.privileged.ShizukuHelper.querySystemDiag().onSuccess { diag ->
+                                            shizukuNote = "dns=${diag.privateDnsMode} · lockdown=${diag.lockdownVpn}"
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                if (!shizukuNote.isNullOrBlank()) {
+                    Text(
+                        text = shizukuNote.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent,
+                    )
                 }
             }
         }

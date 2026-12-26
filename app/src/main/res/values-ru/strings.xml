@@ -311,4 +311,14 @@
     <string name="webdav_test_ok">соединение ок</string>
     <string name="webdav_upload_ok">бэкап загружен</string>
     <string name="webdav_download_ok">восстановлено нод</string>
+    <string name="deeplink_confirm_title">импорт подписки</string>
+    <string name="deeplink_confirm_hint">проверь домен источника перед импортом</string>
+    <string name="settings_shizuku_title">shizuku (опционально)</string>
+    <string name="settings_shizuku_ready">активен</string>
+    <string name="settings_shizuku_perm">дать доступ</string>
+    <string name="settings_shizuku_not_running">не запущен</string>
+    <string name="settings_shizuku_missing">не установлен</string>
+    <string name="settings_shizuku_protect">защита фона</string>
+    <string name="settings_shizuku_diag">проверить dns системы</string>
+    <string name="settings_shizuku_protected_ok">ограничения фона сняты</string>
 </resources>

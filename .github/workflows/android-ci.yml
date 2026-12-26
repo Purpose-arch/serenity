@@ -26,12 +26,18 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Download verified slim libbox.aar (sing-box 1.14.9-lx.56, arm64-v8a)
+      - name: Download verified slim libbox.aar from libbox.lock.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p app/libs
-          curl -L -f -o app/libs/libbox.aar \
-            "https://github.com/Purpose-arch/serenity/releases/download/libbox-v1.14.9-lx.56-slim-16kb/libbox-1.14.9-lx.56-slim-16kb.aar"
-          echo "f5eda3e832048ee614adf8b24282f129089c19c8eca62130f699a6cae765f407  app/libs/libbox.aar" | sha256sum -c -
+          LIBBOX_TAG="$(python3 -c 'import json; print(json.load(open("libbox.lock.json", encoding="utf-8"))["tag"])')"
+          RELEASE_TAG="$(python3 -c 'import json; print(json.load(open("libbox.lock.json", encoding="utf-8"))["release_tag"])')"
+          ASSET_NAME="$(python3 -c 'import json; print(json.load(open("libbox.lock.json", encoding="utf-8"))["asset_name"])')"
+          EXPECTED_SHA="$(python3 -c 'import json; print(json.load(open("libbox.lock.json", encoding="utf-8"))["sha256"])')"
+          echo "Using Leadaxe/sing-box-lx ${LIBBOX_TAG} (${ASSET_NAME})"
+          gh release download "${RELEASE_TAG}" --pattern "${ASSET_NAME}" --output app/libs/libbox.aar --clobber
+          echo "${EXPECTED_SHA}  app/libs/libbox.aar" | sha256sum -c -
 
       - name: Check 16 KB ELF alignment
         run: python3 scripts/check_16kb_alignment.py app/libs/libbox.aar

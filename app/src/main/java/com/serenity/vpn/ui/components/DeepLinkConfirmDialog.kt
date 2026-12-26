@@ -1,0 +1,97 @@
+package com.serenity.vpn.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.serenity.vpn.R
+import com.serenity.vpn.theme.LocalSerenePalette
+
+/**
+ * Confirmation dialog shown before importing an external `serenity://` deep link (`P5-03`).
+ */
+@Composable
+fun DeepLinkConfirmDialog(
+    title: String,
+    url: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val palette = LocalSerenePalette.current
+    val displayHost = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("")
+
+    SereneMorphDialog(
+        onDismiss = onDismiss,
+        anchorBoundsInRoot = null,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap),
+        ) {
+            Text(
+                text = stringResource(R.string.deeplink_confirm_title).lowercase(),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+            )
+            DialogInsetCard(contentPadding = 12.dp, contentSpacing = 4.dp) {
+                if (title.isNotBlank()) {
+                    Text(
+                        text = title.lowercase(),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.textPrimary,
+                    )
+                }
+                if (displayHost.isNotBlank()) {
+                    Text(
+                        text = displayHost.lowercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent,
+                    )
+                }
+                Text(
+                    text = url,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = palette.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = stringResource(R.string.deeplink_confirm_hint).lowercase(),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.warning,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = SereneDialogTokens.FooterTopGap),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DialogFooterGhostButton(
+                    text = stringResource(R.string.action_cancel).lowercase(),
+                    color = palette.textSecondary,
+                    onClick = { dismissWithMorph() },
+                )
+                DialogFooterPrimaryButton(
+                    text = stringResource(R.string.action_import).lowercase(),
+                    enabled = true,
+                    onClick = { dismissWithMorph { onConfirm() } },
+                )
+            }
+        }
+    }
+}

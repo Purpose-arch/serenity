@@ -35,7 +35,7 @@ class SingBoxConfigGeneratorTest {
             localRulesDir = "/data/user/0/com.serenity.vpn/files/rules",
         )
 
-        assertTrue(json.contains("\"stack\":\"gvisor\""))
+        assertTrue(json.contains("\"stack\":\"mixed\""))
         assertTrue(json.contains("\"level\":\"info\""))
         assertFalse(json.contains("\"independent_cache\""))
         assertTrue(json.contains("\"type\":\"https\",\"server\":\"1.1.1.1\""))
