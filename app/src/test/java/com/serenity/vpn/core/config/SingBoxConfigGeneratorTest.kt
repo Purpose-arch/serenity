@@ -35,7 +35,7 @@ class SingBoxConfigGeneratorTest {
             localRulesDir = "/data/user/0/com.serenity.vpn/files/rules",
         )
 
-        assertTrue(json.contains("\"stack\":\"gvisor\""))
+        assertTrue(json.contains("\"stack\":\"mixed\""))
         assertTrue(json.contains("\"level\":\"info\""))
         assertFalse(json.contains("\"independent_cache\""))
         assertTrue(json.contains("\"type\":\"https\",\"server\":\"1.1.1.1\""))
@@ -306,8 +306,302 @@ class SingBoxConfigGeneratorTest {
             val fakeIpIdx = json.indexOf("\"server\":\"fakeip\"")
             assertTrue(ruDnsIdx >= 0)
             assertTrue(fakeIpIdx > ruDnsIdx)
+            val ptrIdx = json.indexOf("\".in-addr.arpa\",\".ip6.arpa\"")
+            assertTrue(ptrIdx >= 0 && ptrIdx < fakeIpIdx)
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun emitsDisorderFragmentWithoutDeprecatedRecordFragmentForSingBox115() {
+        val nodes = listOf(
+            Node(
+                nodeId = "r1",
+                subscriptionId = "s1",
+                tag = "de_reality",
+                name = "DE Reality",
+                protocol = NodeProtocol.VLESS,
+                transport = "tcp",
+                server = "de.example.com",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "uuid-r",
+                    "security" to "reality",
+                    "pbk" to "pub123",
+                ),
+            ),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(tlsFragmentEnabled = true),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+            useSingBox115TlsFragment = true,
+        )
+
+        assertTrue(json.contains("\"fragment\":\"disorder\""))
+        assertFalse(json.contains("\"fragment\":true"))
+        assertFalse(json.contains("\"record_fragment\""))
+    }
+
+    @Test
+    fun emitsConfiguredTunStackFullConeNatAndStrictRoute() {
+        val nodes = listOf(
+            Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.example.com", 443),
+        )
+        val systemJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(
+                tunStack = com.serenity.vpn.core.model.TunStack.SYSTEM,
+                endpointIndependentNat = true,
+                strictRouteEnabled = true,
+            ),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+        assertTrue(systemJson.contains("\"stack\":\"system\""))
+        assertTrue(systemJson.contains("\"strict_route\":true"))
+        assertTrue(systemJson.contains("\"endpoint_independent_nat\":true"))
+
+        val auto114Json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(tunStack = com.serenity.vpn.core.model.TunStack.AUTO),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+            useSingBox115Stack = false,
+        )
+        assertTrue(auto114Json.contains("\"stack\":\"mixed\""))
+        assertTrue(auto114Json.contains("\"strict_route\":false"))
+        assertFalse(auto114Json.contains("endpoint_independent_nat"))
+
+        val auto115Json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(tunStack = com.serenity.vpn.core.model.TunStack.AUTO),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+            useSingBox115Stack = true,
+        )
+        assertFalse(auto115Json.contains("\"stack\""))
+    }
+
+    @Test
+    fun emitsAnyTlsShadowTlsEchCertPinAndXmux() {
+        val nodes = listOf(
+            Node(
+                nodeId = "a1",
+                subscriptionId = "s1",
+                tag = "any_de",
+                name = "AnyTLS DE",
+                protocol = NodeProtocol.ANYTLS,
+                transport = "",
+                server = "any.invalid",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "secret-any",
+                    "sni" to "any.invalid",
+                    "pcs" to "00:01:02:03:04:05:06:07:08:09:0a:0b:0c:0d:0e:0f:10:11:12:13:14:15:16:17:18:19:1a:1b:1c:1d:1e:1f",
+                    "insecure" to "1",
+                    "ech" to "test-ech-config",
+                ),
+            ),
+            Node(
+                nodeId = "st1",
+                subscriptionId = "s1",
+                tag = "st_nl",
+                name = "ShadowTLS NL",
+                protocol = NodeProtocol.SHADOWTLS,
+                transport = "",
+                server = "st.invalid",
+                port = 8443,
+                rawParams = mapOf("auth" to "st-pass", "version" to "3"),
+            ),
+            Node(
+                nodeId = "xm1",
+                subscriptionId = "s1",
+                tag = "xhttp_xmux",
+                name = "XHTTP XMUX",
+                protocol = NodeProtocol.VLESS,
+                transport = "xhttp",
+                server = "xm.invalid",
+                port = 443,
+                rawParams = mapOf(
+                    "auth" to "uuid-xm",
+                    "type" to "xhttp",
+                    "security" to "tls",
+                    "xmux" to "{\"maxConcurrency\":\"16-32\"}",
+                ),
+            ),
+            Node("awg1", "s1", "awg_fi", "AWG FI", NodeProtocol.AMNEZIAWG, "", "192.0.2.1", 51820),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+
+        assertTrue(json.contains("\"type\":\"anytls\""))
+        assertTrue(json.contains("\"type\":\"shadowtls\""))
+        assertTrue(json.contains("\"version\":3"))
+        assertTrue(json.contains("\"certificate_public_key_sha256\":[\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\"]"))
+        assertFalse(json.contains("\"insecure\":true"))
+        assertTrue(json.contains("\"ech\":{\"enabled\":true,\"config\":[\"test-ech-config\"]}"))
+        assertTrue(json.contains("\"xmux\":{\"maxConcurrency\":\"16-32\"}"))
+        assertFalse(json.contains("\"type\":\"amneziawg\""))
+    }
+
+    @Test
+    fun respectsPerAppModeInRouteRules() {
+        val nodes = listOf(
+            Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.invalid", 443),
+        )
+        val bypassJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(perAppMode = com.serenity.vpn.core.model.PerAppMode.BYPASS),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            bypassPackages = listOf("ru.sberbankmobile"),
+            localRulesDir = "",
+        )
+        assertTrue(bypassJson.contains("\"package_name\":[\"ru.sberbankmobile\"]"))
+
+        val allJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(perAppMode = com.serenity.vpn.core.model.PerAppMode.ALL),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            bypassPackages = listOf("ru.sberbankmobile"),
+            localRulesDir = "",
+        )
+        assertFalse(allJson.contains("\"package_name\""))
+
+        val allowOnlyJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(perAppMode = com.serenity.vpn.core.model.PerAppMode.ALLOW_ONLY),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            bypassPackages = listOf("ru.sberbankmobile"),
+            localRulesDir = "",
+        )
+        assertFalse(allowOnlyJson.contains("\"package_name\""))
+    }
+
+    @Test
+    fun enforcesAuthForOptInLanSharingAndClosesPortsByDefault() {
+        val nodes = listOf(
+            Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.invalid", 443),
+        )
+        val defaultJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+        assertFalse(defaultJson.contains("\"type\":\"socks\""))
+        assertFalse(defaultJson.contains("\"listen\""))
+
+        val noCredsJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(lanSharingEnabled = true, lanSharingUser = "", lanSharingPassword = ""),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+        assertFalse(noCredsJson.contains("\"type\":\"socks\""))
+
+        val enabledJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(
+                lanSharingEnabled = true,
+                lanSharingPort = 10808,
+                lanSharingUser = "serenity",
+                lanSharingPassword = "strong-test-password",
+            ),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+        assertTrue(enabledJson.contains("\"type\":\"socks\""))
+        assertTrue(enabledJson.contains("\"listen_port\":10808"))
+        assertTrue(enabledJson.contains("\"users\":[{\"username\":\"serenity\",\"password\":\"strong-test-password\"}]"))
+    }
+
+    @Test
+    fun emitsCustomRouteRulesInPriorityOrderBeforeBuiltInRules() {
+        val nodes = listOf(
+            Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.invalid", 443),
+        )
+        val rules = listOf(
+            com.serenity.vpn.core.model.CustomRouteRule(
+                id = "r1",
+                matchType = com.serenity.vpn.core.model.RouteRuleMatchType.DOMAIN_SUFFIX,
+                value = "proxy.invalid",
+                action = com.serenity.vpn.core.model.RouteRuleAction.PROXY,
+            ),
+            com.serenity.vpn.core.model.CustomRouteRule(
+                id = "r2",
+                matchType = com.serenity.vpn.core.model.RouteRuleMatchType.DOMAIN,
+                value = "direct.invalid",
+                action = com.serenity.vpn.core.model.RouteRuleAction.DIRECT,
+            ),
+            com.serenity.vpn.core.model.CustomRouteRule(
+                id = "r3",
+                matchType = com.serenity.vpn.core.model.RouteRuleMatchType.IP_CIDR,
+                value = "198.51.100.0/24",
+                action = com.serenity.vpn.core.model.RouteRuleAction.BLOCK,
+            ),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(routeMode = RouteMode.RULE, customRouteRules = rules),
+            activeGroupTag = "grp_auto",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+        )
+        val routeStart = json.indexOf("\"route\":{")
+        val blockIdx = json.indexOf("\"198.51.100.0/24\"", startIndex = routeStart)
+        val directIdx = json.indexOf("\"direct.invalid\"", startIndex = routeStart)
+        val proxyIdx = json.indexOf("\"proxy.invalid\"", startIndex = routeStart)
+        val ruSuffixIdx = json.indexOf("\".ru\",\".su\"", startIndex = routeStart)
+        assertTrue(routeStart >= 0)
+        assertTrue(blockIdx in routeStart until directIdx)
+        assertTrue(directIdx < proxyIdx)
+        assertTrue(proxyIdx < ruSuffixIdx)
+    }
+
+    @Test
+    fun emitsDetourForAcyclicGroupChainAndOmitsOnCycle() {
+        val bridge = com.serenity.vpn.core.model.NodeGroupRule(id = "grp_bridge", name = "bridge")
+        val exit = com.serenity.vpn.core.model.NodeGroupRule(
+            id = "grp_exit",
+            name = "exit",
+            chainDetourGroupId = "grp_bridge",
+        )
+        val validDetour = SingBoxConfigGenerator.resolveGroupDetourTag(exit, listOf(bridge, exit))
+        assertTrue(validDetour == "grp_bridge")
+
+        val cyclicBridge = bridge.copy(chainDetourGroupId = "grp_exit")
+        val cyclicDetour = SingBoxConfigGenerator.resolveGroupDetourTag(exit, listOf(cyclicBridge, exit))
+        assertTrue(cyclicDetour == null)
+
+        val nodes = listOf(
+            Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.invalid", 443),
+        )
+        val json = SingBoxConfigGenerator.generate(
+            settings = AppSettings(),
+            activeGroupTag = "grp_exit",
+            activeGroupNodes = nodes,
+            allNodes = nodes,
+            localRulesDir = "",
+            groupDetourTag = validDetour,
+        )
+        assertTrue(json.contains("\"detour\":\"grp_bridge\""))
     }
 }

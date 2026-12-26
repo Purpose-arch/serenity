@@ -7,7 +7,7 @@
 - **Ядро:** реальный `app/libs/libbox.aar` (`sing-box-lx 1.14.9-lx.56`), работающий в изолированном процессе `:bg` (`SereneVpnService`).
 - **Ленивая загрузка в UI:** `LibboxBridgeLoader.isLibboxPresent()` использует `Class.forName(..., initialize = false)`, поэтому `libbox.so` не загружается в UI-процесс на холодном старте.
 - **Память Go:** задаётся `GOMEMLIMIT=96MiB` перед `Libbox.setup()`.
-- **Платформа:** `compileSdk`/`targetSdk = 35`, `minSdk = 26`, JVM `17`, `arm64-v8a`, `R8` + `shrinkResources`, `useLegacyPackaging = false`, `allowBackup="false"`, `data_extraction_rules.xml` + `full_backup_rules.xml`.
+- **Платформа:** `compileSdk`/`targetSdk = 35`, `minSdk = 26`, JVM `17`, `arm64-v8a`, `R8` + `shrinkResources`, `useLegacyPackaging = true`, `allowBackup="false"`, `data_extraction_rules.xml` + `full_backup_rules.xml`.
 - **Объём кодовой базы:** ~18 000 строк Kotlin (`app/src/main/java`), модульное разделение по пакетам `core/`, `data/`, `theme/`, `ui/`, `vpn/`.
 
 ## Статус по подсистемам

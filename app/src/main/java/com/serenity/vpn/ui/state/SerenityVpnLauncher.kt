@@ -3,15 +3,20 @@ package com.serenity.vpn.ui.state
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import com.serenity.vpn.BuildConfig
+import com.serenity.vpn.core.config.LibboxVersionPolicy
 import com.serenity.vpn.core.config.SingBoxConfigGenerator
+import com.serenity.vpn.core.model.NetworkKind
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeGroupRule
 import com.serenity.vpn.core.model.SelectionMode
+import com.serenity.vpn.core.network.AutoMtuPolicy
 import com.serenity.vpn.core.util.runCatchingNonCancelable
 import com.serenity.vpn.data.RuleSetAssetsInstaller
 import com.serenity.vpn.data.RuleSetUpdater
 import com.serenity.vpn.data.SerenitySnapshot
 import com.serenity.vpn.data.SerenityStore
+import com.serenity.vpn.vpn.ClashApiSocketHelper
 import com.serenity.vpn.vpn.SereneVpnService
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +38,7 @@ internal object SerenityVpnLauncher {
         rule: NodeGroupRule?,
         evalNodes: List<Node>,
         label: String,
+        networkKind: NetworkKind = NetworkKind.OTHER,
     ): Result<Unit> {
         val activeTag = rule?.id ?: "auto_all"
         val rulesDir = File(context.filesDir, "rules").absolutePath
@@ -41,11 +47,24 @@ internal object SerenityVpnLauncher {
         } else {
             null
         }
+        val effectiveMtu = AutoMtuPolicy.resolveEffectiveMtu(
+            baseMtu = snap.settings.tunMtu,
+            networkKind = networkKind,
+            autoCellularMtuEnabled = snap.settings.autoCellularMtuEnabled,
+        )
+        val effectiveSettings = if (effectiveMtu != snap.settings.tunMtu) {
+            snap.settings.copy(tunMtu = effectiveMtu)
+        } else {
+            snap.settings
+        }
+        val groupDetourTag = SingBoxConfigGenerator.resolveGroupDetourTag(rule, snap.groups)
+        val clashApiSocketPath = ClashApiSocketHelper.socketPath(context.filesDir)
         val configNodes = buildConfigNodes(snap, evalNodes)
         val tagByNodeId = SingBoxConfigGenerator.resolveOutboundTags(configNodes, activeTag)
         val nodeIdByTag = tagByNodeId.entries.associate { (id, tag) -> tag to id }
+        val isSingBox115 = LibboxVersionPolicy.isSingBox115OrNewer(BuildConfig.LIBBOX_TAG)
         val configJson = SingBoxConfigGenerator.generate(
-            settings = snap.settings,
+            settings = effectiveSettings,
             activeGroupTag = activeTag,
             activeGroupNodes = evalNodes,
             allNodes = snap.nodes,
@@ -55,12 +74,16 @@ internal object SerenityVpnLauncher {
             urlTestIntervalMinutes = rule?.urlTestIntervalMinutes ?: 5,
             urlTestToleranceMs = rule?.urlTestToleranceMs ?: SingBoxConfigGenerator.DEFAULT_URL_TEST_TOLERANCE_MS,
             includeOnlyActiveGroup = true,
+            groupDetourTag = groupDetourTag,
+            clashApiSocketPath = clashApiSocketPath,
+            useSingBox115TlsFragment = isSingBox115,
+            useSingBox115Stack = isSingBox115,
         )
         store.saveActiveTunnelBundle(
             configJson = configJson,
             activeLabel = label,
             bypassPackages = snap.bypassPackages,
-            mtu = snap.settings.tunMtu,
+            mtu = effectiveMtu,
             activeGroupTag = activeTag,
             nodeIdByTag = nodeIdByTag,
         )

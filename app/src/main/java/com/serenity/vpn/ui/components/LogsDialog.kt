@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,10 +34,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.serenity.vpn.BuildConfig
 import com.serenity.vpn.R
+import com.serenity.vpn.data.PipelineDiagnosticRunner
+import com.serenity.vpn.data.PipelineStep
+import com.serenity.vpn.data.PipelineStepStatus
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.icons.SereneIcons
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Refined diagnostics dialog displaying runtime status and VPN lifecycle log entries
@@ -49,12 +54,16 @@ fun LogsDialog(
     onClear: () -> Unit,
     onDismissStart: () -> Unit = {},
     onDismiss: () -> Unit,
+    onOpenActiveConnections: (() -> Unit)? = null,
 ) {
     val palette = LocalSerenePalette.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var filterErrorsOnly by remember { mutableStateOf(false) }
+    var pipelineSteps by remember { mutableStateOf(PipelineDiagnosticRunner.initialSteps()) }
+    var checkingPipeline by remember { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -151,6 +160,104 @@ fun LogsDialog(
                     DialogMiniActionPill(
                         label = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                         onClick = null,
+                    )
+                }
+            }
+
+            val lastErrorLine = remember(entries) {
+                entries.lastOrNull { line ->
+                    line.contains("ERR", ignoreCase = true) ||
+                        line.contains("FAIL", ignoreCase = true) ||
+                        line.contains("CRASH", ignoreCase = true) ||
+                        line.contains("timeout", ignoreCase = true)
+                }
+            }
+            val translatedHint = remember(lastErrorLine) {
+                lastErrorLine?.let { com.serenity.vpn.vpn.CoreErrorTranslator.classify(it) }
+            }
+            val isRu = context.resources.configuration.locales.get(0)?.language == "ru"
+
+            DialogInsetCard(contentPadding = 10.dp, contentSpacing = 8.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    pipelineSteps.forEach { step ->
+                        val stepLabelRes = when (step.step) {
+                            PipelineStep.DEVICE -> R.string.logs_diag_step_device
+                            PipelineStep.DNS -> R.string.logs_diag_step_dns
+                            PipelineStep.PROXY -> R.string.logs_diag_step_proxy
+                            PipelineStep.SITE -> R.string.logs_diag_step_site
+                        }
+                        val stepColor = when (step.status) {
+                            PipelineStepStatus.OK -> palette.connected
+                            PipelineStepStatus.WARN -> palette.warning
+                            PipelineStepStatus.FAIL -> palette.danger
+                            PipelineStepStatus.CHECKING -> palette.accent
+                            PipelineStepStatus.IDLE -> palette.textSecondary
+                        }
+                        val label = if (step.latencyMs != null && step.status != PipelineStepStatus.CHECKING) {
+                            "${stringResource(stepLabelRes).lowercase()} ${step.latencyMs}ms"
+                        } else {
+                            stringResource(stepLabelRes).lowercase()
+                        }
+                        DialogMiniActionPill(
+                            label = label,
+                            onClick = null,
+                            accent = stepColor,
+                            active = step.status != PipelineStepStatus.IDLE,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DialogMiniActionPill(
+                        label = stringResource(
+                            if (checkingPipeline) R.string.logs_diag_checking else R.string.logs_diag_check,
+                        ).lowercase(),
+                        accent = palette.accent,
+                        active = checkingPipeline,
+                        onClick = {
+                            if (!checkingPipeline) {
+                                checkingPipeline = true
+                                scope.launch {
+                                    pipelineSteps = PipelineDiagnosticRunner.runAll(context) { progress ->
+                                        pipelineSteps = progress
+                                    }
+                                    checkingPipeline = false
+                                }
+                            }
+                        },
+                    )
+                    if (onOpenActiveConnections != null) {
+                        DialogMiniActionPill(
+                            label = stringResource(R.string.logs_open_connections).lowercase(),
+                            accent = palette.textSecondary,
+                            onClick = onOpenActiveConnections,
+                        )
+                    }
+                }
+                val failedStep = pipelineSteps.firstOrNull {
+                    it.status == PipelineStepStatus.FAIL || it.status == PipelineStepStatus.WARN
+                }
+                if (failedStep != null) {
+                    val detail = if (isRu) failedStep.detailRu else failedStep.detailEn
+                    if (detail.isNotBlank()) {
+                        Text(
+                            text = detail.lowercase(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (failedStep.status == PipelineStepStatus.FAIL) palette.danger else palette.warning,
+                        )
+                    }
+                } else if (translatedHint != null) {
+                    Text(
+                        text = if (isRu) translatedHint.messageRu else translatedHint.messageEn,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.danger,
                     )
                 }
             }

@@ -54,6 +54,9 @@ object NodeLatencyTester {
     private const val BASE_CONCURRENCY = 14
     private const val LARGE_POOL_CONCURRENCY = 18
     private const val LARGE_POOL_THRESHOLD = 40
+    // Cap parallel TLS handshakes per SNI to avoid triggering TSPU 120s freeze (>3 parallel attempts / 60s).
+    private const val MAX_PARALLEL_TLS_PER_SNI = 2
+    const val SMART_KEEP_TOP_DEFAULT = 12
     private const val DEFAULT_TIMEOUT_MS = 2200
     private const val VERIFY_TIMEOUT_MS = 2000
     private const val DNS_TIMEOUT_MS = 1800L
@@ -128,6 +131,7 @@ object NodeLatencyTester {
             BASE_CONCURRENCY
         }
         val semaphore = Semaphore(concurrency)
+        val perSniSemaphores = ConcurrentHashMap<String, Semaphore>()
         val results = ConcurrentHashMap<String, Int>(uniqueNodes.size)
         val lastEmitMs = AtomicLong(0L)
         val emitting = AtomicBoolean(false)
@@ -226,7 +230,16 @@ object NodeLatencyTester {
                             semaphore.withPermit {
                                 currentCoroutineContext().ensureActive()
                                 try {
-                                    measureSingleSample(spec, physicalNetwork, timeoutMs)
+                                    if (spec.alwaysVerifyTls) {
+                                        val sniSem = perSniSemaphores.computeIfAbsent(spec.sniHost.lowercase()) {
+                                            Semaphore(MAX_PARALLEL_TLS_PER_SNI)
+                                        }
+                                        sniSem.withPermit {
+                                            measureSingleSample(spec, physicalNetwork, timeoutMs)
+                                        }
+                                    } else {
+                                        measureSingleSample(spec, physicalNetwork, timeoutMs)
+                                    }
                                 } catch (ce: CancellationException) {
                                     throw ce
                                 } catch (_: Throwable) {
@@ -286,7 +299,16 @@ object NodeLatencyTester {
                                         if (attempt > 0) kotlinx.coroutines.delay(SHOOTOUT_GAP_MS)
                                         currentCoroutineContext().ensureActive()
                                         val s = try {
-                                            measureSingleSample(spec, physicalNetwork, VERIFY_TIMEOUT_MS)
+                                            if (spec.alwaysVerifyTls) {
+                                                val sniSem = perSniSemaphores.computeIfAbsent(spec.sniHost.lowercase()) {
+                                                    Semaphore(MAX_PARALLEL_TLS_PER_SNI)
+                                                }
+                                                sniSem.withPermit {
+                                                    measureSingleSample(spec, physicalNetwork, VERIFY_TIMEOUT_MS)
+                                                }
+                                            } else {
+                                                measureSingleSample(spec, physicalNetwork, VERIFY_TIMEOUT_MS)
+                                            }
                                         } catch (ce: CancellationException) {
                                             throw ce
                                         } catch (_: Throwable) {
@@ -616,5 +638,27 @@ object NodeLatencyTester {
         return host.all { ch ->
             ch.isLetterOrDigit() || ch == '.' || ch == '-'
         }
+    }
+
+    /**
+     * Smart Keep Top selector for battery- and DPI-friendly background auto-ping:
+     * keeps up to [maxTop] fastest alive nodes, fills remaining slots with untested nodes,
+     * and skips known-dead (`TIMEOUT_MS`) nodes until a full manual sweep runs.
+     */
+    fun selectSmartKeepTopNodes(
+        nodes: List<Node>,
+        latencyProvider: (Node) -> Int?,
+        maxTop: Int = SMART_KEEP_TOP_DEFAULT,
+    ): List<Node> {
+        val unique = nodes.distinctBy { it.nodeId }
+        if (unique.size <= maxTop) return unique
+        val alive = unique
+            .mapNotNull { n -> latencyProvider(n)?.takeIf { it > 0 }?.let { n to it } }
+            .sortedBy { it.second }
+            .map { it.first }
+        if (alive.size >= maxTop) return alive.take(maxTop)
+        val untested = unique.filter { latencyProvider(it) == null }
+        val combined = (alive + untested).distinctBy { it.nodeId }
+        return if (combined.isNotEmpty()) combined.take(maxTop) else unique.take(maxTop)
     }
 }

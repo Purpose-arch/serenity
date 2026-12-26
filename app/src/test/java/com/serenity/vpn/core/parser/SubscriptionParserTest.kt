@@ -55,4 +55,29 @@ class SubscriptionParserTest {
         assertEquals("cdn.example.com", node.rawParams["sni"])
         assertEquals("20000-20010", node.rawParams["mport"])
     }
+
+    @Test
+    fun parsesExtendedProtocolsAndNormalizesPinnedPeerCertSha256() {
+        val raw = listOf(
+            "anytls://pass@de.invalid:443?sni=de.invalid&pinnedPeerCertSha256=AA:BB&ech=ech1#DE-Any",
+            "awg://priv@fi.invalid:51820?jc=4&jmin=40&jmax=70&s1=15&s2=20#FI-AWG",
+            "naive+https://user:pass@nl.invalid:443#NL-Naive",
+            "naive+quic://user:pass@se.invalid:443#SE-NaiveQ",
+            "mieru://user:pass@pl.invalid:8443#PL-Mieru",
+            "shadowtls://stpass@fr.invalid:443?version=3#FR-ST",
+        ).joinToString("\n")
+        val parsed = SubscriptionParser.parse(raw, subscriptionId = "sub_ext")
+        assertEquals(6, parsed.nodes.size)
+        assertEquals(NodeProtocol.ANYTLS, parsed.nodes[0].protocol)
+        assertEquals("AA:BB", parsed.nodes[0].rawParams["pcs"])
+        assertEquals("ech1", parsed.nodes[0].rawParams["ech"])
+        assertEquals(NodeProtocol.AMNEZIAWG, parsed.nodes[1].protocol)
+        assertEquals("4", parsed.nodes[1].rawParams["jc"])
+        assertEquals(NodeProtocol.NAIVE, parsed.nodes[2].protocol)
+        assertEquals("https", parsed.nodes[2].rawParams["naive_proto"])
+        assertEquals(NodeProtocol.NAIVE, parsed.nodes[3].protocol)
+        assertEquals("quic", parsed.nodes[3].rawParams["naive_proto"])
+        assertEquals(NodeProtocol.MIERU, parsed.nodes[4].protocol)
+        assertEquals(NodeProtocol.SHADOWTLS, parsed.nodes[5].protocol)
+    }
 }

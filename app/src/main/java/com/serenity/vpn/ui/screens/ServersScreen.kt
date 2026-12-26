@@ -93,6 +93,7 @@ fun ServersScreen(
     liveLatencies: Map<String, Int> = emptyMap(),
     pingProgress: Pair<Int, Int>? = null,
     displaySettings: NodeDisplaySettings = NodeDisplaySettings(),
+    coreSelectedNodeId: String? = null,
     isActiveTab: Boolean = true,
 ) {
     val palette = LocalSerenePalette.current
@@ -235,11 +236,14 @@ fun ServersScreen(
         }
     }
 
-    val selectedNode = remember(uniqueNodes, selectionMode, manualNodeId, autoBestNode) {
+    val selectedNode = remember(uniqueNodes, selectionMode, manualNodeId, coreSelectedNodeId, autoBestNode) {
         if (selectionMode == SelectionMode.MANUAL && manualNodeId != null) {
             uniqueNodes.firstOrNull { it.nodeId == manualNodeId }
         } else {
-            autoBestNode
+            val connected = coreSelectedNodeId?.let { id ->
+                uniqueNodes.firstOrNull { it.nodeId == id }
+            }
+            connected ?: autoBestNode
         }
     }
     val selectedNodeId = selectedNode?.nodeId
@@ -345,7 +349,7 @@ fun ServersScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (uniqueNodes.isNotEmpty()) {
-                    val hasActiveFilter = searchQuery.isNotBlank() || sortMode != ServerSortMode.PING || pinnedGroupId != null
+                    val hasActiveFilter = searchQuery.isNotBlank() || sortMode != ServerSortMode.PING
                     Box(
                         modifier = Modifier
                             .size(SereneTokens.IconButtonSize)
@@ -619,6 +623,7 @@ fun ServersScreen(
             initial = editingGroup,
             allNodes = uniqueNodes,
             subscriptions = subscriptions,
+            allGroups = groups,
             anchorBoundsInRoot = if (editingGroup == null) {
                 plusButtonBounds
             } else {

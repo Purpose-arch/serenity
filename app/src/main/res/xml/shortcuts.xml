@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="connect"
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_serenity"
+        android:shortcutShortLabel="@string/shortcut_connect">
+        <intent
+            android:action="com.serenity.vpn.action.CONNECT"
+            android:targetPackage="com.serenity.vpn"
+            android:targetClass="com.serenity.vpn.vpn.AutomationActionActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="disconnect"
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_serenity"
+        android:shortcutShortLabel="@string/shortcut_disconnect">
+        <intent
+            android:action="com.serenity.vpn.action.DISCONNECT"
+            android:targetPackage="com.serenity.vpn"
+            android:targetClass="com.serenity.vpn.vpn.AutomationActionActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="toggle"
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_serenity"
+        android:shortcutShortLabel="@string/shortcut_toggle">
+        <intent
+            android:action="com.serenity.vpn.action.TOGGLE"
+            android:targetPackage="com.serenity.vpn"
+            android:targetClass="com.serenity.vpn.vpn.AutomationActionActivity" />
+    </shortcut>
+</shortcuts>

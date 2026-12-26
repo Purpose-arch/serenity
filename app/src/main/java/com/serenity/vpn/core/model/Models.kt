@@ -34,6 +34,57 @@ enum class Ipv6Mode {
 }
 
 @Serializable
+enum class TunStack {
+    AUTO,
+    SYSTEM,
+    MIXED,
+    GVISOR,
+}
+
+@Serializable
+enum class PerAppMode {
+    ALL,
+    BYPASS,
+    ALLOW_ONLY,
+}
+
+@Serializable
+enum class RouteRuleMatchType {
+    DOMAIN,
+    DOMAIN_SUFFIX,
+    DOMAIN_KEYWORD,
+    IP_CIDR,
+    PACKAGE_NAME,
+}
+
+@Serializable
+enum class RouteRuleAction {
+    PROXY,
+    DIRECT,
+    BLOCK,
+}
+
+@Immutable
+@Serializable
+data class CustomRouteRule(
+    val id: String,
+    val enabled: Boolean = true,
+    val matchType: RouteRuleMatchType,
+    val value: String,
+    val action: RouteRuleAction = RouteRuleAction.PROXY,
+)
+
+@Immutable
+@Serializable
+data class RemoteRuleSet(
+    val id: String,
+    val tag: String,
+    val url: String,
+    val enabled: Boolean = true,
+    val lastUpdatedMs: Long = 0L,
+)
+
+@Serializable
 enum class ThemeMode {
     AUTO,
     DARK,
@@ -70,6 +121,7 @@ enum class NetworkScope {
 enum class SelectionMode {
     AUTO_URLTEST,
     MANUAL,
+    FALLBACK,
 }
 
 @Serializable
@@ -81,6 +133,11 @@ enum class NodeProtocol {
     HYSTERIA2,
     TUIC,
     WIREGUARD,
+    ANYTLS,
+    AMNEZIAWG,
+    SHADOWTLS,
+    NAIVE,
+    MIERU,
 }
 
 @Immutable
@@ -167,6 +224,7 @@ data class NodeGroupRule(
     val rebuildSchedule: DynamicRebuildSchedule = DynamicRebuildSchedule.TWICE_DAILY,
     val dynamicNodeIds: List<String> = emptyList(),
     val lastRebuiltAtMillis: Long = 0L,
+    val chainDetourGroupId: String? = null,
 )
 
 @Immutable
@@ -220,9 +278,20 @@ data class AppSettings(
     val routeMode: RouteMode = RouteMode.RULE,
     val ipv6Mode: Ipv6Mode = Ipv6Mode.PREFER_IPV4,
     val tunMtu: Int = 1400,
+    val autoCellularMtuEnabled: Boolean = true,
     val fakeIpEnabled: Boolean = true,
     val antiQuicEnabled: Boolean = true,
     val tlsFragmentEnabled: Boolean = false,
+    val tunStack: TunStack = TunStack.MIXED,
+    val endpointIndependentNat: Boolean = false,
+    val strictRouteEnabled: Boolean = false,
+    val diagnosticsApiEnabled: Boolean = false,
+    val perAppMode: PerAppMode = PerAppMode.BYPASS,
+    val lanSharingEnabled: Boolean = false,
+    val lanSharingPort: Int = 10808,
+    val lanSharingUser: String = "",
+    val lanSharingPassword: String = "",
+    val customRouteRules: List<CustomRouteRule> = emptyList(),
     val autoConnectOnLaunch: Boolean = false,
     val autoLatencyCheckMinutes: Int = 0,
     val themeMode: ThemeMode = ThemeMode.AUTO,

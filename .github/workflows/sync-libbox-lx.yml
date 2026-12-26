@@ -1,0 +1,316 @@
+name: Sync Slim libbox.aar (Leadaxe/sing-box-lx)
+
+on:
+  schedule:
+    # Check for new Leadaxe/sing-box-lx releases every 6 hours
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional specific sing-box-lx tag (e.g. v1.15.0-lx.1-rc.9). Leave empty for latest release."
+        required: false
+        type: string
+      include_prerelease:
+        description: "Allow pre-release tags when auto-detecting latest"
+        required: false
+        default: false
+        type: boolean
+      force_rebuild:
+        description: "Rebuild even if tag matches libbox.lock.json"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-libbox-lx
+  cancel-in-progress: false
+
+jobs:
+  check-and-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for new Leadaxe/sing-box-lx release
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INCLUDE_PRE: ${{ inputs.include_prerelease || 'false' }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild || 'false' }}
+        run: |
+          python3 - << 'PY'
+          import json
+          import os
+          import urllib.request
+
+          with open("libbox.lock.json", "r", encoding="utf-8") as f:
+              lock = json.load(f)
+
+          current_tag = lock["tag"]
+          repo = lock.get("repo", "Leadaxe/sing-box-lx")
+          input_tag = os.environ.get("INPUT_TAG", "").strip()
+          include_pre = os.environ.get("INCLUDE_PRE", "false").lower() == "true"
+          force = os.environ.get("FORCE_REBUILD", "false").lower() == "true"
+
+          if input_tag:
+              target_tag = input_tag
+          else:
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/releases?per_page=20",
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "User-Agent": "serenity-libbox-sync",
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  releases = json.loads(resp.read().decode("utf-8"))
+              candidates = [
+                  r for r in releases
+                  if not r.get("draft", False) and (include_pre or not r.get("prerelease", False))
+              ]
+              if not candidates:
+                  raise SystemExit("No matching releases found for " + repo)
+              target_tag = candidates[0]["tag_name"]
+
+          ver = target_tag.lstrip("v")
+          release_tag = f"libbox-{target_tag}-slim-16kb"
+          asset_name = f"libbox-{ver}-slim-16kb.aar"
+          should_build = force or (target_tag != current_tag)
+
+          print(f"current_tag={current_tag}")
+          print(f"target_tag={target_tag}")
+          print(f"should_build={should_build}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"current_tag={current_tag}\n")
+              out.write(f"target_tag={target_tag}\n")
+              out.write(f"release_tag={release_tag}\n")
+              out.write(f"asset_name={asset_name}\n")
+              out.write(f"should_build={'true' if should_build else 'false'}\n")
+          PY
+
+      - name: Summary when already up to date
+        if: steps.check.outputs.should_build != 'true'
+        run: |
+          echo "### libbox.aar already up to date" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Active tag: \`${{ steps.check.outputs.current_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clone Leadaxe/sing-box-lx (${{ steps.check.outputs.target_tag }})
+        id: clone_fork
+        if: steps.check.outputs.should_build == 'true'
+        continue-on-error: true
+        run: |
+          git clone --depth 1 --recurse-submodules --shallow-submodules \
+            --branch "${{ steps.check.outputs.target_tag }}" \
+            https://github.com/Leadaxe/sing-box-lx.git "${{ runner.temp }}/sing-box-lx"
+          cd "${{ runner.temp }}/sing-box-lx"
+          if [ ! -f "submodules/utls/go.mod" ]; then
+            git submodule update --init --recursive --depth 1
+          fi
+          if [ -f "go.version" ]; then
+            GO_VER="$(tr -d '[:space:]' < go.version | sed 's/^go//')"
+          else
+            GO_VER="1.26.x"
+          fi
+          echo "go_version=${GO_VER}" >> "$GITHUB_OUTPUT"
+          echo "Detected fork go.version: ${GO_VER}"
+
+      - name: Set up Go
+        id: setup_go
+        if: steps.check.outputs.should_build == 'true' && steps.clone_fork.outcome == 'success'
+        continue-on-error: true
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.clone_fork.outputs.go_version }}
+          check-latest: true
+
+      - name: Set up JDK 17
+        if: steps.check.outputs.should_build == 'true' && steps.setup_go.outcome == 'success'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android NDK r28
+        id: setup_ndk
+        if: steps.check.outputs.should_build == 'true' && steps.setup_go.outcome == 'success'
+        continue-on-error: true
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          NDK_DIR=""
+          if [ -d "${SDK_ROOT}/ndk" ]; then
+            NDK_DIR="$(find "${SDK_ROOT}/ndk" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)"
+          fi
+          MAJOR=""
+          if [ -n "$NDK_DIR" ]; then
+            MAJOR="$(basename "$NDK_DIR" | cut -d. -f1)"
+          fi
+          if [ -z "$NDK_DIR" ] || [ "${MAJOR:-0}" -lt 28 ]; then
+            echo "Installing NDK 28.0.13004108 via sdkmanager..."
+            yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "ndk;28.0.13004108" >/dev/null
+            NDK_DIR="${SDK_ROOT}/ndk/28.0.13004108"
+          fi
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
+          echo "Using ANDROID_NDK_HOME=${NDK_DIR}"
+
+      - name: Build slim arm64-v8a libbox.aar (16 KB ELF aligned)
+        id: build_aar
+        if: steps.check.outputs.should_build == 'true' && steps.setup_ndk.outcome == 'success'
+        continue-on-error: true
+        env:
+          CGO_ENABLED: "1"
+          CGO_LDFLAGS: "-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+        run: |
+          cd "${{ runner.temp }}/sing-box-lx"
+          go version
+          go run ./cmd/internal/build_libbox -target android -platform android/arm64
+          BUILT_AAR="$(find . -maxdepth 3 -name 'libbox.aar' | head -n 1)"
+          if [ -z "$BUILT_AAR" ] || [ ! -f "$BUILT_AAR" ]; then
+            echo "ERROR: libbox.aar was not produced."
+            exit 1
+          fi
+          mkdir -p "${{ runner.temp }}/dist"
+          cp "$BUILT_AAR" "${{ runner.temp }}/dist/${{ steps.check.outputs.asset_name }}"
+          NEW_SHA="$(sha256sum "${{ runner.temp }}/dist/${{ steps.check.outputs.asset_name }}" | awk '{print $1}')"
+          echo "new_sha256=${NEW_SHA}" >> "$GITHUB_OUTPUT"
+          echo "${NEW_SHA}  ${{ steps.check.outputs.asset_name }}" > "${{ runner.temp }}/dist/SHA256SUMS.txt"
+          ls -lh "${{ runner.temp }}/dist/${{ steps.check.outputs.asset_name }}"
+
+      - name: Verify 16 KB ELF alignment of new AAR
+        id: check_16kb_aar
+        if: steps.check.outputs.should_build == 'true' && steps.build_aar.outcome == 'success'
+        continue-on-error: true
+        run: python3 scripts/check_16kb_alignment.py "${{ runner.temp }}/dist/${{ steps.check.outputs.asset_name }}"
+
+      - name: Setup Gradle
+        if: steps.check.outputs.should_build == 'true' && steps.check_16kb_aar.outcome == 'success'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Stage candidate AAR and temporary lock for verification
+        if: steps.check.outputs.should_build == 'true' && steps.check_16kb_aar.outcome == 'success'
+        run: |
+          mkdir -p app/libs
+          cp "${{ runner.temp }}/dist/${{ steps.check.outputs.asset_name }}" app/libs/libbox.aar
+          cp libbox.lock.json "${{ runner.temp }}/libbox.lock.json.prev"
+          python3 - << 'PY'
+          import json
+          with open("libbox.lock.json", "r", encoding="utf-8") as f:
+              lock = json.load(f)
+          prev = {k: lock[k] for k in ("tag", "release_tag", "asset_name", "sha256") if k in lock}
+          lock["previous"] = prev
+          lock["tag"] = "${{ steps.check.outputs.target_tag }}"
+          lock["release_tag"] = "${{ steps.check.outputs.release_tag }}"
+          lock["asset_name"] = "${{ steps.check.outputs.asset_name }}"
+          lock["sha256"] = "${{ steps.build_aar.outputs.new_sha256 }}"
+          with open("libbox.lock.json", "w", encoding="utf-8") as f:
+              json.dump(lock, f, indent=2)
+              f.write("\n")
+          PY
+
+      - name: Verify Serenity builds, passes tests & lint with candidate AAR
+        id: verify_app
+        if: steps.check.outputs.should_build == 'true' && steps.check_16kb_aar.outcome == 'success'
+        continue-on-error: true
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --no-daemon
+          APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -z "$APK" ]; then
+            echo "ERROR: Release APK not found!"
+            exit 1
+          fi
+          python3 scripts/check_16kb_alignment.py "$APK"
+
+      - name: Promote new libbox.aar (publish release + update libbox.lock.json)
+        id: promote
+        if: steps.check.outputs.should_build == 'true' && steps.verify_app.outcome == 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.check.outputs.release_tag }}
+          name: "libbox slim 16 KB (${{ steps.check.outputs.target_tag }})"
+          body: |
+            Automated slim `arm64-v8a` 16 KB-aligned build of `Leadaxe/sing-box-lx` (`${{ steps.check.outputs.target_tag }}`).
+
+            - SHA-256: `${{ steps.build_aar.outputs.new_sha256 }}`
+            - Previous working tag: `${{ steps.check.outputs.current_tag }}`
+            - Verification passed: `testDebugUnitTest`, `lintDebug`, `assembleRelease`, 16 KB ELF alignment.
+          prerelease: ${{ contains(steps.check.outputs.target_tag, 'rc') || contains(steps.check.outputs.target_tag, 'beta') || contains(steps.check.outputs.target_tag, 'alpha') }}
+          make_latest: "false"
+          files: |
+            ${{ runner.temp }}/dist/${{ steps.check.outputs.asset_name }}
+            ${{ runner.temp }}/dist/SHA256SUMS.txt
+
+      - name: Commit updated libbox.lock.json
+        if: steps.check.outputs.should_build == 'true' && steps.promote.outcome == 'success'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add libbox.lock.json
+          if git diff --cached --quiet; then
+            echo "libbox.lock.json unchanged; nothing to commit."
+            exit 0
+          fi
+          git commit -m "chore(libbox): bump sing-box-lx to ${{ steps.check.outputs.target_tag }} (verified slim 16kb)"
+          git push origin "HEAD:${{ github.ref_name }}"
+          echo "### Updated libbox.aar to \`${{ steps.check.outputs.target_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Previous (rollback target): \`${{ steps.check.outputs.current_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- SHA-256: \`${{ steps.build_aar.outputs.new_sha256 }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Release: \`${{ steps.check.outputs.release_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Rollback lockfile & keep previous working libbox.aar on failure
+        if: >
+          steps.check.outputs.should_build == 'true' &&
+          (
+            steps.clone_fork.outcome == 'failure' ||
+            steps.setup_go.outcome == 'failure' ||
+            steps.setup_ndk.outcome == 'failure' ||
+            steps.build_aar.outcome == 'failure' ||
+            steps.check_16kb_aar.outcome == 'failure' ||
+            steps.verify_app.outcome == 'failure' ||
+            steps.promote.outcome == 'failure'
+          )
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f "${{ runner.temp }}/libbox.lock.json.prev" ]; then
+            cp "${{ runner.temp }}/libbox.lock.json.prev" libbox.lock.json
+          fi
+          {
+            echo "### Rollback kept previous working libbox.aar"
+            echo "- Failed candidate: \`${{ steps.check.outputs.target_tag }}\`"
+            echo "- Kept active: \`${{ steps.check.outputs.current_tag }}\`"
+            echo "- Clone: \`${{ steps.clone_fork.outcome }}\` | Go: \`${{ steps.setup_go.outcome }}\` | NDK: \`${{ steps.setup_ndk.outcome }}\` | Build AAR: \`${{ steps.build_aar.outcome }}\` | 16KB: \`${{ steps.check_16kb_aar.outcome }}\` | App Verify: \`${{ steps.verify_app.outcome }}\` | Release: \`${{ steps.promote.outcome }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          TITLE="libbox-sync: failed to update to ${{ steps.check.outputs.target_tag }} (kept ${{ steps.check.outputs.current_tag }})"
+          BODY=$(cat <<EOF
+          Automatic slim \`libbox.aar\` sync for \`Leadaxe/sing-box-lx\` tag \`${{ steps.check.outputs.target_tag }}\` failed.
+
+          Serenity remains pinned to the previous working version \`${{ steps.check.outputs.current_tag }}\` in \`libbox.lock.json\`.
+
+          - Clone: \`${{ steps.clone_fork.outcome }}\`
+          - Setup Go: \`${{ steps.setup_go.outcome }}\`
+          - Setup NDK: \`${{ steps.setup_ndk.outcome }}\`
+          - Build AAR: \`${{ steps.build_aar.outcome }}\`
+          - 16 KB check: \`${{ steps.check_16kb_aar.outcome }}\`
+          - Serenity build/test/lint: \`${{ steps.verify_app.outcome }}\`
+          - Release publish: \`${{ steps.promote.outcome }}\`
+
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EOF
+          )
+          EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq '.[0].number' 2>/dev/null || true)"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY" || true
+          else
+            gh issue create --title "$TITLE" --body "$BODY" || true
+          fi
+          exit 1

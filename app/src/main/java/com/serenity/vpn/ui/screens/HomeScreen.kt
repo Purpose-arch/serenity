@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
@@ -51,6 +52,7 @@ import com.serenity.vpn.ui.components.SereneMacOsVpnToggle
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.sereneClickable
+import com.serenity.vpn.vpn.OemKillDiagnostics
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -284,6 +286,60 @@ fun HomeScreen(
                     .fillMaxWidth(0.92f)
                     .padding(top = 176.dp),
             )
+        }
+
+        val context = LocalContext.current
+        var oemKillEvent by remember(context, isActiveTab) {
+            mutableStateOf(OemKillDiagnostics.findRecentAbnormalExit(context))
+        }
+        AnimatedVisibility(
+            visible = oemKillEvent != null,
+            enter = fadeIn(tween(240, easing = SereneMotion.ButterEase)),
+            exit = fadeOut(tween(180, easing = SereneMotion.ButterEase)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 112.dp)
+                .fillMaxWidth(),
+        ) {
+            val event = oemKillEvent
+            if (event != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.surfaceSubtle.copy(alpha = 0.92f), SereneShapes.Capsule)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.oem_kill_banner_title).lowercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.warning,
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.oem_kill_banner_action).lowercase(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.accent,
+                            modifier = Modifier.sereneClickable {
+                                OemKillDiagnostics.openBatteryOptimizationSettings(context)
+                                OemKillDiagnostics.dismissExit(context, event.timestampMs)
+                                oemKillEvent = null
+                            },
+                        )
+                        Text(
+                            text = "×",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = palette.textSecondary,
+                            modifier = Modifier.sereneClickable {
+                                OemKillDiagnostics.dismissExit(context, event.timestampMs)
+                                oemKillEvent = null
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }

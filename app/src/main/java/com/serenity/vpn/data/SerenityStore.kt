@@ -80,6 +80,7 @@ class SerenityStore(
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
+        coerceInputValues = true
         encodeDefaults = true
     }
     private val storeFile = File(filesDir, "serenity_state.json")

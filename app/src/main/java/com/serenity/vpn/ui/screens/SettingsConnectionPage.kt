@@ -1,5 +1,10 @@
 package com.serenity.vpn.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -8,24 +13,41 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
+import com.serenity.vpn.core.config.LanSharingHelper
 import com.serenity.vpn.core.model.AppSettings
 import com.serenity.vpn.core.model.Ipv6Mode
 import com.serenity.vpn.core.model.RouteMode
+import com.serenity.vpn.core.model.TunStack
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneTokens
+import com.serenity.vpn.ui.components.DialogMiniActionPill
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
+import com.serenity.vpn.ui.components.sereneClickable
+import com.serenity.vpn.ui.icons.SereneIcons
 
 @Composable
 internal fun SettingsConnectionPage(
@@ -35,6 +57,9 @@ internal fun SettingsConnectionPage(
     onSelectRouteMode: (RouteMode) -> Unit,
     onSelectIpv6Mode: (Ipv6Mode) -> Unit,
     onSelectMtu: (Int) -> Unit,
+    onSelectTunStack: (TunStack) -> Unit,
+    onToggleEndpointIndependentNat: () -> Unit,
+    onToggleStrictRoute: () -> Unit,
     onToggleFakeIp: () -> Unit,
     onToggleAntiQuic: () -> Unit,
     onToggleTlsFragment: () -> Unit,
@@ -42,7 +67,13 @@ internal fun SettingsConnectionPage(
     onSelectAutoPingMinutes: (Int) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleLanSharing: () -> Unit = {},
+    onRegenerateLanSharingPassword: () -> Unit = {},
+    onOpenCustomRules: () -> Unit = {},
+    onToggleAutoCellularMtu: () -> Unit = {},
+    onToggleDiagnosticsApi: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     val palette = LocalSerenePalette.current
 
     val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase()
@@ -75,6 +106,19 @@ internal fun SettingsConnectionPage(
             Ipv6Mode.PREFER_IPV4 to ipv6PreferV4,
             Ipv6Mode.AUTO to ipv6Auto,
             Ipv6Mode.ON to ipv6On,
+        )
+    }
+
+    val stackAuto = stringResource(R.string.settings_tun_stack_auto).lowercase()
+    val stackSystem = stringResource(R.string.settings_tun_stack_system).lowercase()
+    val stackMixed = stringResource(R.string.settings_tun_stack_mixed).lowercase()
+    val stackGvisor = stringResource(R.string.settings_tun_stack_gvisor).lowercase()
+    val tunStackItems = remember(stackAuto, stackSystem, stackMixed, stackGvisor) {
+        listOf(
+            TunStack.AUTO to stackAuto,
+            TunStack.SYSTEM to stackSystem,
+            TunStack.MIXED to stackMixed,
+            TunStack.GVISOR to stackGvisor,
         )
     }
 
@@ -155,6 +199,87 @@ internal fun SettingsConnectionPage(
                     onToggleTlsFragment()
                 }
                 SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_full_cone_nat), settings.endpointIndependentNat) {
+                    onToggleEndpointIndependentNat()
+                }
+                Text(
+                    text = stringResource(R.string.settings_full_cone_nat_hint).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_strict_route), settings.strictRouteEnabled) {
+                    onToggleStrictRoute()
+                }
+                Text(
+                    text = stringResource(R.string.settings_strict_route_hint).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+                SettingsHairlineDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sereneClickable {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_VPN_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    },
+                                )
+                            }
+                        },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_system_vpn).lowercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textPrimary,
+                    )
+                    Icon(
+                        imageVector = SereneIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(SereneTokens.IconInline),
+                    )
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    SettingsHairlineDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .sereneClickable {
+                                com.serenity.vpn.vpn.TileRequestHelper.requestAddTile(context)
+                            },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_add_tile).lowercase(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.textPrimary,
+                        )
+                        Icon(
+                            imageVector = SereneIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(SereneTokens.IconInline),
+                        )
+                    }
+                }
+                SettingsHairlineDivider()
+                Text(
+                    text = stringResource(R.string.settings_tun_stack).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+                AdaptiveSegmentedControl(
+                    items = tunStackItems,
+                    selected = settings.tunStack,
+                    onSelect = onSelectTunStack,
+                    height = SereneTokens.SegmentedCompactHeight,
+                )
                 Text(
                     text = stringResource(R.string.settings_ipv6).lowercase(),
                     style = MaterialTheme.typography.labelMedium,
@@ -177,11 +302,184 @@ internal fun SettingsConnectionPage(
                     onSelect = onSelectMtu,
                     height = SereneTokens.SegmentedCompactHeight,
                 )
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_auto_cellular_mtu), settings.autoCellularMtuEnabled) {
+                    onToggleAutoCellularMtu()
+                }
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_diagnostics_api), settings.diagnosticsApiEnabled) {
+                    onToggleDiagnosticsApi()
+                }
+                Text(
+                    text = stringResource(R.string.settings_diagnostics_api_hint).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
                 Text(
                     text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
+            }
+        }
+
+        item(key = "custom_rules_lan") {
+            SettingsCard(title = stringResource(R.string.settings_section_rules)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sereneClickable { onOpenCustomRules() },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.custom_rules_title).lowercase(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textPrimary,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${settings.customRouteRules.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textSecondary,
+                        )
+                        Icon(
+                            imageVector = SereneIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(SereneTokens.IconInline),
+                        )
+                    }
+                }
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_lan_sharing), settings.lanSharingEnabled) {
+                    onToggleLanSharing()
+                }
+                Text(
+                    text = stringResource(R.string.settings_lan_sharing_hint).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                )
+                AnimatedVisibility(
+                    visible = settings.lanSharingEnabled &&
+                        settings.lanSharingUser.isNotBlank() &&
+                        settings.lanSharingPassword.isNotBlank(),
+                    enter = expandVertically(SereneMotion.ResizeSpring) +
+                        fadeIn(tween(180, easing = SereneMotion.FluidSheetEase)),
+                    exit = shrinkVertically(SereneMotion.CollapseVerticalTween) +
+                        fadeOut(SereneMotion.ExitFadeTween),
+                ) {
+                    val localIp = remember(settings.lanSharingEnabled) {
+                        LanSharingHelper.getLocalIpv4Address() ?: "0.0.0.0"
+                    }
+                    val credsSummary = "$localIp:${settings.lanSharingPort} · ${settings.lanSharingUser}:${settings.lanSharingPassword}"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = credsSummary,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DialogMiniActionPill(
+                                label = stringResource(R.string.action_copy).lowercase(),
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("serenity_lan_socks5", credsSummary))
+                                },
+                            )
+                            DialogMiniActionPill(
+                                label = stringResource(R.string.settings_lan_regen).lowercase(),
+                                accent = palette.accent,
+                                active = true,
+                                onClick = onRegenerateLanSharingPassword,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "shizuku_section") {
+            val scope = rememberCoroutineScope()
+            var shizukuStatus by remember(context) {
+                mutableStateOf(com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context))
+            }
+            var shizukuNote by remember { mutableStateOf<String?>(null) }
+            val protectedOkMsg = stringResource(R.string.settings_shizuku_protected_ok).lowercase()
+            val statusLabel = when (shizukuStatus) {
+                com.serenity.vpn.vpn.privileged.ShizukuStatus.READY -> stringResource(R.string.settings_shizuku_ready)
+                com.serenity.vpn.vpn.privileged.ShizukuStatus.PERMISSION_REQUIRED -> stringResource(R.string.settings_shizuku_perm)
+                com.serenity.vpn.vpn.privileged.ShizukuStatus.NOT_RUNNING -> stringResource(R.string.settings_shizuku_not_running)
+                com.serenity.vpn.vpn.privileged.ShizukuStatus.NOT_INSTALLED -> stringResource(R.string.settings_shizuku_missing)
+            }.lowercase()
+            SettingsCard(title = stringResource(R.string.settings_shizuku_title)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.READY) {
+                            palette.connected
+                        } else {
+                            palette.textSecondary
+                        },
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.PERMISSION_REQUIRED) {
+                            DialogMiniActionPill(
+                                label = stringResource(R.string.settings_shizuku_perm).lowercase(),
+                                accent = palette.accent,
+                                active = true,
+                                onClick = {
+                                    com.serenity.vpn.vpn.privileged.ShizukuHelper.requestPermission()
+                                    shizukuStatus = com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context)
+                                },
+                            )
+                        } else if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.READY) {
+                            DialogMiniActionPill(
+                                label = stringResource(R.string.settings_shizuku_protect).lowercase(),
+                                accent = palette.connected,
+                                active = true,
+                                onClick = {
+                                    scope.launch {
+                                        com.serenity.vpn.vpn.privileged.ShizukuHelper.applyBackgroundProtection().fold(
+                                            onSuccess = { shizukuNote = protectedOkMsg },
+                                            onFailure = { e -> shizukuNote = e.message?.lowercase() },
+                                        )
+                                    }
+                                },
+                            )
+                            DialogMiniActionPill(
+                                label = stringResource(R.string.settings_shizuku_diag).lowercase(),
+                                onClick = {
+                                    scope.launch {
+                                        com.serenity.vpn.vpn.privileged.ShizukuHelper.querySystemDiag().onSuccess { diag ->
+                                            shizukuNote = "dns=${diag.privateDnsMode} · lockdown=${diag.lockdownVpn}"
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                if (!shizukuNote.isNullOrBlank()) {
+                    Text(
+                        text = shizukuNote.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent,
+                    )
+                }
             }
         }
 

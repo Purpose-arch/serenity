@@ -97,6 +97,9 @@ fun SettingsScreen(
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectIpv6Mode: (Ipv6Mode) -> Unit,
     onSelectMtu: (Int) -> Unit,
+    onSelectTunStack: (com.serenity.vpn.core.model.TunStack) -> Unit = {},
+    onToggleEndpointIndependentNat: () -> Unit = {},
+    onToggleStrictRoute: () -> Unit = {},
     onToggleFakeIp: () -> Unit,
     onToggleAntiQuic: () -> Unit,
     onToggleTlsFragment: () -> Unit,
@@ -110,6 +113,15 @@ fun SettingsScreen(
     logEntries: List<String> = emptyList(),
     logEntriesFlow: StateFlow<List<String>>? = null,
     onClearLogs: () -> Unit = {},
+    onSelectPerAppMode: (com.serenity.vpn.core.model.PerAppMode) -> Unit = {},
+    onImportBypassPackages: (Set<String>) -> Unit = {},
+    onSaveCustomRouteRules: (List<com.serenity.vpn.core.model.CustomRouteRule>) -> Unit = {},
+    onToggleLanSharing: () -> Unit = {},
+    onRegenerateLanSharingPassword: () -> Unit = {},
+    onExportFullBackup: () -> String = { "" },
+    onImportFullBackup: (String) -> Result<Int> = { Result.success(0) },
+    onToggleAutoCellularMtu: () -> Unit = {},
+    onToggleDiagnosticsApi: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
@@ -121,6 +133,9 @@ fun SettingsScreen(
     var displayRowBounds by remember { mutableStateOf<Rect?>(null) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var logsRowBounds by remember { mutableStateOf<Rect?>(null) }
+    var showActiveConnections by remember { mutableStateOf(false) }
+    var showWebDavDialog by remember { mutableStateOf(false) }
+    var showCustomRulesDialog by remember { mutableStateOf(false) }
 
     val predictiveBackProgress = remember { mutableFloatStateOf(0f) }
 
@@ -221,11 +236,19 @@ fun SettingsScreen(
                 onSelectRouteMode = onSelectRouteMode,
                 onSelectIpv6Mode = onSelectIpv6Mode,
                 onSelectMtu = onSelectMtu,
+                onSelectTunStack = onSelectTunStack,
+                onToggleEndpointIndependentNat = onToggleEndpointIndependentNat,
+                onToggleStrictRoute = onToggleStrictRoute,
                 onToggleFakeIp = onToggleFakeIp,
                 onToggleAntiQuic = onToggleAntiQuic,
                 onToggleTlsFragment = onToggleTlsFragment,
                 onToggleAutoConnect = onToggleAutoConnect,
                 onSelectAutoPingMinutes = onSelectAutoPingMinutes,
+                onToggleLanSharing = onToggleLanSharing,
+                onRegenerateLanSharingPassword = onRegenerateLanSharingPassword,
+                onOpenCustomRules = { showCustomRulesDialog = true },
+                onToggleAutoCellularMtu = onToggleAutoCellularMtu,
+                onToggleDiagnosticsApi = onToggleDiagnosticsApi,
                 onBack = { activePage = SettingsPage.HUB },
             )
             SettingsPage.HUB -> {
@@ -389,8 +412,104 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Diagnostics section
+                    // Diagnostics & Full Backup section
                     item(key = "hub_diagnostics") {
+                        var backupStatus by remember { mutableStateOf<String?>(null) }
+                        var pendingExportPassword by remember { mutableStateOf<String?>(null) }
+                        var showExportPwdDialog by remember { mutableStateOf(false) }
+                        var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
+                        var decryptError by remember { mutableStateOf<String?>(null) }
+                        val exportSavedMsg = stringResource(R.string.backup_exported).lowercase()
+                        val backupErrMsg = stringResource(R.string.backup_error).lowercase()
+                        val wrongPwdMsg = stringResource(R.string.backup_wrong_password).lowercase()
+                        val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+                        ) { uri ->
+                            if (uri != null) {
+                                val ok = runCatching {
+                                    val rawJson = onExportFullBackup()
+                                    val pwd = pendingExportPassword
+                                    val payload = if (!pwd.isNullOrBlank()) {
+                                        com.serenity.vpn.core.backup.EncryptedBackupCrypto.encrypt(rawJson, pwd)
+                                    } else {
+                                        rawJson
+                                    }
+                                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                                        out.write(payload.toByteArray(Charsets.UTF_8))
+                                    } ?: error("no output stream")
+                                }.isSuccess
+                                pendingExportPassword = null
+                                backupStatus = if (ok) exportSavedMsg else backupErrMsg
+                            }
+                        }
+                        val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                        ) { uri ->
+                            if (uri != null) {
+                                val rawRes = runCatching {
+                                    context.contentResolver.openInputStream(uri)?.use { inp ->
+                                        inp.readBytes().toString(Charsets.UTF_8)
+                                    } ?: error("no input stream")
+                                }
+                                rawRes.fold(
+                                    onSuccess = { raw ->
+                                        if (raw.trimStart().startsWith("serenity-backup-v1:")) {
+                                            decryptError = null
+                                            pendingEncryptedImport = raw
+                                        } else {
+                                            val imp = onImportFullBackup(raw)
+                                            backupStatus = imp.fold(
+                                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
+                                                onFailure = { backupErrMsg },
+                                            )
+                                        }
+                                    },
+                                    onFailure = { backupStatus = backupErrMsg },
+                                )
+                            }
+                        }
+                        if (showExportPwdDialog) {
+                            com.serenity.vpn.ui.components.BackupPasswordDialog(
+                                isExport = true,
+                                onDismiss = { showExportPwdDialog = false },
+                                onConfirm = { pwd ->
+                                    pendingExportPassword = pwd
+                                    showExportPwdDialog = false
+                                    val stamp = java.time.LocalDate.now().toString()
+                                    val ext = if (!pwd.isNullOrBlank()) "serenity.bak" else "json"
+                                    exportLauncher.launch("serenity-backup-$stamp.$ext")
+                                },
+                            )
+                        }
+                        if (pendingEncryptedImport != null) {
+                            com.serenity.vpn.ui.components.BackupPasswordDialog(
+                                isExport = false,
+                                errorMessage = decryptError,
+                                onDismiss = {
+                                    pendingEncryptedImport = null
+                                    decryptError = null
+                                },
+                                onConfirm = { pwd ->
+                                    val envelope = pendingEncryptedImport ?: return@BackupPasswordDialog
+                                    val decrypted = com.serenity.vpn.core.backup.EncryptedBackupCrypto.decrypt(
+                                        envelope,
+                                        pwd.orEmpty(),
+                                    )
+                                    decrypted.fold(
+                                        onSuccess = { plain ->
+                                            val imp = onImportFullBackup(plain)
+                                            backupStatus = imp.fold(
+                                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
+                                                onFailure = { backupErrMsg },
+                                            )
+                                            pendingEncryptedImport = null
+                                            decryptError = null
+                                        },
+                                        onFailure = { decryptError = wrongPwdMsg },
+                                    )
+                                },
+                            )
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = stringResource(R.string.settings_section_diagnostics).lowercase(),
@@ -404,6 +523,38 @@ fun SettingsScreen(
                                 onLogsBoundsChanged = { logsRowBounds = it },
                                 onOpenLogs = { showLogsDialog = true },
                             )
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SettingsNavRow(
+                                    icon = SereneIcons.Document,
+                                    label = stringResource(R.string.settings_backup_export),
+                                    shape = SereneShapes.expressiveGroupShape(0, 3),
+                                    onClick = { showExportPwdDialog = true },
+                                )
+                                SettingsNavRow(
+                                    icon = SereneIcons.Document,
+                                    label = stringResource(R.string.settings_backup_import),
+                                    shape = SereneShapes.expressiveGroupShape(1, 3),
+                                    modifier = Modifier.padding(top = SereneTokens.GroupGap),
+                                    onClick = {
+                                        importLauncher.launch(arrayOf("application/json", "*/*"))
+                                    },
+                                )
+                                SettingsNavRow(
+                                    icon = SereneIcons.Refresh,
+                                    label = stringResource(R.string.settings_backup_webdav),
+                                    shape = SereneShapes.expressiveGroupShape(2, 3),
+                                    modifier = Modifier.padding(top = SereneTokens.GroupGap),
+                                    onClick = { showWebDavDialog = true },
+                                )
+                            }
+                            if (backupStatus != null) {
+                                Text(
+                                    text = backupStatus.orEmpty(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.accent,
+                                    modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset + 10.dp),
+                                )
+                            }
                         }
                     }
 
@@ -432,6 +583,17 @@ fun SettingsScreen(
             onApplyRussianPreset = onApplyRussianBypassPreset,
             anchorBoundsInRoot = bypassRowBounds,
             onDismiss = { showBypassDialog = false },
+            perAppMode = settings.perAppMode,
+            onSelectPerAppMode = onSelectPerAppMode,
+            onImportPackages = onImportBypassPackages,
+        )
+    }
+
+    if (showCustomRulesDialog) {
+        com.serenity.vpn.ui.components.CustomRulesDialog(
+            initialRules = settings.customRouteRules,
+            onSave = onSaveCustomRouteRules,
+            onDismiss = { showCustomRulesDialog = false },
         )
     }
 
@@ -447,6 +609,21 @@ fun SettingsScreen(
             anchorBoundsInRoot = logsRowBounds,
             onClear = onClearLogs,
             onDismiss = { showLogsDialog = false },
+            onOpenActiveConnections = { showActiveConnections = true },
+        )
+    }
+
+    if (showActiveConnections) {
+        com.serenity.vpn.ui.components.ActiveConnectionsDialog(
+            onDismiss = { showActiveConnections = false },
+        )
+    }
+
+    if (showWebDavDialog) {
+        com.serenity.vpn.ui.components.WebDavSyncDialog(
+            onExportJson = onExportFullBackup,
+            onImportJson = onImportFullBackup,
+            onDismiss = { showWebDavDialog = false },
         )
     }
 }

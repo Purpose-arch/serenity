@@ -50,10 +50,13 @@ import com.serenity.vpn.core.model.NetworkScope
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeGroupRule
 import com.serenity.vpn.core.model.NodeProtocol
+import com.serenity.vpn.core.model.SelectionMode
 import com.serenity.vpn.core.model.Subscription
 import com.serenity.vpn.core.subgroup.CompiledNodeGroupRule
 import com.serenity.vpn.core.subgroup.CountryDictionary
 import com.serenity.vpn.core.subgroup.NodeGroupEngine
+import com.serenity.vpn.core.subgroup.NodeGroupPresets
+import com.serenity.vpn.core.subgroup.ProxyChainValidator
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.ui.icons.SereneIcons
@@ -70,6 +73,7 @@ fun SubgroupEditorDialog(
     initial: NodeGroupRule?,
     allNodes: List<Node>,
     subscriptions: List<Subscription> = emptyList(),
+    allGroups: List<NodeGroupRule> = emptyList(),
     anchorBoundsInRoot: Rect? = null,
     onDismissStart: (() -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -81,11 +85,20 @@ fun SubgroupEditorDialog(
 
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var groupKind by remember { mutableStateOf(initial?.kind ?: GroupKind.STATIC) }
+    var selectionMode by remember { mutableStateOf(initial?.selectionMode ?: SelectionMode.AUTO_URLTEST) }
+    var chainDetourGroupId by remember { mutableStateOf(initial?.chainDetourGroupId) }
+    var networkScope by remember { mutableStateOf(initial?.networkScope ?: NetworkScope.ALL) }
     var topPercent by remember { mutableIntStateOf(initial?.topPercent ?: 10) }
     var rebuildSchedule by remember {
         mutableStateOf(initial?.rebuildSchedule ?: DynamicRebuildSchedule.TWICE_DAILY)
     }
-    val scope = remember(initial) { initial?.networkScope ?: NetworkScope.ALL }
+    val draftGroupId = remember(initial) { initial?.id ?: "grp_${UUID.randomUUID().toString().take(8)}" }
+    val availableDetourGroups = remember(allGroups, draftGroupId) {
+        allGroups.filter { it.id != draftGroupId }
+    }
+    val hasCycleError = remember(allGroups, draftGroupId, chainDetourGroupId) {
+        !ProxyChainValidator.canSetDetour(allGroups, draftGroupId, chainDetourGroupId)
+    }
     var countryMode by remember {
         mutableStateOf(
             if (initial != null && initial.include.countries.isNotEmpty()) {
@@ -154,7 +167,7 @@ fun SubgroupEditorDialog(
     }
 
     val draftRule = remember(
-        initial, name, groupKind, topPercent, rebuildSchedule, scope,
+        initial, draftGroupId, name, groupKind, selectionMode, chainDetourGroupId, topPercent, rebuildSchedule, networkScope,
         includeCountries, excludeCountries, includeKeywords, excludeKeywords,
         includeRegex, excludeRegex, selectedProtocols, excludedProtocols, selectedSubIds, defaultName,
     ) {
@@ -175,7 +188,9 @@ fun SubgroupEditorDialog(
         val resolvedName = name.trim().lowercase().ifBlank { defaultName }
         initial?.copy(
             name = resolvedName,
-            networkScope = scope,
+            networkScope = networkScope,
+            selectionMode = selectionMode,
+            chainDetourGroupId = chainDetourGroupId,
             include = newInclude,
             exclude = newExclude,
             selectedSubscriptionIds = selectedSubIds.toList(),
@@ -183,9 +198,11 @@ fun SubgroupEditorDialog(
             topPercent = topPercent,
             rebuildSchedule = rebuildSchedule,
         ) ?: NodeGroupRule(
-            id = "grp_${UUID.randomUUID().toString().take(8)}",
+            id = draftGroupId,
             name = resolvedName,
-            networkScope = scope,
+            networkScope = networkScope,
+            selectionMode = selectionMode,
+            chainDetourGroupId = chainDetourGroupId,
             include = newInclude,
             exclude = newExclude,
             selectedSubscriptionIds = selectedSubIds.toList(),
@@ -304,6 +321,30 @@ fun SubgroupEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                SubgroupAdvancedRoutingSection(
+                    selectionMode = selectionMode,
+                    onSelectionModeChange = { selectionMode = it },
+                    chainDetourGroupId = chainDetourGroupId,
+                    availableDetourGroups = availableDetourGroups,
+                    hasCycleError = hasCycleError,
+                    onSelectDetour = { chainDetourGroupId = it },
+                    onApplyWifiPreset = {
+                        val preset = NodeGroupPresets.wifiFastRule(id = draftGroupId)
+                        name = preset.name
+                        networkScope = preset.networkScope
+                        selectionMode = preset.selectionMode
+                        selectedProtocols = preset.include.protocols.toSet()
+                        protocolsExpanded = true
+                    },
+                    onApplyCellularPreset = {
+                        val preset = NodeGroupPresets.cellularAntiDpiRule(id = draftGroupId)
+                        name = preset.name
+                        networkScope = preset.networkScope
+                        selectionMode = preset.selectionMode
+                        selectedProtocols = preset.include.protocols.toSet()
+                        protocolsExpanded = true
+                    },
+                )
                 DynamicGroupSection(
                     visible = groupKind == GroupKind.DYNAMIC_TOP,
                     topPercent = topPercent,
@@ -467,10 +508,12 @@ fun SubgroupEditorDialog(
                 )
                 DialogFooterPrimaryButton(
                     text = stringResource(R.string.action_save).lowercase(),
-                    enabled = true,
+                    enabled = !hasCycleError,
                     onClick = {
-                        val ruleToSave = draftRule
-                        dismissWithMorph { onSave(ruleToSave) }
+                        if (!hasCycleError) {
+                            val ruleToSave = draftRule
+                            dismissWithMorph { onSave(ruleToSave) }
+                        }
                     },
                 )
             }

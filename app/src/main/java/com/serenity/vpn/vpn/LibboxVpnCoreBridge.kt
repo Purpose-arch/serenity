@@ -80,6 +80,7 @@ class LibboxVpnCoreBridge(
     private var logClient: CommandClient? = null
     private val logGeneration = AtomicInteger(0)
     private val lastNetworkResetMs = AtomicLong(0L)
+    private val lastScreenOffElapsedMs = AtomicLong(0L)
     private var tunPfd: ParcelFileDescriptor? = null
     private val interfaceLock = Any()
     @Volatile
@@ -245,6 +246,10 @@ class LibboxVpnCoreBridge(
     }
 
     fun onScreenStateChanged(screenOn: Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!screenOn) {
+            lastScreenOffElapsedMs.set(now)
+        }
         val server = synchronized(lock) { commandServer } ?: return
         executeSafely(controlExecutor) {
             if (synchronized(lock) { commandServer !== server }) return@executeSafely
@@ -253,8 +258,12 @@ class LibboxVpnCoreBridge(
             if (screenOn) {
                 runCatching { server.wakeNow() }
                     .onFailure { Log.w(LOG_TAG, "wakeNow failed: ${it.message}") }
-                runCatching { server.rebindStaleEndpoints() }
-                    .onFailure { Log.w(LOG_TAG, "rebindStaleEndpoints failed: ${it.message}") }
+                val offAt = lastScreenOffElapsedMs.getAndSet(0L)
+                // Avoid tearing down live TCP sockets on brief (<15s) screen unlocks (Android 16/HyperOS Doze mitigation).
+                if (offAt > 0L && now - offAt >= SCREEN_OFF_REBIND_THRESHOLD_MS) {
+                    runCatching { server.rebindStaleEndpoints() }
+                        .onFailure { Log.w(LOG_TAG, "rebindStaleEndpoints failed: ${it.message}") }
+                }
             }
         }
     }
@@ -667,6 +676,7 @@ class LibboxVpnCoreBridge(
         private const val LOG_TAG = "SerenityCore"
         private const val GO_MEM_LIMIT = "96MiB"
         private const val NETWORK_RESET_COOLDOWN_MS = 600L
+        private const val SCREEN_OFF_REBIND_THRESHOLD_MS = 15_000L
         private val INIT_LOCK = Any()
         private val threadSeq = AtomicInteger(0)
 

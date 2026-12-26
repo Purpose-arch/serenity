@@ -1,5 +1,8 @@
 package com.serenity.vpn.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.ApplicationInfo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -43,11 +46,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
+import com.serenity.vpn.core.model.PerAppMode
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 
 private data class InstalledAppItem(
     val packageName: String,
@@ -67,16 +72,31 @@ fun AppBypassDialog(
     onApplyRussianPreset: () -> Unit,
     onDismiss: () -> Unit,
     anchorBoundsInRoot: Rect? = null,
+    perAppMode: PerAppMode = PerAppMode.BYPASS,
+    onSelectPerAppMode: (PerAppMode) -> Unit = {},
+    onImportPackages: (Set<String>) -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
     var query by remember { mutableStateOf("") }
+    var showSystemApps by remember { mutableStateOf(false) }
     val currentLocaleTag = context.resources.configuration.locales.get(0)?.toLanguageTag().orEmpty()
     var apps by remember {
         mutableStateOf(
             synchronized(appCacheLock) {
                 if (cachedAppsLocale == currentLocaleTag) cachedAllApps else null
             },
+        )
+    }
+
+    val modeAllLabel = stringResource(R.string.bypass_mode_all).lowercase()
+    val modeBypassLabel = stringResource(R.string.bypass_mode_bypass).lowercase()
+    val modeAllowLabel = stringResource(R.string.bypass_mode_allow).lowercase()
+    val perAppModeItems = remember(modeAllLabel, modeBypassLabel, modeAllowLabel) {
+        listOf(
+            PerAppMode.ALL to modeAllLabel,
+            PerAppMode.BYPASS to modeBypassLabel,
+            PerAppMode.ALLOW_ONLY to modeAllowLabel,
         )
     }
 
@@ -109,10 +129,10 @@ fun AppBypassDialog(
         apps = loaded
     }
 
-    val filtered = remember(query, apps, selectedPackages) {
+    val filtered = remember(query, apps, selectedPackages, showSystemApps) {
         val current = apps ?: return@remember emptyList()
         val q = query.trim().lowercase()
-        val visible = current.filter { !it.isSystem || it.packageName in selectedPackages }
+        val visible = current.filter { showSystemApps || !it.isSystem || it.packageName in selectedPackages }
         val list = if (q.isEmpty()) visible else visible.filter {
             it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
         }
@@ -161,6 +181,64 @@ fun AppBypassDialog(
                     accent = palette.accent,
                     active = true,
                 )
+            }
+
+            // Per-app mode segmented control (all / bypass / allow only)
+            SereneLiquidSegmentedControl(
+                items = perAppModeItems,
+                selected = perAppMode,
+                onSelect = onSelectPerAppMode,
+                height = 34.dp,
+            )
+
+            // Show system apps toggle + clipboard export/import JSON backup
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.clickable { showSystemApps = !showSystemApps },
+                ) {
+                    SereneGlassCheckbox(
+                        checked = showSystemApps,
+                        onCheckedChange = { showSystemApps = it },
+                    )
+                    Text(
+                        text = stringResource(R.string.bypass_show_system).lowercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DialogMiniActionPill(
+                        label = stringResource(R.string.bypass_export).lowercase(),
+                        onClick = {
+                            val arr = JSONArray().apply { selectedPackages.sorted().forEach { put(it) } }
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("serenity_apps", arr.toString()))
+                        },
+                    )
+                    DialogMiniActionPill(
+                        label = stringResource(R.string.bypass_import).lowercase(),
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val raw = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                            val parsed = runCatching {
+                                val arr = JSONArray(raw.trim())
+                                buildSet {
+                                    for (i in 0 until arr.length()) {
+                                        val pkg = arr.optString(i).trim()
+                                        if (pkg.isNotEmpty() && !pkg.any { it.isWhitespace() }) add(pkg)
+                                    }
+                                }
+                            }.getOrDefault(emptySet())
+                            if (parsed.isNotEmpty()) onImportPackages(parsed)
+                        },
+                    )
+                }
             }
 
             // Sleek lag-free search input matching all other dialogs

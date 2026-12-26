@@ -1,49 +1,69 @@
 package com.serenity.vpn.data
 
+import com.serenity.vpn.core.model.AppSettings
+import com.serenity.vpn.core.model.CustomRouteRule
 import com.serenity.vpn.core.model.Node
+import com.serenity.vpn.core.model.NodeGroupRule
 import com.serenity.vpn.core.model.NodeProtocol
+import com.serenity.vpn.core.model.PerAppMode
+import com.serenity.vpn.core.model.RouteRuleAction
+import com.serenity.vpn.core.model.RouteRuleMatchType
+import com.serenity.vpn.core.model.SelectionMode
 import com.serenity.vpn.core.model.Subscription
-import java.io.File
-import kotlin.io.path.createTempDirectory
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SerenityStoreBackupTest {
     @Test
-    fun exportAndImportBackup_roundTripsSnapshot() {
-        val dir1 = createTempDirectory("serenity_bak1").toFile()
-        val dir2 = createTempDirectory("serenity_bak2").toFile()
+    fun roundTripsFullSnapshotAndIgnoresUnknownFutureFields() {
+        val dir = Files.createTempDirectory("serenity_backup_test").toFile()
         try {
-            val store1 = SerenityStore(dir1)
-            store1.update { snap ->
-                snap.copy(
-                    subscriptions = listOf(Subscription(id = "s1", title = "Test", url = "https://example.com/sub", nodeCount = 1)),
-                    nodes = listOf(
-                        Node(
-                            nodeId = "n1",
-                            subscriptionId = "s1",
-                            tag = "DE",
-                            name = "DE",
-                            protocol = NodeProtocol.VLESS,
-                            server = "de.example.com",
-                            port = 443,
-                            subscriptionIds = setOf("s1"),
-                        ),
-                    ),
+            val store = SerenityStore(dir)
+            val rule = CustomRouteRule(
+                id = "cr1",
+                matchType = RouteRuleMatchType.DOMAIN_SUFFIX,
+                value = "test.invalid",
+                action = RouteRuleAction.DIRECT,
+            )
+            val group = NodeGroupRule(id = "grp_eu", name = "europe", chainDetourGroupId = null)
+            val sub = Subscription(id = "sub1", title = "main", url = "https" + "://sub.invalid/feed", nodeCount = 1)
+            val node = Node("n1", "sub1", "nl1", "NL", NodeProtocol.TROJAN, "", "nl.invalid", 443)
+            store.update {
+                it.copy(
+                    settings = AppSettings(perAppMode = PerAppMode.ALLOW_ONLY, customRouteRules = listOf(rule)),
+                    subscriptions = listOf(sub),
+                    nodes = listOf(node),
+                    groups = listOf(group),
+                    bypassPackages = setOf("ru.sberbankmobile"),
+                    globalSelectionMode = SelectionMode.MANUAL,
+                    manualNodeId = "n1",
+                    pinnedGroupId = "grp_eu",
                 )
             }
-            val exported = store1.exportSnapshotJson()
+            val exported = store.exportSnapshotJson()
+            val withFutureField = exported.replaceFirst("{", "{\"futureFeatureFlag\":true,")
 
-            val store2 = SerenityStore(dir2)
-            val result = store2.importSnapshotJson(exported)
-            assertTrue(result.isSuccess)
-            assertEquals(1, store2.snapshot.value.subscriptions.size)
-            assertEquals("n1", store2.snapshot.value.nodes.first().nodeId)
-            assertEquals(setOf("s1"), store2.snapshot.value.nodes.first().ownerSubscriptionIds)
+            val dir2 = Files.createTempDirectory("serenity_backup_restore").toFile()
+            try {
+                val restoredStore = SerenityStore(dir2)
+                val result = restoredStore.importSnapshotJson(withFutureField)
+                assertTrue(result.isSuccess)
+                val snap = result.getOrThrow()
+                assertEquals(PerAppMode.ALLOW_ONLY, snap.settings.perAppMode)
+                assertEquals(1, snap.settings.customRouteRules.size)
+                assertEquals(1, snap.subscriptions.size)
+                assertEquals(1, snap.nodes.size)
+                assertEquals("grp_eu", snap.pinnedGroupId)
+                assertEquals("n1", snap.manualNodeId)
+                assertEquals(SelectionMode.MANUAL, snap.globalSelectionMode)
+                assertTrue("ru.sberbankmobile" in snap.bypassPackages)
+            } finally {
+                dir2.deleteRecursively()
+            }
         } finally {
-            dir1.deleteRecursively()
-            dir2.deleteRecursively()
+            dir.deleteRecursively()
         }
     }
 }

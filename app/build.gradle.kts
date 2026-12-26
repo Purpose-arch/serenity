@@ -15,8 +15,18 @@ android {
         applicationId = "com.serenity.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 58
-        versionName = "0.3.0-beta.8"
+        versionCode = 64
+        versionName = "0.3.0-beta.14"
+
+        val libboxLockFile = rootProject.file("libbox.lock.json")
+        val libboxTag = if (libboxLockFile.exists()) {
+            @Suppress("UNCHECKED_CAST")
+            val parsed = groovy.json.JsonSlurper().parse(libboxLockFile) as Map<String, Any?>
+            parsed["tag"]?.toString()?.trim().orEmpty().ifEmpty { "unknown" }
+        } else {
+            "unknown"
+        }
+        buildConfigField("String", "LIBBOX_TAG", "\"$libboxTag\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -131,8 +141,16 @@ dependencies {
 
 tasks.register("verifyLibboxChecksum") {
     val aarFile = file("libs/libbox.aar")
-    val expectedSha256 = "d8d5a25143f802bf27d27cc6201973a0ecf07b69af99237277c0fda96ddf9dc2"
+    val lockFile = rootProject.file("libbox.lock.json")
+    val expectedSha256 = if (lockFile.exists()) {
+        @Suppress("UNCHECKED_CAST")
+        val parsed = groovy.json.JsonSlurper().parse(lockFile) as Map<String, Any?>
+        parsed["sha256"]?.toString()?.trim().orEmpty()
+    } else {
+        "f5eda3e832048ee614adf8b24282f129089c19c8eca62130f699a6cae765f407"
+    }
     inputs.file(aarFile).optional()
+    inputs.file(lockFile).optional()
     doLast {
         if (!aarFile.exists()) {
             logger.warn("WARNING: libs/libbox.aar not present; skipping checksum verification.")
