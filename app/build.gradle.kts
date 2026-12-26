@@ -15,8 +15,18 @@ android {
         applicationId = "com.serenity.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 63
-        versionName = "0.3.0-beta.13"
+        versionCode = 64
+        versionName = "0.3.0-beta.14"
+
+        val libboxLockFile = rootProject.file("libbox.lock.json")
+        val libboxTag = if (libboxLockFile.exists()) {
+            @Suppress("UNCHECKED_CAST")
+            val parsed = groovy.json.JsonSlurper().parse(libboxLockFile) as Map<String, Any?>
+            parsed["tag"]?.toString()?.trim().orEmpty().ifEmpty { "unknown" }
+        } else {
+            "unknown"
+        }
+        buildConfigField("String", "LIBBOX_TAG", "\"$libboxTag\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a")

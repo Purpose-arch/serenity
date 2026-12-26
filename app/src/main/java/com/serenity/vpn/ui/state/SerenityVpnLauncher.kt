@@ -3,6 +3,8 @@ package com.serenity.vpn.ui.state
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import com.serenity.vpn.BuildConfig
+import com.serenity.vpn.core.config.LibboxVersionPolicy
 import com.serenity.vpn.core.config.SingBoxConfigGenerator
 import com.serenity.vpn.core.model.NetworkKind
 import com.serenity.vpn.core.model.Node
@@ -60,6 +62,7 @@ internal object SerenityVpnLauncher {
         val configNodes = buildConfigNodes(snap, evalNodes)
         val tagByNodeId = SingBoxConfigGenerator.resolveOutboundTags(configNodes, activeTag)
         val nodeIdByTag = tagByNodeId.entries.associate { (id, tag) -> tag to id }
+        val isSingBox115 = LibboxVersionPolicy.isSingBox115OrNewer(BuildConfig.LIBBOX_TAG)
         val configJson = SingBoxConfigGenerator.generate(
             settings = effectiveSettings,
             activeGroupTag = activeTag,
@@ -73,6 +76,8 @@ internal object SerenityVpnLauncher {
             includeOnlyActiveGroup = true,
             groupDetourTag = groupDetourTag,
             clashApiSocketPath = clashApiSocketPath,
+            useSingBox115TlsFragment = isSingBox115,
+            useSingBox115Stack = isSingBox115,
         )
         store.saveActiveTunnelBundle(
             configJson = configJson,
