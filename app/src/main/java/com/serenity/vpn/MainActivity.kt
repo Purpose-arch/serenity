@@ -372,11 +372,33 @@ private fun SerenityRoot(
         }
     }
 
+    val homeAccentColor by animateColorAsState(
+        targetValue = when {
+            vpnState == VpnState.CONNECTED -> palette.connected
+            vpnState == VpnState.CONNECTING -> palette.accent
+            vpnState == VpnState.ERROR -> palette.warning
+            else -> palette.accent
+        },
+        animationSpec = tween(380, easing = com.serenity.vpn.ui.components.SereneMotion.ButterEase),
+        label = "RootHomeAccentColor",
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(bgColor),
     ) {
+        // Edge-to-edge ambient shader behind status bar & navigation bar (fades out cleanly off Home tab)
+        com.serenity.vpn.ui.components.SereneAmbientMeshBackground(
+            vpnState = vpnState,
+            accentColor = homeAccentColor,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val homeWeight = (1f - kotlin.math.abs(tabPosition.value)).coerceIn(0f, 1f)
+                    alpha = homeWeight
+                },
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()

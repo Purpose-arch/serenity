@@ -49,7 +49,6 @@ import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.CountryFlagBadge
-import com.serenity.vpn.ui.components.SereneAmbientMeshBackground
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneMacOsVpnToggle
 import com.serenity.vpn.ui.components.SereneMotion
@@ -128,16 +127,11 @@ fun HomeScreen(
         activeLatencyMs > 0 &&
         activeLatencyMs != NodeLatencyTester.TIMEOUT_MS
 
-    Box(modifier = modifier.fillMaxSize()) {
-        SereneAmbientMeshBackground(
-            vpnState = vpnState,
-            accentColor = accentColor,
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = SereneTokens.ScreenPaddingH),
-        ) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = SereneTokens.ScreenPaddingH),
+    ) {
         // Top header anchored independently so the toggle stays locked to exact screen center
         Row(
             modifier = Modifier
@@ -381,7 +375,6 @@ fun HomeScreen(
                     }
                 }
             }
-        }
         }
     }
 }

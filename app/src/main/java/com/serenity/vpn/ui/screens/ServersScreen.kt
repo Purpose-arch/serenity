@@ -35,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,6 +72,8 @@ import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneGlassIconButton
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
+import com.serenity.vpn.ui.components.SerenePullToRefreshIndicator
+import com.serenity.vpn.ui.components.rememberSerenePullContentOffsetPx
 import com.serenity.vpn.ui.components.SubgroupEditorDialog
 import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.SereneGlassTokens
@@ -505,6 +506,10 @@ fun ServersScreen(
                     },
                 )
             } else {
+                val listPullOffsetPx = rememberSerenePullContentOffsetPx(
+                    state = pullToRefreshState,
+                    isRefreshing = isTestingLatency,
+                )
                 PullToRefreshBox(
                     isRefreshing = isTestingLatency,
                     onRefresh = {
@@ -514,18 +519,18 @@ fun ServersScreen(
                     state = pullToRefreshState,
                     modifier = Modifier.fillMaxSize(),
                     indicator = {
-                        PullToRefreshDefaults.Indicator(
+                        SerenePullToRefreshIndicator(
                             state = pullToRefreshState,
                             isRefreshing = isTestingLatency,
-                            containerColor = palette.surfaceElevated,
-                            color = palette.accent,
                             modifier = Modifier.align(Alignment.TopCenter),
                         )
                     },
                 ) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { translationY = listPullOffsetPx },
                         contentPadding = PaddingValues(
                             start = SereneTokens.ScreenPaddingH,
                             end = SereneTokens.ScreenPaddingH,
