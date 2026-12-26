@@ -104,7 +104,12 @@ fun CustomRulesDialog(
                     active = true,
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val clip = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                        val clip = cm?.primaryClip
+                            ?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)
+                            ?.coerceToText(context)
+                            ?.toString()
+                            .orEmpty()
                         val imported = CustomRouteRuleEngine.parseClashRules(clip)
                         if (imported.isNotEmpty()) {
                             rules.addAll(imported)
@@ -248,7 +253,10 @@ fun CustomRulesDialog(
                                 tint = palette.danger.copy(alpha = 0.85f),
                                 modifier = Modifier
                                     .size(30.dp)
-                                    .sereneClickable { rules.removeAt(index) }
+                                    .sereneClickable {
+                                        val idx = rules.indexOfFirst { it.id == rule.id }
+                                        if (idx >= 0) rules.removeAt(idx)
+                                    }
                                     .padding(6.dp),
                             )
                         }
@@ -272,8 +280,8 @@ fun CustomRulesDialog(
                     text = stringResource(R.string.action_save).lowercase(),
                     enabled = true,
                     onClick = {
-                        onSave(rules.toList())
-                        dismissWithMorph()
+                        val snapshot = rules.toList()
+                        dismissWithMorph { onSave(snapshot) }
                     },
                 )
             }

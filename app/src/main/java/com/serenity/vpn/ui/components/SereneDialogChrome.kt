@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.theme.LocalSerenePalette
@@ -125,6 +126,7 @@ internal fun DialogInsetTextField(
     trailing: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     val palette = LocalSerenePalette.current
     var focused by remember { mutableStateOf(false) }
@@ -196,6 +198,7 @@ internal fun DialogInsetTextField(
                 cursorBrush = SolidColor(activeAccent),
                 keyboardOptions = keyboardOptions,
                 keyboardActions = keyboardActions,
+                visualTransformation = visualTransformation,
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester)

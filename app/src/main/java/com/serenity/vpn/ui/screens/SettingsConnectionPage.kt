@@ -14,7 +14,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,8 +26,10 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,6 +63,7 @@ import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.sereneClickable
 import com.serenity.vpn.ui.icons.SereneIcons
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsConnectionPage(
     settings: AppSettings,
@@ -229,7 +236,7 @@ internal fun SettingsConnectionPage(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 40.dp)
+                        .defaultMinSize(minHeight = SereneTokens.IconButtonSize)
                         .sereneClickable {
                             runCatching {
                                 context.startActivity(
@@ -259,7 +266,7 @@ internal fun SettingsConnectionPage(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 40.dp)
+                            .defaultMinSize(minHeight = SereneTokens.IconButtonSize)
                             .sereneClickable {
                                 com.serenity.vpn.vpn.TileRequestHelper.requestAddTile(context)
                             },
@@ -321,15 +328,15 @@ internal fun SettingsConnectionPage(
                 ToggleRow(stringResource(R.string.settings_diagnostics_api), settings.diagnosticsApiEnabled) {
                     onToggleDiagnosticsApi()
                 }
-                SettingsHairlineDivider()
-                ToggleRow(stringResource(R.string.settings_hev_tunnel), settings.hevTunnelEnabled) {
-                    onToggleHevTunnel()
-                }
                 Text(
                     text = stringResource(R.string.settings_diagnostics_api_hint).lowercase(),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_hev_tunnel), settings.hevTunnelEnabled) {
+                    onToggleHevTunnel()
+                }
                 Text(
                     text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(),
                     style = MaterialTheme.typography.labelMedium,
@@ -343,7 +350,7 @@ internal fun SettingsConnectionPage(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 40.dp)
+                        .defaultMinSize(minHeight = SereneTokens.IconButtonSize)
                         .sereneClickable { onOpenCustomRules() },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -393,7 +400,13 @@ internal fun SettingsConnectionPage(
                     }
                     val credsSummary = "$localIp:${settings.lanSharingPort} · ${settings.lanSharingUser}:${settings.lanSharingPassword}"
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                palette.surfaceSubtle.copy(alpha = if (palette.isDark) 0.72f else 0.90f),
+                                RoundedCornerShape(com.serenity.vpn.theme.SereneShapes.SmallRadius),
+                            )
+                            .padding(horizontal = SereneTokens.Space12, vertical = SereneTokens.Space8),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -401,7 +414,7 @@ internal fun SettingsConnectionPage(
                             text = credsSummary,
                             style = MaterialTheme.typography.labelMedium,
                             color = palette.textPrimary,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             DialogMiniActionPill(
@@ -467,8 +480,12 @@ internal fun SettingsConnectionPage(
                         } else {
                             palette.textSecondary
                         },
+                        modifier = Modifier.padding(end = SereneTokens.Space8),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.PERMISSION_REQUIRED) {
                             DialogMiniActionPill(
                                 label = stringResource(R.string.settings_shizuku_perm).lowercase(),
@@ -476,7 +493,6 @@ internal fun SettingsConnectionPage(
                                 active = true,
                                 onClick = {
                                     com.serenity.vpn.vpn.privileged.ShizukuHelper.requestPermission()
-                                    shizukuStatus = com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context)
                                 },
                             )
                         } else if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.READY) {
@@ -497,9 +513,14 @@ internal fun SettingsConnectionPage(
                                 label = stringResource(R.string.settings_shizuku_diag).lowercase(),
                                 onClick = {
                                     scope.launch {
-                                        com.serenity.vpn.vpn.privileged.ShizukuHelper.querySystemDiag().onSuccess { diag ->
-                                            shizukuNote = "dns=${diag.privateDnsMode} · lockdown=${diag.lockdownVpn}"
-                                        }
+                                        com.serenity.vpn.vpn.privileged.ShizukuHelper.querySystemDiag().fold(
+                                            onSuccess = { diag ->
+                                                shizukuNote = "dns=${diag.privateDnsMode} · lockdown=${diag.lockdownVpn}"
+                                            },
+                                            onFailure = { e ->
+                                                shizukuNote = e.message?.lowercase()
+                                            },
+                                        )
                                     }
                                 },
                             )

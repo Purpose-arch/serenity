@@ -55,8 +55,10 @@ import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.theme.resolveSerenePalette
 import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.SereneGlassSwitch
+import com.serenity.vpn.ui.components.SereneHairlineDivider
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
+import com.serenity.vpn.ui.components.SereneSectionLabel
 import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.sereneClickable
 import com.serenity.vpn.ui.components.sereneRowSurface
@@ -65,18 +67,12 @@ import com.serenity.vpn.ui.icons.SereneIcons
 
 @Composable
 internal fun SettingsHairlineDivider() {
-    val palette = LocalSerenePalette.current
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(0.6.dp)
-            .background(palette.textSecondary.copy(alpha = 0.14f)),
-    )
+    SereneHairlineDivider()
 }
 
 @Composable
 internal fun SettingsCard(
-    title: String,
+    title: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -85,12 +81,9 @@ internal fun SettingsCard(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = title.lowercase(),
-            style = MaterialTheme.typography.titleSmall,
-            color = palette.textSecondary,
-            modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset + 10.dp),
-        )
+        if (!title.isNullOrBlank()) {
+            SereneSectionLabel(text = title)
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -295,6 +288,7 @@ internal fun SettingsSubPageHeader(
         modifier = modifier
             .fillMaxWidth()
             .height(SereneTokens.HeaderHeight)
+            .padding(horizontal = SereneTokens.HeaderTitleInset)
             .sereneClickable(onClick = onBack),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),

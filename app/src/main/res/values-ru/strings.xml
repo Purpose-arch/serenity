@@ -203,6 +203,7 @@
     <string name="settings_section_connection">подключение</string>
     <string name="settings_section_rules">правила и приложения</string>
     <string name="settings_section_diagnostics">диагностика</string>
+    <string name="settings_section_backup">резервное копирование</string>
     <string name="settings_liquid_glass">liquid glass</string>
     <string name="settings_liquid_glass_desc">стеклянные блики и полупрозрачность</string>
     <string name="settings_back">назад</string>

@@ -57,8 +57,11 @@ import com.serenity.vpn.ui.components.EditSubscriptionDialog
 import android.text.format.DateFormat
 import java.util.Date
 import androidx.compose.ui.platform.LocalContext
+import com.serenity.vpn.ui.components.SereneEmptyStateCard
 import com.serenity.vpn.ui.components.SereneFadingText
+import com.serenity.vpn.ui.components.SereneGlassIconButton
 import com.serenity.vpn.ui.components.SereneGlassPillChip
+import com.serenity.vpn.ui.components.SereneHairlineDivider
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.SmoothRollingText
@@ -142,9 +145,7 @@ fun SubscriptionsScreen(
                 horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SereneGlassPillChip(
-                    label = "qr",
-                    selected = false,
+                SereneGlassIconButton(
                     onClick = {
                         val opts = com.journeyapps.barcodescanner.ScanOptions()
                             .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
@@ -153,27 +154,17 @@ fun SubscriptionsScreen(
                             .setPrompt(context.getString(R.string.qr_scan).lowercase())
                         qrScanLauncher.launch(opts)
                     },
-                )
+                ) {
+                    Text(
+                        text = "qr",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textPrimary,
+                    )
+                }
                 if (hasRefreshable) {
-                    Box(
-                        modifier = Modifier
-                            .size(SereneTokens.IconButtonSize)
-                            .semantics(mergeDescendants = true) { role = Role.Button }
-                            .sereneTactileCapsule(
-                                shape = SereneShapes.Capsule,
-                                pressScale = 1.08f,
-                                glowColor = palette.glow,
-                                glowAlpha = 0.16f,
-                            )
-                            .sereneGlass(
-                                shape = SereneShapes.Capsule,
-                                fillColor = palette.surfaceGlass,
-                                rimTop = palette.rimTop,
-                                rimBottom = palette.rimBottom,
-                                specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
-                            )
-                            .sereneClickable(enabled = !isBusy) { onRefreshAll() },
-                        contentAlignment = Alignment.Center,
+                    SereneGlassIconButton(
+                        enabled = !isBusy,
+                        onClick = onRefreshAll,
                     ) {
                         SpinningRefreshIcon(
                             spinning = isBusy,
@@ -182,38 +173,15 @@ fun SubscriptionsScreen(
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(SereneTokens.IconButtonSize)
-                        .semantics(mergeDescendants = true) { role = Role.Button }
-                        .onGloballyPositioned { coords ->
-                            plusButtonBounds = coords.boundsInRoot()
-                        }
-                        .sereneTactileCapsule(
-                            shape = SereneShapes.Capsule,
-                            pressScale = 1.08f,
-                            glowColor = palette.glow,
-                            glowAlpha = 0.16f,
-                        )
-                        .sereneGlass(
-                            shape = SereneShapes.Capsule,
-                            fillColor = palette.surfaceGlass,
-                            rimTop = palette.rimTop,
-                            rimBottom = palette.rimBottom,
-                            specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
-                        )
-                        .sereneClickable { showAddDialog = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = SereneIcons.Plus,
-                        contentDescription = stringResource(R.string.action_add_sub),
-                        tint = palette.textPrimary,
-                        modifier = Modifier
-                            .size(SereneTokens.IconRow)
-                            .graphicsLayer { rotationZ = plusRotation },
-                    )
-                }
+                SereneGlassIconButton(
+                    icon = SereneIcons.Plus,
+                    contentDescription = stringResource(R.string.action_add_sub),
+                    iconRotationDeg = plusRotation,
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        plusButtonBounds = coords.boundsInRoot()
+                    },
+                    onClick = { showAddDialog = true },
+                )
             }
         }
 
@@ -273,36 +241,12 @@ fun SubscriptionsScreen(
             label = "SubsListOrEmpty",
         ) { isEmpty ->
             if (isEmpty) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = SereneTokens.ScreenPaddingH)
-                        .sereneRowSurface(
-                            shape = SereneShapes.Outer,
-                            fillColor = palette.surfaceRow,
-                            borderColor = palette.rimTop,
-                        )
-                        .padding(SereneTokens.Space24),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                ) {
-                    Icon(
-                        imageVector = SereneIcons.Subscriptions,
-                        contentDescription = null,
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(32.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.subs_empty).lowercase(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.textSecondary,
-                    )
-                    SereneGlassPillChip(
-                        label = stringResource(R.string.action_add_sub).lowercase(),
-                        selected = false,
-                        onClick = { showAddDialog = true },
-                    )
-                }
+                SereneEmptyStateCard(
+                    icon = SereneIcons.Subscriptions,
+                    message = stringResource(R.string.subs_empty),
+                    actionLabel = stringResource(R.string.action_add_sub),
+                    onAction = { showAddDialog = true },
+                )
             } else {
                 val nowSec = remember(subscriptions) { System.currentTimeMillis() / 1000L }
                 val gbFormat = stringResource(R.string.unit_gb)
@@ -433,12 +377,7 @@ fun SubscriptionsScreen(
                             }
                         }
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(0.6.dp)
-                                .background(palette.textSecondary.copy(alpha = 0.14f)),
-                        )
+                        SereneHairlineDivider()
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),

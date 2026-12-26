@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.backup.EncryptedBackupCrypto
@@ -55,7 +58,7 @@ fun WebDavSyncDialog(
     val errWrongPwd = stringResource(R.string.backup_wrong_password).lowercase()
 
     SereneMorphDialog(
-        onDismiss = onDismiss,
+        onDismiss = { if (!busy) onDismiss() },
         anchorBoundsInRoot = null,
     ) {
         Column(
@@ -73,24 +76,39 @@ fun WebDavSyncDialog(
                 onValueChange = { url = it },
                 placeholder = stringResource(R.string.webdav_url_hint).lowercase(),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    autoCorrectEnabled = false,
+                ),
             )
             DialogInsetTextField(
                 value = username,
                 onValueChange = { username = it },
                 placeholder = stringResource(R.string.webdav_user_hint).lowercase(),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             )
             DialogInsetTextField(
                 value = password,
                 onValueChange = { password = it },
                 placeholder = stringResource(R.string.webdav_pass_hint).lowercase(),
                 singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    autoCorrectEnabled = false,
+                ),
             )
             DialogInsetTextField(
                 value = encryptionPassword,
                 onValueChange = { encryptionPassword = it },
                 placeholder = stringResource(R.string.webdav_encrypt_hint).lowercase(),
                 singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    autoCorrectEnabled = false,
+                ),
             )
 
             FlowRow(
@@ -106,7 +124,7 @@ fun WebDavSyncDialog(
                             busy = true
                             statusText = null
                             scope.launch {
-                                val cfg = WebDavConfig(url, username, password)
+                                val cfg = WebDavConfig(url.trim(), username.trim(), password)
                                 WebDavClient.testConnection(cfg).fold(
                                     onSuccess = { code ->
                                         statusIsError = false
@@ -131,7 +149,7 @@ fun WebDavSyncDialog(
                             busy = true
                             statusText = null
                             scope.launch {
-                                val cfg = WebDavConfig(url, username, password)
+                                val cfg = WebDavConfig(url.trim(), username.trim(), password)
                                 val plain = onExportJson()
                                 val payloadRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                                     com.serenity.vpn.core.util.runCatchingNonCancelable {
@@ -174,7 +192,7 @@ fun WebDavSyncDialog(
                             busy = true
                             statusText = null
                             scope.launch {
-                                val cfg = WebDavConfig(url, username, password)
+                                val cfg = WebDavConfig(url.trim(), username.trim(), password)
                                 WebDavClient.downloadBackup(cfg).fold(
                                     onSuccess = { raw ->
                                         val plainRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {

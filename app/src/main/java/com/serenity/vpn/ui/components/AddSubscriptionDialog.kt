@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
 private val BASE64_PAYLOAD_REGEX = Regex("^[A-Za-z0-9+/=_-]{16,}$")
@@ -62,8 +66,9 @@ fun AddSubscriptionDialog(
     anchorBoundsInRoot: Rect? = null,
     onDismissStart: (() -> Unit)? = null,
 ) {
-    val palette = LocalSerenePalette.current
     val context = LocalContext.current
+    val palette = LocalSerenePalette.current
+    val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var payload by remember { mutableStateOf("") }
 
@@ -87,25 +92,29 @@ fun AddSubscriptionDialog(
         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            val content = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(16 * 1024)
-                    var total = 0
-                    while (true) {
-                        val n = stream.read(buf)
-                        if (n < 0) break
-                        total += n
-                        if (total > MAX_IMPORT_FILE_BYTES) return@use null
-                        out.write(buf, 0, n)
-                    }
-                    out.toString(Charsets.UTF_8.name())
+            scope.launch {
+                val content = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(16 * 1024)
+                            var total = 0
+                            while (true) {
+                                val n = stream.read(buf)
+                                if (n < 0) break
+                                total += n
+                                if (total > MAX_IMPORT_FILE_BYTES) return@use null
+                                out.write(buf, 0, n)
+                            }
+                            out.toString(Charsets.UTF_8.name())
+                        }
+                    }.getOrNull()?.trim()
                 }
-            }.getOrNull()?.trim()
-            if (!content.isNullOrEmpty()) {
-                payload = content
-                if (title.isBlank()) {
-                    title = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.').orEmpty()
+                if (!content.isNullOrEmpty()) {
+                    payload = content
+                    if (title.isBlank()) {
+                        title = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.').orEmpty()
+                    }
                 }
             }
         }

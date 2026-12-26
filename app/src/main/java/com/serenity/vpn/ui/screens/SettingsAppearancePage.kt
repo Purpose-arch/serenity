@@ -107,7 +107,7 @@ internal fun SettingsAppearancePage(
         }
 
         item(key = "liquid_glass") {
-            SettingsCard(title = stringResource(R.string.settings_liquid_glass)) {
+            SettingsCard {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

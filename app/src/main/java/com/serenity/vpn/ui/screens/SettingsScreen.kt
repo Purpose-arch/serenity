@@ -38,6 +38,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,14 +71,13 @@ import com.serenity.vpn.ui.components.AppBypassDialog
 import com.serenity.vpn.ui.components.LogsDialog
 import com.serenity.vpn.ui.components.NodeDisplayRulesDialog
 import com.serenity.vpn.ui.components.SereneMotion
-import com.serenity.vpn.ui.components.SmoothRollingText
+import com.serenity.vpn.ui.components.SereneSectionLabel
 import com.serenity.vpn.ui.components.sereneClickable
-import com.serenity.vpn.ui.components.sereneRowSurface
-import com.serenity.vpn.ui.components.sereneTactileCapsule
 import com.serenity.vpn.ui.icons.SereneIcons
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class SettingsPage {
@@ -127,7 +128,9 @@ fun SettingsScreen(
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
 
-    var activePage by remember { mutableStateOf(SettingsPage.HUB) }
+    val coroutineScope = rememberCoroutineScope()
+
+    var activePage by rememberSaveable { mutableStateOf(SettingsPage.HUB) }
     var showBypassDialog by remember { mutableStateOf(false) }
     var bypassRowBounds by remember { mutableStateOf<Rect?>(null) }
     var showDisplayDialog by remember { mutableStateOf(false) }
@@ -139,6 +142,7 @@ fun SettingsScreen(
     var showCustomRulesDialog by remember { mutableStateOf(false) }
 
     var backupStatus by remember { mutableStateOf<String?>(null) }
+    var backupStatusIsError by remember { mutableStateOf(false) }
     var pendingExportPassword by remember { mutableStateOf<String?>(null) }
     var showExportPwdDialog by remember { mutableStateOf(false) }
     var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
@@ -149,47 +153,60 @@ fun SettingsScreen(
     val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
+        val pwd = pendingExportPassword
+        pendingExportPassword = null
         if (uri != null) {
-            val ok = runCatching {
-                val rawJson = onExportFullBackup()
-                val pwd = pendingExportPassword
-                val payload = if (!pwd.isNullOrBlank()) {
-                    com.serenity.vpn.core.backup.EncryptedBackupCrypto.encrypt(rawJson, pwd)
-                } else {
-                    rawJson
+            coroutineScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val rawJson = onExportFullBackup()
+                        val payload = if (!pwd.isNullOrBlank()) {
+                            com.serenity.vpn.core.backup.EncryptedBackupCrypto.encrypt(rawJson, pwd)
+                        } else {
+                            rawJson
+                        }
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.toByteArray(Charsets.UTF_8))
+                        } ?: error("no output stream")
+                    }.isSuccess
                 }
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(payload.toByteArray(Charsets.UTF_8))
-                } ?: error("no output stream")
-            }.isSuccess
-            pendingExportPassword = null
-            backupStatus = if (ok) exportSavedMsg else backupErrMsg
+                backupStatusIsError = !ok
+                backupStatus = if (ok) exportSavedMsg else backupErrMsg
+            }
         }
     }
     val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            val rawRes = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { inp ->
-                    inp.readBytes().toString(Charsets.UTF_8)
-                } ?: error("no input stream")
-            }
-            rawRes.fold(
-                onSuccess = { raw ->
-                    if (raw.trimStart().startsWith("serenity-backup-v1:")) {
-                        decryptError = null
-                        pendingEncryptedImport = raw
-                    } else {
-                        val imp = onImportFullBackup(raw)
-                        backupStatus = imp.fold(
-                            onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
-                            onFailure = { backupErrMsg },
-                        )
+            coroutineScope.launch {
+                val rawRes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { inp ->
+                            inp.readBytes().toString(Charsets.UTF_8)
+                        } ?: error("no input stream")
                     }
-                },
-                onFailure = { backupStatus = backupErrMsg },
-            )
+                }
+                rawRes.fold(
+                    onSuccess = { raw ->
+                        if (raw.trimStart().startsWith("serenity-backup-v1:")) {
+                            decryptError = null
+                            pendingEncryptedImport = raw
+                        } else {
+                            val imp = onImportFullBackup(raw)
+                            backupStatusIsError = imp.isFailure
+                            backupStatus = imp.fold(
+                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
+                                onFailure = { backupErrMsg },
+                            )
+                        }
+                    },
+                    onFailure = {
+                        backupStatusIsError = true
+                        backupStatus = backupErrMsg
+                    },
+                )
+            }
         }
     }
 
@@ -242,24 +259,30 @@ fun SettingsScreen(
         }
     }
 
+    val reducedMotion = com.serenity.vpn.ui.components.rememberPrefersReducedMotion()
     AnimatedContent(
         targetState = activePage,
         transitionSpec = {
-            val forward = targetState != SettingsPage.HUB
-            if (forward) {
-                (slideInHorizontally(
-                    androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 360f),
-                ) { it / 3 } + fadeIn(tween(220, easing = SereneMotion.ButterEase))) togetherWith
-                    (slideOutHorizontally(
-                        androidx.compose.animation.core.spring(dampingRatio = 0.90f, stiffness = 380f),
-                    ) { -it / 5 } + fadeOut(tween(150)))
+            if (reducedMotion) {
+                fadeIn(tween(120, easing = SereneMotion.ButterEase)) togetherWith
+                    fadeOut(tween(90, easing = SereneMotion.ButterEase))
             } else {
-                (slideInHorizontally(
-                    androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 360f),
-                ) { -it / 5 } + fadeIn(tween(200, easing = SereneMotion.ButterEase))) togetherWith
-                    (slideOutHorizontally(
-                        androidx.compose.animation.core.spring(dampingRatio = 0.90f, stiffness = 380f),
-                    ) { it / 3 } + fadeOut(tween(140)))
+                val forward = targetState != SettingsPage.HUB
+                if (forward) {
+                    (slideInHorizontally(
+                        androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 360f),
+                    ) { it / 3 } + fadeIn(tween(220, easing = SereneMotion.ButterEase))) togetherWith
+                        (slideOutHorizontally(
+                            androidx.compose.animation.core.spring(dampingRatio = 0.90f, stiffness = 380f),
+                        ) { -it / 5 } + fadeOut(tween(150)))
+                } else {
+                    (slideInHorizontally(
+                        androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 360f),
+                    ) { -it / 5 } + fadeIn(tween(200, easing = SereneMotion.ButterEase))) togetherWith
+                        (slideOutHorizontally(
+                            androidx.compose.animation.core.spring(dampingRatio = 0.90f, stiffness = 380f),
+                        ) { it / 3 } + fadeOut(tween(140)))
+                }
             }
         },
         modifier = modifier
@@ -373,12 +396,7 @@ fun SettingsScreen(
                     // Rules & Apps section
                     item(key = "hub_rules") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = stringResource(R.string.settings_section_rules).lowercase(),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = palette.textSecondary,
-                                modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset + 10.dp),
-                            )
+                            SereneSectionLabel(text = stringResource(R.string.settings_section_rules))
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 val groupCount = if (isBatteryUnrestricted) 2 else 3
                                 SettingsNavRow(
@@ -408,82 +426,32 @@ fun SettingsScreen(
                                     enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(200)),
                                     exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
                                 ) {
-                                    val batteryShape = SereneShapes.expressiveGroupShape(groupCount - 1, groupCount)
-                                    Row(
-                                        modifier = Modifier
-                                            .padding(top = SereneTokens.GroupGap)
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                                            .sereneTactileCapsule(
-                                                shape = batteryShape,
-                                                pressScale = 1.015f,
-                                                maxDragDp = 3f,
-                                                glowColor = palette.warning,
-                                                glowAlpha = 0.14f,
-                                            )
-                                            .sereneRowSurface(
-                                                shape = batteryShape,
-                                                fillColor = palette.surfaceRow,
-                                            )
-                                            .sereneClickable {
-                                                runCatching {
-                                                    context.startActivity(
-                                                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                                            data = Uri.parse("package:${context.packageName}")
-                                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                        },
-                                                    )
-                                                }
+                                    SettingsNavRow(
+                                        icon = SereneIcons.Battery,
+                                        label = stringResource(R.string.settings_battery_disable),
+                                        shape = SereneShapes.expressiveGroupShape(groupCount - 1, groupCount),
+                                        iconTint = palette.warning,
+                                        modifier = Modifier.padding(top = SereneTokens.GroupGap),
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                                        data = Uri.parse("package:${context.packageName}")
+                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    },
+                                                )
                                             }
-                                            .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Icon(
-                                                imageVector = SereneIcons.Battery,
-                                                contentDescription = null,
-                                                tint = palette.warning,
-                                                modifier = Modifier.size(SereneTokens.IconRow),
-                                            )
-                                            SmoothRollingText(
-                                                text = stringResource(R.string.settings_battery_disable).lowercase(),
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = palette.textPrimary,
-                                                coalesceMs = 40L,
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = SereneIcons.ChevronRight,
-                                            contentDescription = null,
-                                            tint = palette.textSecondary,
-                                            modifier = Modifier.size(SereneTokens.IconInline),
-                                        )
-                                    }
+                                        },
+                                    )
                                 }
                             }
                         }
                     }
 
-                    // Diagnostics & Full Backup section
-                    item(key = "hub_diagnostics") {
+                    // Backup & Sync section
+                    item(key = "hub_backup") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = stringResource(R.string.settings_section_diagnostics).lowercase(),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = palette.textSecondary,
-                                modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset + 10.dp),
-                            )
-                            SettingsDiagnosticsSection(
-                                versionName = BuildConfig.VERSION_NAME,
-                                versionCode = BuildConfig.VERSION_CODE,
-                                onLogsBoundsChanged = { logsRowBounds = it },
-                                onOpenLogs = { showLogsDialog = true },
-                            )
+                            SereneSectionLabel(text = stringResource(R.string.settings_section_backup))
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 SettingsNavRow(
                                     icon = SereneIcons.Document,
@@ -512,10 +480,23 @@ fun SettingsScreen(
                                 Text(
                                     text = backupStatus.orEmpty(),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = palette.accent,
-                                    modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset + 10.dp),
+                                    color = if (backupStatusIsError) palette.danger else palette.accent,
+                                    modifier = Modifier.padding(horizontal = SereneTokens.RowPaddingH),
                                 )
                             }
+                        }
+                    }
+
+                    // Diagnostics section
+                    item(key = "hub_diagnostics") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SereneSectionLabel(text = stringResource(R.string.settings_section_diagnostics))
+                            SettingsDiagnosticsSection(
+                                versionName = BuildConfig.VERSION_NAME,
+                                versionCode = BuildConfig.VERSION_CODE,
+                                onLogsBoundsChanged = { logsRowBounds = it },
+                                onOpenLogs = { showLogsDialog = true },
+                            )
                         }
                     }
 
@@ -612,22 +593,27 @@ fun SettingsScreen(
             },
             onConfirm = { pwd ->
                 val envelope = pendingEncryptedImport ?: return@BackupPasswordDialog
-                val decrypted = com.serenity.vpn.core.backup.EncryptedBackupCrypto.decrypt(
-                    envelope,
-                    pwd.orEmpty(),
-                )
-                decrypted.fold(
-                    onSuccess = { plain ->
-                        val imp = onImportFullBackup(plain)
-                        backupStatus = imp.fold(
-                            onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
-                            onFailure = { backupErrMsg },
+                coroutineScope.launch {
+                    val decrypted = withContext(Dispatchers.IO) {
+                        com.serenity.vpn.core.backup.EncryptedBackupCrypto.decrypt(
+                            envelope,
+                            pwd.orEmpty(),
                         )
-                        pendingEncryptedImport = null
-                        decryptError = null
-                    },
-                    onFailure = { decryptError = wrongPwdMsg },
-                )
+                    }
+                    decrypted.fold(
+                        onSuccess = { plain ->
+                            val imp = onImportFullBackup(plain)
+                            backupStatusIsError = imp.isFailure
+                            backupStatus = imp.fold(
+                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
+                                onFailure = { backupErrMsg },
+                            )
+                            pendingEncryptedImport = null
+                            decryptError = null
+                        },
+                        onFailure = { decryptError = wrongPwdMsg },
+                    )
+                }
             },
         )
     }

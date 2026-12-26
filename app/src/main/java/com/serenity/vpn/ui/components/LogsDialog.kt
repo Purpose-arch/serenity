@@ -175,7 +175,7 @@ fun LogsDialog(
             val translatedHint = remember(lastErrorLine) {
                 lastErrorLine?.let { com.serenity.vpn.vpn.CoreErrorTranslator.classify(it) }
             }
-            val isRu = context.resources.configuration.locales.get(0)?.language == "ru"
+            val isRu = androidx.compose.ui.platform.LocalConfiguration.current.locales.get(0)?.language == "ru"
 
             DialogInsetCard(contentPadding = 10.dp, contentSpacing = 8.dp) {
                 Row(

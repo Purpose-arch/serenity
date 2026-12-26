@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -88,6 +94,8 @@ fun SereneMacOsVpnToggle(
     val isBusy = isConnecting || isDisconnecting
     val isError = vpnState == VpnState.ERROR
     val targetOn = isConnected || isConnecting
+    val currentTargetOn by rememberUpdatedState(targetOn)
+    val currentOnToggle by rememberUpdatedState(onToggleConnection)
 
     // Proportions from Kyant0/AndroidLiquidGlass LiquidToggle (track 64x28, thumb 40x24, inset 2dp)
     // Widened slightly so "on" / "off" labels sit symmetrically with generous breathing room.
@@ -178,6 +186,17 @@ fun SereneMacOsVpnToggle(
             modifier = Modifier
                 .width(trackWidth)
                 .height(trackHeight)
+                .sereneFocusable(shape = CircleShape)
+                .onKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyUp &&
+                        (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.Spacebar)
+                    ) {
+                        currentOnToggle()
+                        true
+                    } else {
+                        false
+                    }
+                }
                 .semantics {
                     role = Role.Switch
                     contentDescription = statusText
@@ -208,7 +227,7 @@ fun SereneMacOsVpnToggle(
                         )
                     },
                 )
-                .pointerInput(isLtr, targetOn) {
+                .pointerInput(isLtr) {
                     detectTapGestures(
                         onPress = {
                             scope.launch {
@@ -225,7 +244,7 @@ fun SereneMacOsVpnToggle(
                                 )
                             }
                         },
-                        onTap = { onToggleConnection() },
+                        onTap = { currentOnToggle() },
                     )
                 }
                 .pointerInput(isLtr, dragWidthPx) {
@@ -241,6 +260,7 @@ fun SereneMacOsVpnToggle(
                         },
                         onDragEnd = {
                             val shouldBeOn = fractionAnim.value >= 0.5f
+                            val liveTargetOn = currentTargetOn
                             isDragging = false
                             dragVelocity = 0f
                             scope.launch {
@@ -249,24 +269,25 @@ fun SereneMacOsVpnToggle(
                                     spring(dampingRatio = 0.68f, stiffness = 360f),
                                 )
                             }
-                            if (shouldBeOn != targetOn) {
-                                onToggleConnection()
+                            if (shouldBeOn != liveTargetOn) {
+                                currentOnToggle()
                             } else {
                                 scope.launch {
                                     fractionAnim.animateTo(
-                                        targetValue = if (targetOn) 1f else 0f,
+                                        targetValue = if (liveTargetOn) 1f else 0f,
                                         animationSpec = spring(dampingRatio = 0.78f, stiffness = 300f),
                                     )
                                 }
                             }
                         },
                         onDragCancel = {
+                            val liveTargetOn = currentTargetOn
                             isDragging = false
                             dragVelocity = 0f
                             scope.launch {
                                 pressAnim.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 380f))
                                 fractionAnim.animateTo(
-                                    targetValue = if (targetOn) 1f else 0f,
+                                    targetValue = if (liveTargetOn) 1f else 0f,
                                     animationSpec = spring(dampingRatio = 0.78f, stiffness = 300f),
                                 )
                             }

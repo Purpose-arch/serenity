@@ -106,7 +106,7 @@ fun SereneMorphDialog(
     }
 
     val fallbackCard = remember(screenW, screenH, density.density) {
-        val marginH = 16f * density.density
+        val marginH = with(density) { SereneTokens.DialogMarginH.toPx() }
         val w = (screenW - marginH * 2f).coerceAtLeast(100f)
         val h = (screenH * 0.45f).coerceAtLeast(180f)
         Rect(marginH, (screenH - h) / 2f, marginH + w, (screenH + h) / 2f)

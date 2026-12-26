@@ -62,7 +62,9 @@ import com.serenity.vpn.core.subgroup.NodeGroupEngine
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
+import com.serenity.vpn.ui.components.SereneEmptyStateCard
 import com.serenity.vpn.ui.components.SereneFadingText
+import com.serenity.vpn.ui.components.SereneGlassIconButton
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SubgroupEditorDialog
@@ -351,52 +353,16 @@ fun ServersScreen(
             ) {
                 if (uniqueNodes.isNotEmpty()) {
                     val hasActiveFilter = searchQuery.isNotBlank() || sortMode != ServerSortMode.PING
-                    Box(
-                        modifier = Modifier
-                            .size(SereneTokens.IconButtonSize)
-                            .semantics(mergeDescendants = true) { role = Role.Button }
-                            .sereneTactileCapsule(
-                                shape = SereneShapes.Capsule,
-                                pressScale = 1.09f,
-                                glowColor = palette.glow,
-                                glowAlpha = 0.16f,
-                            )
-                            .sereneGlass(
-                                shape = SereneShapes.Capsule,
-                                fillColor = if (showFilters || hasActiveFilter) palette.accentSoft else palette.surfaceGlass,
-                                rimTop = if (showFilters || hasActiveFilter) palette.accent.copy(alpha = 0.55f) else palette.rimTop,
-                                rimBottom = palette.rimBottom,
-                                specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
-                            )
-                            .sereneClickable { showFilters = !showFilters },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = SereneIcons.Filter,
-                            contentDescription = stringResource(R.string.servers_filter_desc),
-                            tint = if (showFilters || hasActiveFilter) palette.accent else palette.textPrimary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(SereneTokens.IconButtonSize)
-                            .semantics(mergeDescendants = true) { role = Role.Button }
-                            .sereneTactileCapsule(
-                                shape = SereneShapes.Capsule,
-                                pressScale = 1.09f,
-                                glowColor = palette.glow,
-                                glowAlpha = 0.16f,
-                            )
-                            .sereneGlass(
-                                shape = SereneShapes.Capsule,
-                                fillColor = palette.surfaceGlass,
-                                rimTop = palette.rimTop,
-                                rimBottom = palette.rimBottom,
-                                specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
-                            )
-                            .sereneClickable(enabled = !isTestingLatency) { onPingNodes(groupNodes) },
-                        contentAlignment = Alignment.Center,
+                    SereneGlassIconButton(
+                        icon = SereneIcons.Filter,
+                        contentDescription = stringResource(R.string.servers_filter_desc),
+                        iconSize = 18.dp,
+                        active = showFilters || hasActiveFilter,
+                        onClick = { showFilters = !showFilters },
+                    )
+                    SereneGlassIconButton(
+                        enabled = !isTestingLatency,
+                        onClick = { onPingNodes(groupNodes) },
                     ) {
                         SpinningRefreshIcon(
                             spinning = isTestingLatency,
@@ -405,38 +371,15 @@ fun ServersScreen(
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(SereneTokens.IconButtonSize)
-                        .semantics(mergeDescendants = true) { role = Role.Button }
-                        .onGloballyPositioned { coords ->
-                            plusButtonBounds = coords.boundsInRoot()
-                        }
-                        .sereneTactileCapsule(
-                            shape = SereneShapes.Capsule,
-                            pressScale = 1.09f,
-                            glowColor = palette.glow,
-                            glowAlpha = 0.16f,
-                        )
-                        .sereneGlass(
-                            shape = SereneShapes.Capsule,
-                            fillColor = palette.surfaceGlass,
-                            rimTop = palette.rimTop,
-                            rimBottom = palette.rimBottom,
-                            specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
-                        )
-                        .sereneClickable { editingGroup = null; showEditor = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = SereneIcons.Plus,
-                        contentDescription = stringResource(R.string.action_new_subgroup),
-                        tint = palette.textPrimary,
-                        modifier = Modifier
-                            .size(SereneTokens.IconRow)
-                            .graphicsLayer { rotationZ = plusRotation },
-                    )
-                }
+                SereneGlassIconButton(
+                    icon = SereneIcons.Plus,
+                    contentDescription = stringResource(R.string.action_new_subgroup),
+                    iconRotationDeg = plusRotation,
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        plusButtonBounds = coords.boundsInRoot()
+                    },
+                    onClick = { editingGroup = null; showEditor = true },
+                )
             }
         }
 
@@ -539,44 +482,20 @@ fun ServersScreen(
             label = "ServersListOrEmpty",
         ) { isEmpty ->
             if (isEmpty) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = SereneTokens.ScreenPaddingH)
-                        .sereneRowSurface(
-                            shape = SereneShapes.Outer,
-                            fillColor = palette.surfaceRow,
-                            borderColor = palette.rimTop,
-                        )
-                        .padding(SereneTokens.Space24),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-                ) {
-                    Icon(
-                        imageVector = SereneIcons.Servers,
-                        contentDescription = null,
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(32.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.servers_empty).lowercase(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.textSecondary,
-                    )
-                    if (searchQuery.isNotBlank()) {
-                        SereneGlassPillChip(
-                            label = stringResource(R.string.servers_search_clear).lowercase(),
-                            selected = false,
-                            onClick = { searchQuery = "" },
-                        )
-                    } else if (pinnedGroupId != null) {
-                        SereneGlassPillChip(
-                            label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
-                            selected = false,
-                            onClick = { onPinGroup(null) },
-                        )
-                    }
-                }
+                SereneEmptyStateCard(
+                    icon = SereneIcons.Servers,
+                    message = stringResource(R.string.servers_empty),
+                    actionLabel = when {
+                        searchQuery.isNotBlank() -> stringResource(R.string.servers_search_clear)
+                        pinnedGroupId != null -> stringResource(R.string.servers_all_count, uniqueNodes.size)
+                        else -> null
+                    },
+                    onAction = when {
+                        searchQuery.isNotBlank() -> ({ searchQuery = "" })
+                        pinnedGroupId != null -> ({ onPinGroup(null) })
+                        else -> null
+                    },
+                )
             } else {
                 LazyColumn(
                     state = listState,
@@ -624,6 +543,7 @@ fun ServersScreen(
             onDismiss = {
                 editorClosing = false
                 showEditor = false
+                editingGroup = null
             },
             onSave = onSaveGroup,
             onDelete = onDeleteGroup,

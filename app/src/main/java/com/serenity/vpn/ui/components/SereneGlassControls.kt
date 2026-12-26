@@ -134,20 +134,25 @@ fun <T> SereneLiquidSegmentedControl(
         label = "SegmentProgressAlpha",
     )
 
-    LaunchedEffect(selectedIndex, isDragging) {
+    val reducedMotion = rememberPrefersReducedMotion()
+    LaunchedEffect(selectedIndex, isDragging, reducedMotion) {
         if (!isDragging) {
             dragIndex = selectedIndex
-            animFraction.animateTo(
-                targetValue = selectedIndex.toFloat(),
-                animationSpec = pillSpring,
-            )
+            if (reducedMotion) {
+                animFraction.snapTo(selectedIndex.toFloat())
+            } else {
+                animFraction.animateTo(
+                    targetValue = selectedIndex.toFloat(),
+                    animationSpec = pillSpring,
+                )
+            }
         }
     }
 
     val activeIdx = if (isDragging) dragIndex else selectedIndex
     val pressScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.04f else 1f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 480f),
+        targetValue = if (isDragging && !reducedMotion) 1.035f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 480f),
         label = "SegmentScale",
     )
     val dragSlopPx = with(density) { 6.dp.toPx() }
@@ -278,9 +283,13 @@ fun <T> SereneLiquidSegmentedControl(
                         .fillMaxHeight()
                         .graphicsLayer {
                             val frac = if (isDragging) dragFraction else animFraction.value
-                            val velocityStretch = abs(frac - selectedIndex.toFloat()).coerceIn(0f, 0.30f)
-                            scaleX = pressScale + velocityStretch * 0.35f
-                            scaleY = pressScale - velocityStretch * 0.10f
+                            val velocityStretch = if (reducedMotion) {
+                                0f
+                            } else {
+                                abs(frac - selectedIndex.toFloat()).coerceIn(0f, 0.25f)
+                            }
+                            scaleX = pressScale + velocityStretch * 0.14f
+                            scaleY = pressScale - velocityStretch * 0.06f
                         }
                         .shadow(
                             elevation = if (palette.isDark) 0.dp else 2.dp,
@@ -383,6 +392,7 @@ fun SereneGlassSwitch(
     val currentOnChange by rememberUpdatedState(onCheckedChange)
     var pressed by remember { mutableStateOf(false) }
 
+    val reducedMotion = rememberPrefersReducedMotion()
     val trackColor by animateColorAsState(
         targetValue = if (checked) palette.accent else palette.surfaceSubtle,
         animationSpec = SereneMotion.ColorTween,
@@ -390,17 +400,17 @@ fun SereneGlassSwitch(
     )
     val checkedProgress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.78f, stiffness = 460f),
         label = "SwitchCheckedProgress",
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 22.dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.78f, stiffness = 460f),
         label = "SwitchThumbOffset",
     )
     val thumbWidth by animateDpAsState(
-        targetValue = if (pressed) 29.dp else 24.dp,
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = 520f),
+        targetValue = if (pressed && !reducedMotion) 29.dp else 24.dp,
+        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.80f, stiffness = 520f),
         label = "SwitchThumbWidth",
     )
     val effectiveOffset = (thumbOffset - (thumbWidth - 24.dp) * checkedProgress).coerceIn(0.dp, 22.dp)
@@ -494,6 +504,7 @@ fun SereneGlassCheckbox(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSerenePalette.current
+    val reducedMotion = rememberPrefersReducedMotion()
     val fill by animateColorAsState(
         targetValue = if (checked) palette.accent else Color.Transparent,
         animationSpec = SereneMotion.ColorTween,
@@ -501,12 +512,12 @@ fun SereneGlassCheckbox(
     )
     val progress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
+        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.82f, stiffness = 460f),
         label = "CheckDraw",
     )
     val scale by animateFloatAsState(
-        targetValue = if (checked) 1.05f else 1f,
-        animationSpec = SereneMotion.SpatialFast,
+        targetValue = if (checked && !reducedMotion) 1.05f else 1f,
+        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else SereneMotion.SpatialFast,
         label = "CheckScale",
     )
 
@@ -606,9 +617,7 @@ fun SereneGlassPrimaryButton(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge.copy(
-                letterSpacing = androidx.compose.ui.unit.TextUnit(-0.02f, androidx.compose.ui.unit.TextUnitType.Em),
-            ),
+            style = MaterialTheme.typography.labelLarge,
             color = contentColor,
             maxLines = 1,
         )

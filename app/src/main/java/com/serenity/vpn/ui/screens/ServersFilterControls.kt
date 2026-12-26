@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -30,7 +31,7 @@ import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
-import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
+import com.serenity.vpn.ui.components.SereneHairlineDivider
 import com.serenity.vpn.ui.components.sereneClickable
 import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.icons.SereneIcons
@@ -90,7 +91,7 @@ internal fun ServersFilterDrawer(
                 .height(42.dp)
                 .clip(CircleShape)
                 .background(palette.surfaceSubtle.copy(alpha = 0.72f))
-                .padding(horizontal = 16.dp),
+                .padding(start = 16.dp, end = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -120,23 +121,31 @@ internal fun ServersFilterDrawer(
                 },
             )
             if (searchQuery.isNotEmpty()) {
-                Text(
-                    text = "✕",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.textSecondary,
+                Box(
                     modifier = Modifier
+                        .size(28.dp)
                         .semantics {
                             role = Role.Button
                             contentDescription = clearSearchDesc
                         }
                         .sereneClickable { onSearchQueryChange("") },
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = SereneIcons.Plus,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer { rotationZ = 45f },
+                    )
+                }
             }
         }
 
-        // 2. Symmetrical sort segmented control
+        // 2. Symmetrical sort segmented control (gracefully wraps on narrow screens < 360dp)
         Box(modifier = Modifier.padding(horizontal = SereneTokens.CardPadding)) {
-            SereneLiquidSegmentedControl(
+            AdaptiveSegmentedControl(
                 items = sortItems,
                 selected = selectedSort,
                 onSelect = onSelectSort,
@@ -144,13 +153,9 @@ internal fun ServersFilterDrawer(
             )
         }
 
-        // Hairline divider matching inner width (visible across both dark and light themes)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = SereneTokens.CardPadding)
-                .height(0.6.dp)
-                .background(palette.textSecondary.copy(alpha = 0.14f)),
+        // Unified hairline divider matching inner width
+        SereneHairlineDivider(
+            modifier = Modifier.padding(horizontal = SereneTokens.CardPadding),
         )
 
         // 3. Group pills row (exact matching start/end padding)

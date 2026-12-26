@@ -199,6 +199,7 @@
     <string name="settings_section_connection">connection</string>
     <string name="settings_section_rules">rules &amp; apps</string>
     <string name="settings_section_diagnostics">diagnostics</string>
+    <string name="settings_section_backup">backup</string>
     <string name="settings_liquid_glass">liquid glass</string>
     <string name="settings_liquid_glass_desc">translucent sheen and optical rim</string>
     <string name="settings_back">back</string>

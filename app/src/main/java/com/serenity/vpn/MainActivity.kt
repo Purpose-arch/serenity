@@ -359,12 +359,17 @@ private fun SerenityRoot(
 
     // Horizontal carousel tab transition:
     // solid, full-opacity screens slide side-by-side driven by one shared spring.
+    val reducedMotion = com.serenity.vpn.ui.components.rememberPrefersReducedMotion()
     val tabPosition = remember { androidx.compose.animation.core.Animatable(selectedTab.ordinal.toFloat()) }
-    LaunchedEffect(selectedTab) {
-        tabPosition.animateTo(
-            targetValue = selectedTab.ordinal.toFloat(),
-            animationSpec = com.serenity.vpn.ui.components.SereneMotion.TabSlideSpring,
-        )
+    LaunchedEffect(selectedTab, reducedMotion) {
+        if (reducedMotion) {
+            tabPosition.snapTo(selectedTab.ordinal.toFloat())
+        } else {
+            tabPosition.animateTo(
+                targetValue = selectedTab.ordinal.toFloat(),
+                animationSpec = com.serenity.vpn.ui.components.SereneMotion.TabSlideSpring,
+            )
+        }
     }
 
     Box(

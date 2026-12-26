@@ -261,6 +261,8 @@ fun SereneBottomBar(
                         var moved = false
                         var releasedNormally = false
                         val initIdx = (startX / slot).toInt().coerceIn(0, lastIndex)
+                        val slopY = 28.dp.toPx()
+                        val barHeight = size.height.toFloat().coerceAtLeast(1f)
 
                         isPressed = true
                         dropPending = false
@@ -281,7 +283,7 @@ fun SereneBottomBar(
                                 tracker.addPosition(change.uptimeMillis, change.position)
 
                                 if (!change.pressed) {
-                                    releasedNormally = true
+                                    releasedNormally = change.position.y in -slopY..(barHeight + slopY)
                                     break
                                 }
 

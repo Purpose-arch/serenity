@@ -58,6 +58,8 @@ private data class InstalledAppItem(
     val packageName: String,
     val label: String,
     val isSystem: Boolean,
+    val labelLower: String = label.lowercase(),
+    val packageLower: String = packageName.lowercase(),
 )
 
 // Process-wide cache of ALL non-self apps, guarded by lock and invalidated on locale change
@@ -119,7 +121,7 @@ fun AppBypassDialog(
                             .getOrDefault(info.packageName)
                         InstalledAppItem(info.packageName, label, isSystem)
                     }
-                    .sortedBy { it.label.lowercase() }
+                    .sortedBy { it.labelLower }
             }.getOrDefault(emptyList())
         }
         synchronized(appCacheLock) {
@@ -134,7 +136,7 @@ fun AppBypassDialog(
         val q = query.trim().lowercase()
         val visible = current.filter { showSystemApps || !it.isSystem || it.packageName in selectedPackages }
         val list = if (q.isEmpty()) visible else visible.filter {
-            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+            it.labelLower.contains(q) || it.packageLower.contains(q)
         }
         list.sortedByDescending { it.packageName in selectedPackages }
     }
@@ -225,7 +227,12 @@ fun AppBypassDialog(
                         label = stringResource(R.string.bypass_import).lowercase(),
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val raw = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                            val raw = cm?.primaryClip
+                                ?.takeIf { it.itemCount > 0 }
+                                ?.getItemAt(0)
+                                ?.coerceToText(context)
+                                ?.toString()
+                                .orEmpty()
                             val parsed = runCatching {
                                 val arr = JSONArray(raw.trim())
                                 buildSet {

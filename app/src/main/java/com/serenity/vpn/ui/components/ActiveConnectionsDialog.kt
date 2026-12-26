@@ -29,6 +29,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.serenity.vpn.R
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneTokens
@@ -51,6 +54,7 @@ fun ActiveConnectionsDialog(
 ) {
     val palette = LocalSerenePalette.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val socketPath = remember(context) { ClashApiSocketHelper.socketPath(context.filesDir) }
 
@@ -59,17 +63,19 @@ fun ActiveConnectionsDialog(
     var searchQuery by remember { mutableStateOf("") }
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(socketPath, refreshTick) {
-        while (true) {
-            ClashApiSocketClient.fetchConnections(socketPath)
-                .onSuccess {
-                    connections = it
-                    unavailable = false
-                }
-                .onFailure {
-                    unavailable = true
-                }
-            delay(2000L)
+    LaunchedEffect(lifecycleOwner, socketPath, refreshTick) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                ClashApiSocketClient.fetchConnections(socketPath)
+                    .onSuccess {
+                        connections = it
+                        unavailable = false
+                    }
+                    .onFailure {
+                        unavailable = true
+                    }
+                delay(2000L)
+            }
         }
     }
 
