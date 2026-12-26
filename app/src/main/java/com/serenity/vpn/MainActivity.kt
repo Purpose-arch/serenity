@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private lateinit var stateHolder: SerenityStateHolder
     private lateinit var networkMonitor: DefaultNetworkMonitor
+    private var pendingDeepLink by mutableStateOf<com.serenity.vpn.core.backup.DeepLinkAction?>(null)
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -199,6 +200,23 @@ class MainActivity : ComponentActivity() {
                         stateHolder = stateHolder,
                         onToggleConnection = ::toggleConnection,
                     )
+                    pendingDeepLink?.let { action ->
+                        val (title, url) = when (action) {
+                            is com.serenity.vpn.core.backup.DeepLinkAction.InstallSubscription ->
+                                action.name.orEmpty() to action.url
+                            is com.serenity.vpn.core.backup.DeepLinkAction.ImportProxyUri ->
+                                "" to action.uri
+                        }
+                        com.serenity.vpn.ui.components.DeepLinkConfirmDialog(
+                            title = title,
+                            url = url,
+                            onDismiss = { pendingDeepLink = null },
+                            onConfirm = {
+                                stateHolder.importSubscription(title, url)
+                                pendingDeepLink = null
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -228,15 +246,8 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingDeepLink(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
-        when (val action = com.serenity.vpn.core.backup.DeepLinkParser.parse(intent.dataString)) {
-            is com.serenity.vpn.core.backup.DeepLinkAction.InstallSubscription -> {
-                stateHolder.importSubscription(action.name.orEmpty(), action.url)
-            }
-            is com.serenity.vpn.core.backup.DeepLinkAction.ImportProxyUri -> {
-                stateHolder.importSubscription("", action.uri)
-            }
-            null -> Unit
-        }
+        val action = com.serenity.vpn.core.backup.DeepLinkParser.parse(intent.dataString) ?: return
+        pendingDeepLink = action
     }
 
     override fun onStop() {

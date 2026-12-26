@@ -39,17 +39,22 @@ def check_elf_16k(name: str, data: bytes) -> bool:
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print("Usage: check_16kb_alignment.py <path-to.aar|.apk>", file=sys.stderr)
+        print("Usage: check_16kb_alignment.py <path-to.aar|.apk|.so>", file=sys.stderr)
         return 2
     archive = sys.argv[1]
     all_ok = True
     checked = 0
-    with zipfile.ZipFile(archive, "r") as zf:
-        for info in zf.infolist():
-            if info.filename.endswith(".so"):
-                checked += 1
-                if not check_elf_16k(info.filename, zf.read(info.filename)):
-                    all_ok = False
+    if archive.endswith(".so"):
+        with open(archive, "rb") as f:
+            checked = 1
+            all_ok = check_elf_16k(archive, f.read())
+    else:
+        with zipfile.ZipFile(archive, "r") as zf:
+            for info in zf.infolist():
+                if info.filename.endswith(".so"):
+                    checked += 1
+                    if not check_elf_16k(info.filename, zf.read(info.filename)):
+                        all_ok = False
     if checked == 0:
         print(f"No .so files found in {archive}")
         return 0

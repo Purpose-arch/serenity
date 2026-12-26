@@ -172,8 +172,25 @@ jobs:
         run: |
           cd "${{ runner.temp }}/sing-box-lx"
           go version
-          go run ./cmd/internal/build_libbox -target android -platform android/arm64
-          BUILT_AAR="$(find . -maxdepth 3 -name 'libbox.aar' | head -n 1)"
+          if [ -d "./cmd/internal/build_libbox" ]; then
+            echo "==> Building via cmd/internal/build_libbox"
+            go run ./cmd/internal/build_libbox -target android -platform android/arm64
+          elif [ -f "Makefile" ] && grep -q '^lib_android:' Makefile; then
+            echo "==> Building via make lib_install && make lib_android"
+            make lib_install
+            make lib_android
+          else
+            echo "ERROR: Neither cmd/internal/build_libbox nor Makefile lib_android target found."
+            echo "Available cmd/internal:"
+            ls -la cmd/internal || true
+            echo "Available Makefile targets:"
+            grep -E '^[a-zA-Z0-9_-]+:' Makefile || true
+            exit 1
+          fi
+          BUILT_AAR="$(find . -maxdepth 4 -name 'libbox.aar' ! -name '*legacy*' | head -n 1)"
+          if [ -z "$BUILT_AAR" ] || [ ! -f "$BUILT_AAR" ]; then
+            BUILT_AAR="$(find . -maxdepth 4 -name 'libbox*.aar' ! -name '*legacy*' | head -n 1)"
+          fi
           if [ -z "$BUILT_AAR" ] || [ ! -f "$BUILT_AAR" ]; then
             echo "ERROR: libbox.aar was not produced."
             exit 1
