@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -141,7 +143,7 @@ fun LogsDialog(
                         modifier = Modifier.size(SereneTokens.IconRow),
                     )
                     Text(
-                        text = stringResource(R.string.logs_title).lowercase(),
+                        text = stringResource(R.string.logs_title).lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
@@ -152,7 +154,7 @@ fun LogsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DialogMiniActionPill(
-                        label = stringResource(if (filterErrorsOnly) R.string.logs_filter_errors else R.string.logs_filter_all).lowercase(),
+                        label = stringResource(if (filterErrorsOnly) R.string.logs_filter_errors else R.string.logs_filter_all).lowercase(Locale.ROOT),
                         onClick = { filterErrorsOnly = !filterErrorsOnly },
                         accent = if (filterErrorsOnly) palette.warning else palette.textSecondary,
                         active = filterErrorsOnly,
@@ -198,9 +200,9 @@ fun LogsDialog(
                             PipelineStepStatus.IDLE -> palette.textSecondary
                         }
                         val label = if (step.latencyMs != null && step.status != PipelineStepStatus.CHECKING) {
-                            "${stringResource(stepLabelRes).lowercase()} ${step.latencyMs}ms"
+                            "${stringResource(stepLabelRes).lowercase(Locale.ROOT)} ${step.latencyMs}ms"
                         } else {
-                            stringResource(stepLabelRes).lowercase()
+                            stringResource(stepLabelRes).lowercase(Locale.ROOT)
                         }
                         DialogMiniActionPill(
                             label = label,
@@ -218,7 +220,7 @@ fun LogsDialog(
                     DialogMiniActionPill(
                         label = stringResource(
                             if (checkingPipeline) R.string.logs_diag_checking else R.string.logs_diag_check,
-                        ).lowercase(),
+                        ).lowercase(Locale.ROOT),
                         accent = palette.accent,
                         active = checkingPipeline,
                         onClick = {
@@ -235,7 +237,7 @@ fun LogsDialog(
                     )
                     if (onOpenActiveConnections != null) {
                         DialogMiniActionPill(
-                            label = stringResource(R.string.logs_open_connections).lowercase(),
+                            label = stringResource(R.string.logs_open_connections).lowercase(Locale.ROOT),
                             accent = palette.textSecondary,
                             onClick = onOpenActiveConnections,
                         )
@@ -248,7 +250,7 @@ fun LogsDialog(
                     val detail = if (isRu) failedStep.detailRu else failedStep.detailEn
                     if (detail.isNotBlank()) {
                         Text(
-                            text = detail.lowercase(),
+                            text = detail.lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.labelMedium,
                             color = if (failedStep.status == PipelineStepStatus.FAIL) palette.danger else palette.warning,
                         )
@@ -267,7 +269,7 @@ fun LogsDialog(
             ) {
                 if (filteredEntries.isEmpty()) {
                     Text(
-                        text = stringResource(R.string.logs_empty).lowercase(),
+                        text = stringResource(R.string.logs_empty).lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.textSecondary,
                         modifier = Modifier
@@ -326,7 +328,7 @@ fun LogsDialog(
                 ) {
                     if (confirmClear) {
                         DialogFooterGhostButton(
-                            text = "${stringResource(R.string.action_clear).lowercase()}?",
+                            text = "${stringResource(R.string.action_clear).lowercase(Locale.ROOT)}?",
                             color = palette.danger,
                             onClick = {
                                 confirmClear = false
@@ -360,7 +362,7 @@ fun LogsDialog(
                             .padding(7.dp),
                     )
                     DialogFooterGhostButton(
-                        text = if (reportCopied) "✓" else stringResource(R.string.logs_report).lowercase(),
+                        text = if (reportCopied) "✓" else stringResource(R.string.logs_report).lowercase(Locale.ROOT),
                         color = if (reportCopied) palette.connected else palette.accent,
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -370,7 +372,7 @@ fun LogsDialog(
                     )
                 }
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_close).lowercase(),
+                    text = stringResource(R.string.action_close).lowercase(Locale.ROOT),
                     enabled = true,
                     onClick = { dismissWithMorph() },
                 )

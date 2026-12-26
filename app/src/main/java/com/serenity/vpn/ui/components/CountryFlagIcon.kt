@@ -63,7 +63,7 @@ fun clearFlagAssetCache() {
  * returns a verbose official name (e.g. "Соединенные Штаты" -> "сша").
  */
 @StringRes
-fun countryNameRes(iso: String?): Int? = when (iso?.uppercase()) {
+fun countryNameRes(iso: String?): Int? = when (iso?.uppercase(Locale.ROOT)) {
     "RU" -> R.string.country_ru
     "DE" -> R.string.country_de
     "NL" -> R.string.country_nl
@@ -97,11 +97,11 @@ fun countryNameRes(iso: String?): Int? = when (iso?.uppercase()) {
  */
 @Composable
 fun localizedCountryName(iso: String?): String? {
-    val code = iso?.trim()?.uppercase()?.takeIf { it.length == 2 && it.all { ch -> ch in 'A'..'Z' } }
+    val code = iso?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.length == 2 && it.all { ch -> ch in 'A'..'Z' } }
         ?: return null
     val overrideRes = countryNameRes(code)
     if (overrideRes != null) {
-        return stringResource(overrideRes).lowercase()
+        return stringResource(overrideRes).lowercase(Locale.ROOT)
     }
     val activeLocale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
     return remember(code, activeLocale) {
@@ -134,7 +134,7 @@ fun CountryFlagBadge(
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
-    val code = countryCode?.trim()?.lowercase()?.takeIf { it.length == 2 && it.all { ch -> ch in 'a'..'z' } }
+    val code = countryCode?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.length == 2 && it.all { ch -> ch in 'a'..'z' } }
     val width = height * 1.5f
     val shape = RoundedCornerShape(cornerRadius)
 
@@ -215,7 +215,7 @@ fun CountryFlagBadge(
             }
             Image(
                 bitmap = asset.image,
-                contentDescription = code?.uppercase(),
+                contentDescription = code?.uppercase(Locale.ROOT),
                 contentScale = ContentScale.Fit,
                 filterQuality = FilterQuality.High,
                 modifier = Modifier.fillMaxSize(),
@@ -224,7 +224,7 @@ fun CountryFlagBadge(
     } else {
         Image(
             bitmap = asset.image,
-            contentDescription = code?.uppercase(),
+            contentDescription = code?.uppercase(Locale.ROOT),
             contentScale = ContentScale.Crop,
             filterQuality = FilterQuality.High,
             modifier = modifier

@@ -1,5 +1,7 @@
 package com.serenity.vpn.vpn.plugin
 
+import java.util.Locale
+
 /**
  * External plugin-core descriptors following the strict single-active-core `PluginContract` (`P2-02`).
  * Each backend stays unavailable until its matching external plugin package or binary is installed.
@@ -41,7 +43,7 @@ object ExternalPluginCatalog {
     )
 
     fun findByProtocol(protocol: String): CorePluginDescriptor? {
-        val normalized = protocol.trim().lowercase()
+        val normalized = protocol.trim().lowercase(Locale.ROOT)
         return all.firstOrNull { normalized in it.supportedProtocols }
     }
 }

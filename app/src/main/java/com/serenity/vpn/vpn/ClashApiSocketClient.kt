@@ -81,7 +81,7 @@ object ClashApiSocketClient {
                 ?: meta?.get("destinationIP")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                 ?: "unknown"
             val port = meta?.get("destinationPort")?.jsonPrimitive?.content.orEmpty()
-            val network = meta?.get("network")?.jsonPrimitive?.content?.lowercase().orEmpty()
+            val network = meta?.get("network")?.jsonPrimitive?.content?.lowercase(Locale.ROOT).orEmpty()
             val rule = obj["rule"]?.jsonPrimitive?.content.orEmpty()
             val chains = obj["chains"]?.jsonArray?.mapNotNull { it.jsonPrimitive.content.takeIf(String::isNotBlank) }.orEmpty()
             val upload = obj["upload"]?.jsonPrimitive?.longOrNull ?: 0L

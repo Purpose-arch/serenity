@@ -1,5 +1,7 @@
 package com.serenity.vpn.vpn
 
+import java.util.Locale
+
 /**
  * Translates raw `sing-box` / `libbox` error strings into clear diagnostic categories
  * and EN/RU explanations for the step-by-step diagnostics view (`P2-03`).
@@ -21,7 +23,7 @@ data class DiagnosticHint(
 
 object CoreErrorTranslator {
     fun classify(rawError: String?): DiagnosticHint {
-        val lower = rawError.orEmpty().lowercase()
+        val lower = rawError.orEmpty().lowercase(Locale.ROOT)
         return when {
             lower.contains("403") || lower.contains("forbidden") || lower.contains("unauthorized") -> DiagnosticHint(
                 kind = DiagnosticErrorKind.SUBSCRIPTION_403,

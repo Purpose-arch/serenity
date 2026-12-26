@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.screens
 
+import java.util.Locale
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -142,7 +144,7 @@ fun SubscriptionsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(R.string.tab_subscriptions).lowercase(),
+                text = stringResource(R.string.tab_subscriptions).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.headlineSmall,
                 color = palette.textPrimary,
             )
@@ -156,7 +158,7 @@ fun SubscriptionsScreen(
                             .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
                             .setBeepEnabled(false)
                             .setOrientationLocked(true)
-                            .setPrompt(context.getString(R.string.qr_scan).lowercase())
+                            .setPrompt(context.getString(R.string.qr_scan).lowercase(Locale.ROOT))
                         qrScanLauncher.launch(opts)
                     },
                 ) {
@@ -215,7 +217,7 @@ fun SubscriptionsScreen(
                             tint = palette.accent,
                         )
                         Text(
-                            text = stringResource(R.string.status_loading).lowercase(),
+                            text = stringResource(R.string.status_loading).lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.labelLarge,
                             color = palette.accent,
                         )
@@ -223,7 +225,7 @@ fun SubscriptionsScreen(
                 }
                 stateKey.startsWith("banner:") -> {
                     Text(
-                        text = stateKey.removePrefix("banner:").lowercase(),
+                        text = stateKey.removePrefix("banner:").lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.labelLarge,
                         color = palette.textSecondary,
                         modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset),
@@ -351,10 +353,10 @@ fun SubscriptionsScreen(
                         } ?: palette.textSecondary
                         val metaText = remember(sub.nodeCount, expireSec, sub.updatedAtMillis, ui.showSubLastSync, context) {
                             buildList {
-                                add(context.getString(R.string.subs_nodes_count, sub.nodeCount).lowercase())
+                                add(context.getString(R.string.subs_nodes_count, sub.nodeCount).lowercase(Locale.ROOT))
                                 expireSec?.let { sec ->
                                     val dateStr = DateFormat.getMediumDateFormat(context).format(Date(sec * 1000L))
-                                    add(context.getString(R.string.subs_expires, dateStr).lowercase())
+                                    add(context.getString(R.string.subs_expires, dateStr).lowercase(Locale.ROOT))
                                 }
                                 if (ui.showSubLastSync && sub.updatedAtMillis > 0L) {
                                     add(formatRelativeSync(sub.updatedAtMillis, context))
@@ -375,7 +377,7 @@ fun SubscriptionsScreen(
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 SereneFadingText(
-                                    text = sub.title.lowercase(),
+                                    text = sub.title.lowercase(Locale.ROOT),
                                     style = MaterialTheme.typography.titleLarge,
                                     color = palette.textPrimary,
                                     maxLines = 1,
@@ -556,7 +558,7 @@ fun SubscriptionsScreen(
                                 SereneGlassPillChip(
                                     label = stringResource(
                                         if (sub.sendHwidEnabled) R.string.subs_hwid_on else R.string.subs_hwid_off,
-                                    ).lowercase(),
+                                    ).lowercase(Locale.ROOT),
                                     selected = sub.sendHwidEnabled,
                                     onClick = { onToggleHwid(sub.id) },
                                 )
@@ -621,13 +623,13 @@ private fun SummaryStatTile(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
-            text = label.lowercase(),
+            text = label.lowercase(Locale.ROOT),
             style = MaterialTheme.typography.labelSmall,
             color = palette.textSecondary,
             maxLines = 1,
         )
         SmoothOdometerText(
-            text = value.lowercase(),
+            text = value.lowercase(Locale.ROOT),
             style = MaterialTheme.typography.titleSmall,
             color = palette.textPrimary,
         )
@@ -641,5 +643,5 @@ private fun formatRelativeSync(updatedAtMillis: Long, context: android.content.C
         diffMin < 60L -> context.getString(R.string.subs_sync_min, diffMin.toInt())
         diffMin < 1440L -> context.getString(R.string.subs_sync_hour, (diffMin / 60L).toInt())
         else -> context.getString(R.string.subs_sync_day, (diffMin / 1440L).toInt())
-    }.lowercase()
+    }.lowercase(Locale.ROOT)
 }

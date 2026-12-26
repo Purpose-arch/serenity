@@ -1,5 +1,7 @@
 package com.serenity.vpn.core.parser
 
+import java.util.Locale
+
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
 import com.serenity.vpn.core.subgroup.CountryDictionary
@@ -76,7 +78,7 @@ object SubscriptionParser {
             Base64AndUrl.decodeFlexibleBase64(cleaned) ?: cleaned
         }
 
-        val headerMap = headers.entries.associate { (k, v) -> k.lowercase() to v.trim() }
+        val headerMap = headers.entries.associate { (k, v) -> k.lowercase(Locale.ROOT) to v.trim() }
         var meta = extractHeaderMetadata(headerMap)
 
         if (StructuredConfigParser.looksLikeXrayJson(decodedBody)) {
@@ -143,7 +145,7 @@ object SubscriptionParser {
     private fun mergeCommentMetadata(base: SubscriptionMetadata, comment: String): SubscriptionMetadata {
         val idx = comment.indexOf(':')
         if (idx <= 0) return base
-        val key = comment.substring(0, idx).trim().lowercase()
+        val key = comment.substring(0, idx).trim().lowercase(Locale.ROOT)
         val value = comment.substring(idx + 1).trim()
         return when (key) {
             "subscription-userinfo" -> {
@@ -178,7 +180,7 @@ object SubscriptionParser {
         for (part in raw.split(';')) {
             val kv = part.trim().split('=', limit = 2)
             if (kv.size != 2) continue
-            val k = kv[0].trim().lowercase()
+            val k = kv[0].trim().lowercase(Locale.ROOT)
             val v = kv[1].trim().toLongOrNull() ?: continue
             when (k) {
                 "upload" -> { upload = v; hasTraffic = true }
@@ -196,7 +198,7 @@ object SubscriptionParser {
     }
 
     private fun parseUriLine(line: String, subscriptionId: String): ParseLineResult {
-        val scheme = line.substringBefore("://", "").lowercase()
+        val scheme = line.substringBefore("://", "").lowercase(Locale.ROOT)
         return when (scheme) {
             "vless" -> parseGenericUri(line, subscriptionId, NodeProtocol.VLESS)
             "trojan" -> parseGenericUri(line, subscriptionId, NodeProtocol.TROJAN)
@@ -220,7 +222,7 @@ object SubscriptionParser {
         subscriptionId: String,
         protocol: NodeProtocol,
     ): ParseLineResult {
-        val rawScheme = line.substringBefore("://", "").lowercase()
+        val rawScheme = line.substringBefore("://", "").lowercase(Locale.ROOT)
         val expandedLine = when {
             protocol == NodeProtocol.SHADOWSOCKS -> expandLegacyShadowsocks(line)
             rawScheme.startsWith("naive+") -> line.replaceFirst(rawScheme, "naive", ignoreCase = true)
@@ -246,7 +248,7 @@ object SubscriptionParser {
         val transport = params["security"]?.takeIf { it == "reality" } ?: params["type"].orEmpty()
         val path = params["path"].orEmpty()
         val rawName = Base64AndUrl.decodeFragment(uri.rawFragment).ifBlank { "$host:$port" }
-        val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(), host, port, normalizedAuth, sni, transport, path)
+        val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(Locale.ROOT), host, port, normalizedAuth, sni, transport, path)
         val storedParams = LinkedHashMap<String, String>().apply {
             putAll(params)
             if (sni.isNotBlank() && params["sni"].isNullOrBlank()) put("sni", sni)

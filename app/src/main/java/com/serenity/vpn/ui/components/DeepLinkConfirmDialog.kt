@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,7 +42,7 @@ fun DeepLinkConfirmDialog(
             verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap),
         ) {
             Text(
-                text = stringResource(R.string.deeplink_confirm_title).lowercase(),
+                text = stringResource(R.string.deeplink_confirm_title).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = palette.textPrimary,
@@ -48,7 +50,7 @@ fun DeepLinkConfirmDialog(
             DialogInsetCard(contentPadding = 12.dp, contentSpacing = 4.dp) {
                 if (title.isNotBlank()) {
                     Text(
-                        text = title.lowercase(),
+                        text = title.lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
                         color = palette.textPrimary,
@@ -56,7 +58,7 @@ fun DeepLinkConfirmDialog(
                 }
                 if (displayHost.isNotBlank()) {
                     Text(
-                        text = displayHost.lowercase(),
+                        text = displayHost.lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.accent,
                     )
@@ -70,7 +72,7 @@ fun DeepLinkConfirmDialog(
                 )
             }
             Text(
-                text = stringResource(R.string.deeplink_confirm_hint).lowercase(),
+                text = stringResource(R.string.deeplink_confirm_hint).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.warning,
             )
@@ -82,12 +84,12 @@ fun DeepLinkConfirmDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
-                    text = stringResource(R.string.action_cancel).lowercase(),
+                    text = stringResource(R.string.action_cancel).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_import).lowercase(),
+                    text = stringResource(R.string.action_import).lowercase(Locale.ROOT),
                     enabled = true,
                     onClick = { dismissWithMorph { onConfirm() } },
                 )

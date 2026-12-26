@@ -1,5 +1,7 @@
 package com.serenity.vpn.core.network
 
+import java.util.Locale
+
 import com.serenity.vpn.core.model.NetworkKind
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
@@ -35,7 +37,7 @@ class AntiDpiFailoverController(
 
     fun isDpiCutError(errorText: String?): Boolean {
         if (errorText.isNullOrBlank()) return false
-        val lower = errorText.lowercase()
+        val lower = errorText.lowercase(Locale.ROOT)
         return lower.contains("connection reset") ||
             lower.contains("reset by peer") ||
             lower.contains("unexpected eof") ||
@@ -48,13 +50,13 @@ class AntiDpiFailoverController(
 
     fun isQuicNode(node: Node): Boolean {
         if (node.protocol == NodeProtocol.HYSTERIA2 || node.protocol == NodeProtocol.TUIC) return true
-        val net = node.transport.lowercase()
+        val net = node.transport.lowercase(Locale.ROOT)
         return net == "quic" || net == "h3"
     }
 
     fun isTcpOrXhttpNode(node: Node): Boolean {
         if (isQuicNode(node)) return false
-        val net = node.transport.lowercase()
+        val net = node.transport.lowercase(Locale.ROOT)
         return net.isEmpty() || net == "tcp" || net == "xhttp" || net == "splithttp" ||
             net == "ws" || net == "grpc" || net == "httpupgrade" || net == "http"
     }
@@ -138,8 +140,8 @@ class AntiDpiFailoverController(
         val target = ranked.firstOrNull() ?: return null
         val (reasonEn, reasonRu) = when {
             quicBlocked && isTcpOrXhttpNode(target) ->
-                "quic blocked on ${networkKind.name.lowercase()} -> switched to ${target.protocol.name.lowercase()}" to
-                    "quic обрезается (${networkKind.name.lowercase()}) -> переход на ${target.protocol.name.lowercase()}"
+                "quic blocked on ${networkKind.name.lowercase(Locale.ROOT)} -> switched to ${target.protocol.name.lowercase(Locale.ROOT)}" to
+                    "quic обрезается (${networkKind.name.lowercase(Locale.ROOT)}) -> переход на ${target.protocol.name.lowercase(Locale.ROOT)}"
             cooldownUntil > nowMs ->
                 "dpi reset detected -> cooled down ${failedNode.name}" to
                     "обнаружен сброс dpi -> пауза для ${failedNode.name}"
@@ -163,6 +165,6 @@ class AntiDpiFailoverController(
 
     private fun extractSniKey(node: Node): String? {
         val sni = node.rawParams["sni"] ?: node.rawParams["serverName"] ?: node.rawParams["peer"]
-        return sni?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        return sni?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
     }
 }

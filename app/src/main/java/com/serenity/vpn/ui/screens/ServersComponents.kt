@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.screens
 
+import java.util.Locale
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -306,9 +308,9 @@ internal fun LatencyBadge(
             2 -> {
                 val ms = latencyMs ?: return@AnimatedContent
                 val text = if (ms == NodeLatencyTester.TIMEOUT_MS || ms <= 0) {
-                    stringResource(R.string.servers_ms_timeout).lowercase()
+                    stringResource(R.string.servers_ms_timeout).lowercase(Locale.ROOT)
                 } else {
-                    stringResource(R.string.servers_ms, ms).lowercase()
+                    stringResource(R.string.servers_ms, ms).lowercase(Locale.ROOT)
                 }
                 Box(
                     modifier = Modifier
@@ -443,7 +445,7 @@ internal fun ServerNodeRow(
     val reducedMotion = rememberPrefersReducedMotion()
     val badgeColor = latencyColor(nodeLatency, palette)
     val nodeIso = remember(node.countryCode, node.name) {
-        node.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
+        node.countryCode?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
             ?: CountryDictionary.detectCountryCode(node.name)
     }
     val rowAlpha by animateFloatAsState(

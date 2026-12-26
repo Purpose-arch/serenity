@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -38,10 +40,10 @@ internal fun DynamicGroupSection(
     onSelectSchedule: (DynamicRebuildSchedule) -> Unit,
 ) {
     val palette = LocalSerenePalette.current
-    val twiceDaily = stringResource(R.string.subgroup_sched_twice_daily).lowercase()
-    val daily = stringResource(R.string.subgroup_sched_daily).lowercase()
-    val every3Days = stringResource(R.string.subgroup_sched_3_days).lowercase()
-    val weekly = stringResource(R.string.subgroup_sched_weekly).lowercase()
+    val twiceDaily = stringResource(R.string.subgroup_sched_twice_daily).lowercase(Locale.ROOT)
+    val daily = stringResource(R.string.subgroup_sched_daily).lowercase(Locale.ROOT)
+    val every3Days = stringResource(R.string.subgroup_sched_3_days).lowercase(Locale.ROOT)
+    val weekly = stringResource(R.string.subgroup_sched_weekly).lowercase(Locale.ROOT)
 
     AnimatedVisibility(
         visible = visible,
@@ -59,7 +61,7 @@ internal fun DynamicGroupSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.subgroup_dynamic_title).lowercase(),
+                    text = stringResource(R.string.subgroup_dynamic_title).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                     color = palette.textPrimary,
@@ -79,7 +81,7 @@ internal fun DynamicGroupSection(
                             R.plurals.subgroup_dynamic_nodes_count,
                             estimatedCount,
                             estimatedCount,
-                        ).lowercase(),
+                        ).lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.accent,
@@ -89,7 +91,7 @@ internal fun DynamicGroupSection(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = stringResource(R.string.subgroup_dynamic_percent).lowercase(),
+                    text = stringResource(R.string.subgroup_dynamic_percent).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
@@ -105,7 +107,7 @@ internal fun DynamicGroupSection(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = stringResource(R.string.subgroup_dynamic_schedule).lowercase(),
+                    text = stringResource(R.string.subgroup_dynamic_schedule).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
@@ -127,7 +129,7 @@ internal fun DynamicGroupSection(
             }
 
             Text(
-                text = stringResource(R.string.subgroup_dynamic_hint).lowercase(),
+                text = stringResource(R.string.subgroup_dynamic_hint).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.textSecondary,
             )

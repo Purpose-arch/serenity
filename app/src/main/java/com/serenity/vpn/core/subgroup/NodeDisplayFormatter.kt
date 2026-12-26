@@ -1,5 +1,7 @@
 package com.serenity.vpn.core.subgroup
 
+import java.util.Locale
+
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeDisplaySettings
 
@@ -139,9 +141,9 @@ object NodeDisplayFormatter {
         value = trimEdgeNoise(value)
 
         return if (value.isNotEmpty()) {
-            value.lowercase()
+            value.lowercase(Locale.ROOT)
         } else {
-            stripFlags(rawName).trim().lowercase().ifBlank { rawName.trim().lowercase() }
+            stripFlags(rawName).trim().lowercase(Locale.ROOT).ifBlank { rawName.trim().lowercase(Locale.ROOT) }
         }
     }
 
@@ -153,16 +155,16 @@ object NodeDisplayFormatter {
         val parts = mutableListOf<String>()
 
         if (settings.showProtocol) {
-            parts += node.protocol.name.lowercase()
+            parts += node.protocol.name.lowercase(Locale.ROOT)
         }
         if (settings.showTransport) {
-            val transport = node.transport.trim().lowercase()
+            val transport = node.transport.trim().lowercase(Locale.ROOT)
             if (transport.isNotEmpty() && transport !in parts) {
                 parts += transport
             }
         }
         if (settings.showSecurity) {
-            val security = node.rawParams["security"]?.trim()?.lowercase().orEmpty()
+            val security = node.rawParams["security"]?.trim()?.lowercase(Locale.ROOT).orEmpty()
             if (security.isNotEmpty() && security != "none" && security !in parts) {
                 parts += security
             }
@@ -170,7 +172,7 @@ object NodeDisplayFormatter {
 
         for (rule in settings.badgeRules) {
             if (!rule.enabled) continue
-            val label = rule.label.trim().lowercase()
+            val label = rule.label.trim().lowercase(Locale.ROOT)
             if (label.isEmpty() || rule.match.isBlank()) continue
             val matched = if (rule.isRegex || TOKEN_SPLIT_REGEX.containsMatchIn(rule.match)) {
                 compilePattern(rule.match, rule.isRegex)?.containsMatchIn(rawName) == true

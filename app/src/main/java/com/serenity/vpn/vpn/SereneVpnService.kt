@@ -310,6 +310,7 @@ class SereneVpnService : VpnService() {
             )
             broadcastState(STATE_CONNECTED)
         } catch (t: Throwable) {
+            if (t is Error) throw t
             if (startGeneration.get() != gen) return
             val errMsg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
             lifecycleLog.record("TUN_FAIL", errMsg)

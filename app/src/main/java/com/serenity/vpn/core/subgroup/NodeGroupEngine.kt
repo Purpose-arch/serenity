@@ -1,5 +1,7 @@
 package com.serenity.vpn.core.subgroup
 
+import java.util.Locale
+
 import com.serenity.vpn.core.model.GroupFilter
 import com.serenity.vpn.core.model.NetworkKind
 import com.serenity.vpn.core.model.NetworkScope
@@ -32,13 +34,13 @@ data class GroupEvaluationResult(
  */
 class CompiledNodeGroupRule(val rule: NodeGroupRule) {
     private val subSet: Set<String> = rule.selectedSubscriptionIds.toSet()
-    private val includeCountries: Set<String> = rule.include.countries.map { it.uppercase() }.toSet()
-    private val includeKeywords: List<String> = rule.include.keywords.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+    private val includeCountries: Set<String> = rule.include.countries.map { it.uppercase(Locale.ROOT) }.toSet()
+    private val includeKeywords: List<String> = rule.include.keywords.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
     private val includeProtocols: Set<NodeProtocol> = rule.include.protocols.toSet()
     private val includeRegex: Regex? = compileSafe(rule.include.regex)
 
-    private val excludeCountries: Set<String> = rule.exclude.countries.map { it.uppercase() }.toSet()
-    private val excludeKeywords: List<String> = rule.exclude.keywords.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+    private val excludeCountries: Set<String> = rule.exclude.countries.map { it.uppercase(Locale.ROOT) }.toSet()
+    private val excludeKeywords: List<String> = rule.exclude.keywords.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
     private val excludeProtocols: Set<NodeProtocol> = rule.exclude.protocols.toSet()
     private val excludeRegex: Regex? = compileSafe(rule.exclude.regex)
 
@@ -58,8 +60,8 @@ class CompiledNodeGroupRule(val rule: NodeGroupRule) {
             return ExclusionReason.COUNTRY_EXCLUDED
         }
         val needLower = excludeKeywords.isNotEmpty() || includeKeywords.isNotEmpty()
-        val lowerName = if (needLower) node.name.lowercase() else ""
-        val lowerTransport = if (needLower) node.transport.lowercase() else ""
+        val lowerName = if (needLower) node.name.lowercase(Locale.ROOT) else ""
+        val lowerTransport = if (needLower) node.transport.lowercase(Locale.ROOT) else ""
         if (excludeKeywords.isNotEmpty() &&
             excludeKeywords.any { lowerName.contains(it) || lowerTransport.contains(it) }
         ) {

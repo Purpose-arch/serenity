@@ -1,5 +1,7 @@
 package com.serenity.vpn.data
 
+import java.util.Locale
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
@@ -82,7 +84,7 @@ object NodeLatencyTester {
         fun toProbeKey(): ProbeKey = ProbeKey(
             ip = address.hostAddress.orEmpty(),
             port = port,
-            sniHost = sniHost.lowercase(),
+            sniHost = sniHost.lowercase(Locale.ROOT),
             alwaysVerifyTls = alwaysVerifyTls,
             strictCertVerify = strictCertVerify,
             checkHttpOrigin = checkHttpOrigin,
@@ -162,7 +164,7 @@ object NodeLatencyTester {
 
         // Pre-resolve unique hosts in parallel with per-host timeout (shared by both UDP and TCP probes).
         val uniqueHosts = uniqueNodes
-            .map { it.server.trim().lowercase() }
+            .map { it.server.trim().lowercase(Locale.ROOT) }
             .filter { it.isNotBlank() && !isLiteralIp(it) }
             .distinct()
         if (uniqueHosts.isNotEmpty()) {
@@ -223,7 +225,7 @@ object NodeLatencyTester {
                                 currentCoroutineContext().ensureActive()
                                 try {
                                     if (spec.alwaysVerifyTls) {
-                                        val sniSem = perSniSemaphores.computeIfAbsent(spec.sniHost.lowercase()) {
+                                        val sniSem = perSniSemaphores.computeIfAbsent(spec.sniHost.lowercase(Locale.ROOT)) {
                                             Semaphore(MAX_PARALLEL_TLS_PER_SNI)
                                         }
                                         sniSem.withPermit {
@@ -289,7 +291,7 @@ object NodeLatencyTester {
                                         currentCoroutineContext().ensureActive()
                                         val s = try {
                                             if (spec.alwaysVerifyTls) {
-                                                val sniSem = perSniSemaphores.computeIfAbsent(spec.sniHost.lowercase()) {
+                                                val sniSem = perSniSemaphores.computeIfAbsent(spec.sniHost.lowercase(Locale.ROOT)) {
                                                     Semaphore(MAX_PARALLEL_TLS_PER_SNI)
                                                 }
                                                 sniSem.withPermit {
@@ -387,8 +389,8 @@ object NodeLatencyTester {
         val resolved = resolveCached(host, physicalNetwork, dnsCache, dnsMisses) ?: return null
 
         val p = node.rawParams
-        val security = p["security"].orEmpty().lowercase()
-        val transport = node.transport.trim().lowercase()
+        val security = p["security"].orEmpty().lowercase(Locale.ROOT)
+        val transport = node.transport.trim().lowercase(Locale.ROOT)
         val httpHost = p["host"].orEmpty().trim()
         val sniHost = p["sni"].orEmpty()
             .ifBlank { p["peer"].orEmpty() }
@@ -432,7 +434,7 @@ object NodeLatencyTester {
         dnsCache: ConcurrentHashMap<String, InetAddress>,
         dnsMisses: MutableSet<String>,
     ): InetAddress? {
-        val key = host.lowercase()
+        val key = host.lowercase(Locale.ROOT)
         dnsCache[key]?.let { return it }
         if (key in dnsMisses) return null
         val resolved = resolvePublicAddress(host, physicalNetwork)

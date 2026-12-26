@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.screens
 
+import java.util.Locale
+
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -92,9 +94,9 @@ internal fun SettingsConnectionPage(
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
 
-    val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase()
-    val routeGlobalLabel = stringResource(R.string.settings_route_global).lowercase()
-    val routeDirectLabel = stringResource(R.string.settings_route_direct).lowercase()
+    val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase(Locale.ROOT)
+    val routeGlobalLabel = stringResource(R.string.settings_route_global).lowercase(Locale.ROOT)
+    val routeDirectLabel = stringResource(R.string.settings_route_direct).lowercase(Locale.ROOT)
     val routeModeItems = remember(routeRuleLabel, routeGlobalLabel, routeDirectLabel) {
         listOf(
             RouteMode.RULE to routeRuleLabel,
@@ -103,19 +105,19 @@ internal fun SettingsConnectionPage(
         )
     }
 
-    val autoPingOff = stringResource(R.string.settings_auto_ping_off).lowercase()
-    val autoPing1 = stringResource(R.string.settings_auto_ping_min, 1).lowercase()
-    val autoPing5 = stringResource(R.string.settings_auto_ping_min, 5).lowercase()
-    val autoPing10 = stringResource(R.string.settings_auto_ping_min, 10).lowercase()
-    val autoPing30 = stringResource(R.string.settings_auto_ping_min, 30).lowercase()
+    val autoPingOff = stringResource(R.string.settings_auto_ping_off).lowercase(Locale.ROOT)
+    val autoPing1 = stringResource(R.string.settings_auto_ping_min, 1).lowercase(Locale.ROOT)
+    val autoPing5 = stringResource(R.string.settings_auto_ping_min, 5).lowercase(Locale.ROOT)
+    val autoPing10 = stringResource(R.string.settings_auto_ping_min, 10).lowercase(Locale.ROOT)
+    val autoPing30 = stringResource(R.string.settings_auto_ping_min, 30).lowercase(Locale.ROOT)
     val autoPingItems = remember(autoPingOff, autoPing1, autoPing5, autoPing10, autoPing30) {
         listOf(0 to autoPingOff, 1 to autoPing1, 5 to autoPing5, 10 to autoPing10, 30 to autoPing30)
     }
 
-    val ipv6Off = stringResource(R.string.settings_ipv6_off).lowercase()
-    val ipv6PreferV4 = stringResource(R.string.settings_ipv6_prefer_v4).lowercase()
-    val ipv6Auto = stringResource(R.string.settings_ipv6_auto).lowercase()
-    val ipv6On = stringResource(R.string.settings_ipv6_on).lowercase()
+    val ipv6Off = stringResource(R.string.settings_ipv6_off).lowercase(Locale.ROOT)
+    val ipv6PreferV4 = stringResource(R.string.settings_ipv6_prefer_v4).lowercase(Locale.ROOT)
+    val ipv6Auto = stringResource(R.string.settings_ipv6_auto).lowercase(Locale.ROOT)
+    val ipv6On = stringResource(R.string.settings_ipv6_on).lowercase(Locale.ROOT)
     val ipv6Items = remember(ipv6Off, ipv6PreferV4, ipv6Auto, ipv6On) {
         listOf(
             Ipv6Mode.OFF to ipv6Off,
@@ -125,10 +127,10 @@ internal fun SettingsConnectionPage(
         )
     }
 
-    val stackAuto = stringResource(R.string.settings_tun_stack_auto).lowercase()
-    val stackSystem = stringResource(R.string.settings_tun_stack_system).lowercase()
-    val stackMixed = stringResource(R.string.settings_tun_stack_mixed).lowercase()
-    val stackGvisor = stringResource(R.string.settings_tun_stack_gvisor).lowercase()
+    val stackAuto = stringResource(R.string.settings_tun_stack_auto).lowercase(Locale.ROOT)
+    val stackSystem = stringResource(R.string.settings_tun_stack_system).lowercase(Locale.ROOT)
+    val stackMixed = stringResource(R.string.settings_tun_stack_mixed).lowercase(Locale.ROOT)
+    val stackGvisor = stringResource(R.string.settings_tun_stack_gvisor).lowercase(Locale.ROOT)
     val tunStackItems = remember(stackAuto, stackSystem, stackMixed, stackGvisor) {
         listOf(
             TunStack.AUTO to stackAuto,
@@ -173,7 +175,7 @@ internal fun SettingsConnectionPage(
                         fadeOut(SereneMotion.ExitFadeTween),
                 ) {
                     Text(
-                        text = stringResource(R.string.settings_private_dns_conflict).lowercase(),
+                        text = stringResource(R.string.settings_private_dns_conflict).lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.danger,
                     )
@@ -188,7 +190,7 @@ internal fun SettingsConnectionPage(
                 }
                 SettingsHairlineDivider()
                 Text(
-                    text = stringResource(R.string.settings_auto_ping).lowercase(),
+                    text = stringResource(R.string.settings_auto_ping).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
@@ -219,7 +221,7 @@ internal fun SettingsConnectionPage(
                     onToggleEndpointIndependentNat()
                 }
                 Text(
-                    text = stringResource(R.string.settings_full_cone_nat_hint).lowercase(),
+                    text = stringResource(R.string.settings_full_cone_nat_hint).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
@@ -228,7 +230,7 @@ internal fun SettingsConnectionPage(
                     onToggleStrictRoute()
                 }
                 Text(
-                    text = stringResource(R.string.settings_strict_route_hint).lowercase(),
+                    text = stringResource(R.string.settings_strict_route_hint).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
@@ -250,7 +252,7 @@ internal fun SettingsConnectionPage(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stringResource(R.string.settings_system_vpn).lowercase(),
+                        text = stringResource(R.string.settings_system_vpn).lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.bodyLarge,
                         color = palette.textPrimary,
                     )
@@ -274,7 +276,7 @@ internal fun SettingsConnectionPage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stringResource(R.string.settings_add_tile).lowercase(),
+                            text = stringResource(R.string.settings_add_tile).lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.bodyLarge,
                             color = palette.textPrimary,
                         )
@@ -288,7 +290,7 @@ internal fun SettingsConnectionPage(
                 }
                 SettingsHairlineDivider()
                 Text(
-                    text = stringResource(R.string.settings_tun_stack).lowercase(),
+                    text = stringResource(R.string.settings_tun_stack).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
@@ -299,7 +301,7 @@ internal fun SettingsConnectionPage(
                     height = SereneTokens.SegmentedCompactHeight,
                 )
                 Text(
-                    text = stringResource(R.string.settings_ipv6).lowercase(),
+                    text = stringResource(R.string.settings_ipv6).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
@@ -310,7 +312,7 @@ internal fun SettingsConnectionPage(
                     height = SereneTokens.SegmentedCompactHeight,
                 )
                 Text(
-                    text = stringResource(R.string.settings_tun_mtu).lowercase(),
+                    text = stringResource(R.string.settings_tun_mtu).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
@@ -329,7 +331,7 @@ internal fun SettingsConnectionPage(
                     onToggleDiagnosticsApi()
                 }
                 Text(
-                    text = stringResource(R.string.settings_diagnostics_api_hint).lowercase(),
+                    text = stringResource(R.string.settings_diagnostics_api_hint).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
@@ -338,7 +340,7 @@ internal fun SettingsConnectionPage(
                     onToggleHevTunnel()
                 }
                 Text(
-                    text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(),
+                    text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
@@ -356,7 +358,7 @@ internal fun SettingsConnectionPage(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stringResource(R.string.custom_rules_title).lowercase(),
+                        text = stringResource(R.string.custom_rules_title).lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.bodyLarge,
                         color = palette.textPrimary,
                     )
@@ -382,7 +384,7 @@ internal fun SettingsConnectionPage(
                     onToggleLanSharing()
                 }
                 Text(
-                    text = stringResource(R.string.settings_lan_sharing_hint).lowercase(),
+                    text = stringResource(R.string.settings_lan_sharing_hint).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                 )
@@ -418,7 +420,7 @@ internal fun SettingsConnectionPage(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             DialogMiniActionPill(
-                                label = stringResource(R.string.action_copy).lowercase(),
+                                label = stringResource(R.string.action_copy).lowercase(Locale.ROOT),
                                 onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                     val clip = ClipData.newPlainText("serenity_lan_socks5", credsSummary).apply {
@@ -432,7 +434,7 @@ internal fun SettingsConnectionPage(
                                 },
                             )
                             DialogMiniActionPill(
-                                label = stringResource(R.string.settings_lan_regen).lowercase(),
+                                label = stringResource(R.string.settings_lan_regen).lowercase(Locale.ROOT),
                                 accent = palette.accent,
                                 active = true,
                                 onClick = onRegenerateLanSharingPassword,
@@ -459,13 +461,13 @@ internal fun SettingsConnectionPage(
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
             var shizukuNote by remember { mutableStateOf<String?>(null) }
-            val protectedOkMsg = stringResource(R.string.settings_shizuku_protected_ok).lowercase()
+            val protectedOkMsg = stringResource(R.string.settings_shizuku_protected_ok).lowercase(Locale.ROOT)
             val statusLabel = when (shizukuStatus) {
                 com.serenity.vpn.vpn.privileged.ShizukuStatus.READY -> stringResource(R.string.settings_shizuku_ready)
                 com.serenity.vpn.vpn.privileged.ShizukuStatus.PERMISSION_REQUIRED -> stringResource(R.string.settings_shizuku_perm)
                 com.serenity.vpn.vpn.privileged.ShizukuStatus.NOT_RUNNING -> stringResource(R.string.settings_shizuku_not_running)
                 com.serenity.vpn.vpn.privileged.ShizukuStatus.NOT_INSTALLED -> stringResource(R.string.settings_shizuku_missing)
-            }.lowercase()
+            }.lowercase(Locale.ROOT)
             SettingsCard(title = stringResource(R.string.settings_shizuku_title)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -488,7 +490,7 @@ internal fun SettingsConnectionPage(
                     ) {
                         if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.PERMISSION_REQUIRED) {
                             DialogMiniActionPill(
-                                label = stringResource(R.string.settings_shizuku_perm).lowercase(),
+                                label = stringResource(R.string.settings_shizuku_perm).lowercase(Locale.ROOT),
                                 accent = palette.accent,
                                 active = true,
                                 onClick = {
@@ -497,20 +499,20 @@ internal fun SettingsConnectionPage(
                             )
                         } else if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.READY) {
                             DialogMiniActionPill(
-                                label = stringResource(R.string.settings_shizuku_protect).lowercase(),
+                                label = stringResource(R.string.settings_shizuku_protect).lowercase(Locale.ROOT),
                                 accent = palette.connected,
                                 active = true,
                                 onClick = {
                                     scope.launch {
                                         com.serenity.vpn.vpn.privileged.ShizukuHelper.applyBackgroundProtection(context.packageName).fold(
                                             onSuccess = { shizukuNote = protectedOkMsg },
-                                            onFailure = { e -> shizukuNote = e.message?.lowercase() },
+                                            onFailure = { e -> shizukuNote = e.message?.lowercase(Locale.ROOT) },
                                         )
                                     }
                                 },
                             )
                             DialogMiniActionPill(
-                                label = stringResource(R.string.settings_shizuku_diag).lowercase(),
+                                label = stringResource(R.string.settings_shizuku_diag).lowercase(Locale.ROOT),
                                 onClick = {
                                     scope.launch {
                                         com.serenity.vpn.vpn.privileged.ShizukuHelper.querySystemDiag().fold(
@@ -518,7 +520,7 @@ internal fun SettingsConnectionPage(
                                                 shizukuNote = "dns=${diag.privateDnsMode} · lockdown=${diag.lockdownVpn}"
                                             },
                                             onFailure = { e ->
-                                                shizukuNote = e.message?.lowercase()
+                                                shizukuNote = e.message?.lowercase(Locale.ROOT)
                                             },
                                         )
                                     }
@@ -538,7 +540,7 @@ internal fun SettingsConnectionPage(
         }
 
         item(key = "plugins_section") {
-            val missingLabel = stringResource(R.string.settings_plugins_missing).lowercase()
+            val missingLabel = stringResource(R.string.settings_plugins_missing).lowercase(Locale.ROOT)
             SettingsCard(title = stringResource(R.string.settings_plugins_title)) {
                 com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.all.forEachIndexed { idx, plugin ->
                     if (idx > 0) SettingsHairlineDivider()
@@ -548,7 +550,7 @@ internal fun SettingsConnectionPage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = plugin.displayName.lowercase(),
+                            text = plugin.displayName.lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.bodyLarge,
                             color = palette.textPrimary,
                         )

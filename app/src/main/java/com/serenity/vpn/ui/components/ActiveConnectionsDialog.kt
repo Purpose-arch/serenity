@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -80,14 +82,14 @@ fun ActiveConnectionsDialog(
     }
 
     val filtered = remember(connections, searchQuery) {
-        val q = searchQuery.trim().lowercase()
+        val q = searchQuery.trim().lowercase(Locale.ROOT)
         if (q.isEmpty()) {
             connections
         } else {
             connections.filter { conn ->
-                conn.displayTarget.lowercase().contains(q) ||
-                    conn.rule.lowercase().contains(q) ||
-                    conn.displayChain.lowercase().contains(q)
+                conn.displayTarget.lowercase(Locale.ROOT).contains(q) ||
+                    conn.rule.lowercase(Locale.ROOT).contains(q) ||
+                    conn.displayChain.lowercase(Locale.ROOT).contains(q)
             }
         }
     }
@@ -118,7 +120,7 @@ fun ActiveConnectionsDialog(
                         modifier = Modifier.size(SereneTokens.IconRow),
                     )
                     Text(
-                        text = stringResource(R.string.active_conn_title).lowercase(),
+                        text = stringResource(R.string.active_conn_title).lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
@@ -135,7 +137,7 @@ fun ActiveConnectionsDialog(
                         active = !unavailable && filtered.isNotEmpty(),
                     )
                     DialogMiniActionPill(
-                        label = stringResource(R.string.active_conn_refresh).lowercase(),
+                        label = stringResource(R.string.active_conn_refresh).lowercase(Locale.ROOT),
                         onClick = { refreshTick++ },
                     )
                 }
@@ -144,7 +146,7 @@ fun ActiveConnectionsDialog(
             DialogInsetTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = stringResource(R.string.active_conn_search_hint).lowercase(),
+                placeholder = stringResource(R.string.active_conn_search_hint).lowercase(Locale.ROOT),
                 minHeight = 40.dp,
                 trailing = if (searchQuery.isNotEmpty()) {
                     { DialogMiniActionPill(label = "×", onClick = { searchQuery = "" }) }
@@ -157,7 +159,7 @@ fun ActiveConnectionsDialog(
                 when {
                     unavailable -> {
                         Text(
-                            text = stringResource(R.string.active_conn_unavailable).lowercase(),
+                            text = stringResource(R.string.active_conn_unavailable).lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary,
                             modifier = Modifier
@@ -167,7 +169,7 @@ fun ActiveConnectionsDialog(
                     }
                     filtered.isEmpty() -> {
                         Text(
-                            text = stringResource(R.string.active_conn_empty).lowercase(),
+                            text = stringResource(R.string.active_conn_empty).lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary,
                             modifier = Modifier
@@ -193,7 +195,7 @@ fun ActiveConnectionsDialog(
                                         verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         Text(
-                                            text = conn.displayTarget.lowercase(),
+                                            text = conn.displayTarget.lowercase(Locale.ROOT),
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontFamily = FontFamily.Monospace,
                                                 fontWeight = FontWeight.Medium,
@@ -208,7 +210,7 @@ fun ActiveConnectionsDialog(
                                             if (conn.rule.isNotBlank()) append(" (").append(conn.rule).append(')')
                                         }
                                         Text(
-                                            text = metaLine.lowercase(),
+                                            text = metaLine.lowercase(Locale.ROOT),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = palette.textSecondary,
                                             maxLines = 1,
@@ -221,7 +223,7 @@ fun ActiveConnectionsDialog(
                                         )
                                     }
                                     DialogMiniActionPill(
-                                        label = stringResource(R.string.active_conn_close).lowercase(),
+                                        label = stringResource(R.string.active_conn_close).lowercase(Locale.ROOT),
                                         accent = palette.danger,
                                         onClick = {
                                             scope.launch {
@@ -246,7 +248,7 @@ fun ActiveConnectionsDialog(
                 horizontalArrangement = Arrangement.End,
             ) {
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_close).lowercase(),
+                    text = stringResource(R.string.action_close).lowercase(Locale.ROOT),
                     enabled = true,
                     onClick = { dismissWithMorph() },
                 )

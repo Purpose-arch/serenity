@@ -1,5 +1,7 @@
 package com.serenity.vpn.core.parser
 
+import java.util.Locale
+
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
 import com.serenity.vpn.core.subgroup.CountryDictionary
@@ -41,7 +43,7 @@ internal object StructuredConfigParser {
         for (elem in outbounds) {
             val obj = runCatching { elem.jsonObject }.getOrNull() ?: continue
             val protoRaw = (obj["protocol"]?.jsonPrimitive?.contentOrNull
-                ?: obj["type"]?.jsonPrimitive?.contentOrNull).orEmpty().lowercase()
+                ?: obj["type"]?.jsonPrimitive?.contentOrNull).orEmpty().lowercase(Locale.ROOT)
             if (protoRaw in IGNORED_PROTOCOLS) continue
             val protocol = mapProtocol(protoRaw)
             if (protocol == null || protocol == NodeProtocol.WIREGUARD) {
@@ -146,7 +148,7 @@ internal object StructuredConfigParser {
         if (!wsHost.isNullOrBlank()) params["host"] = wsHost
 
         val displayName = tag.ifBlank { "$host:$port" }
-        val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(), host, port, params["auth"].orEmpty(), sni, transport, path)
+        val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(Locale.ROOT), host, port, params["auth"].orEmpty(), sni, transport, path)
         return Node(
             nodeId = id,
             subscriptionId = subscriptionId,
@@ -172,7 +174,7 @@ internal object StructuredConfigParser {
             if (currentMap.isEmpty()) return
             val map = LinkedHashMap(currentMap)
             currentMap.clear()
-            val protoRaw = map["type"].orEmpty().lowercase()
+            val protoRaw = map["type"].orEmpty().lowercase(Locale.ROOT)
             val protocol = mapProtocol(protoRaw)
             if (protocol == null || protocol == NodeProtocol.WIREGUARD) {
                 if (protoRaw.isNotBlank()) skipped.add(SkippedNode(protoRaw, SkipReason.UNSUPPORTED_PROTOCOL))
@@ -221,7 +223,7 @@ internal object StructuredConfigParser {
             map["congestion-controller"]?.takeIf { it.isNotBlank() }?.let { params["congestion_control"] = it }
             map["udp-relay-mode"]?.takeIf { it.isNotBlank() }?.let { params["udp_relay_mode"] = it }
             val name = map["name"]?.ifBlank { "$host:$port" } ?: "$host:$port"
-            val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(), host, port, auth, sni, transport, params["path"].orEmpty())
+            val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(Locale.ROOT), host, port, auth, sni, transport, params["path"].orEmpty())
             nodes.add(
                 Node(
                     nodeId = id,

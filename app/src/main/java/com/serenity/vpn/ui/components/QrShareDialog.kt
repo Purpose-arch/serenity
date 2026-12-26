@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -80,8 +82,8 @@ fun QrShareDialog(
     var copied by remember(payload) { mutableStateOf(false) }
 
     val hostBadge = remember(payload) {
-        runCatching { java.net.URI(payload).host?.lowercase()?.takeIf { it.isNotBlank() } }.getOrNull()
-            ?: payload.substringBefore("://").lowercase().takeIf { it.isNotBlank() && it.length <= 12 }
+        runCatching { java.net.URI(payload).host?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } }.getOrNull()
+            ?: payload.substringBefore("://").lowercase(Locale.ROOT).takeIf { it.isNotBlank() && it.length <= 12 }
     }
 
     LaunchedEffect(payload) {
@@ -115,7 +117,7 @@ fun QrShareDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = title.ifBlank { stringResource(R.string.qr_title) }.lowercase(),
+                    text = title.ifBlank { stringResource(R.string.qr_title) }.lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary,
@@ -170,7 +172,7 @@ fun QrShareDialog(
                             modifier = Modifier.size(192.dp),
                         )
                         isError -> Text(
-                            text = stringResource(R.string.qr_invalid).lowercase(),
+                            text = stringResource(R.string.qr_invalid).lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.labelMedium,
                             color = palette.danger,
                         )
@@ -202,7 +204,7 @@ fun QrShareDialog(
                         modifier = Modifier.weight(1f),
                     )
                     DialogMiniActionPill(
-                        label = stringResource(if (copied) R.string.qr_copied else R.string.action_copy).lowercase(),
+                        label = stringResource(if (copied) R.string.qr_copied else R.string.action_copy).lowercase(Locale.ROOT),
                         accent = if (copied) palette.connected else palette.accent,
                         active = copied,
                         onClick = {
@@ -231,26 +233,39 @@ fun QrShareDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
-                    text = stringResource(R.string.action_close).lowercase(),
+                    text = stringResource(R.string.action_close).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.qr_share).lowercase(),
+                    text = stringResource(R.string.qr_share).lowercase(Locale.ROOT),
                     enabled = payload.isNotBlank(),
                     onClick = {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, payload)
+                        }
+                        val chooser = Intent.createChooser(sendIntent, title.ifBlank { null })
+                        val activity = context.findHostActivity()
                         runCatching {
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, payload)
+                            if (activity != null) {
+                                activity.startActivity(chooser)
+                            } else {
+                                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(chooser)
                             }
-                            context.startActivity(Intent.createChooser(sendIntent, null))
                         }
                     },
                 )
             }
         }
     }
+}
+
+private tailrec fun Context.findHostActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext?.findHostActivity()
+    else -> null
 }
 
 private fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {

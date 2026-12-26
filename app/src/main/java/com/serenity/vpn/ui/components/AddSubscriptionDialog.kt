@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
@@ -79,7 +81,7 @@ fun AddSubscriptionDialog(
             isValidSubscriptionHttpUrl(trimmed) ->
                 if (trimmed.startsWith("https://", ignoreCase = true)) "https" else "http"
             trimmed.contains("://") -> {
-                val scheme = trimmed.substringBefore("://").lowercase()
+                val scheme = trimmed.substringBefore("://").lowercase(Locale.ROOT)
                 if (scheme in KNOWN_PROXY_SCHEMES) scheme.take(12) else null
             }
             BASE64_PAYLOAD_REGEX.matches(trimmed) -> "base64"
@@ -135,7 +137,7 @@ fun AddSubscriptionDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.subs_dialog_title).lowercase(),
+                    text = stringResource(R.string.subs_dialog_title).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary,
@@ -145,7 +147,7 @@ fun AddSubscriptionDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DialogMiniActionPill(
-                        label = stringResource(R.string.action_file).lowercase(),
+                        label = stringResource(R.string.action_file).lowercase(Locale.ROOT),
                         onClick = { filePicker.launch(arrayOf("text/*", "application/json", "application/x-yaml", "*/*")) },
                         accent = palette.accent,
                     )
@@ -173,7 +175,7 @@ fun AddSubscriptionDialog(
                 DialogInsetTextField(
                     value = title,
                     onValueChange = { title = it },
-                    placeholder = stringResource(R.string.subs_dialog_name_hint).lowercase(),
+                    placeholder = stringResource(R.string.subs_dialog_name_hint).lowercase(Locale.ROOT),
                     singleLine = true,
                     trailing = if (title.isNotEmpty()) {
                         {
@@ -192,7 +194,7 @@ fun AddSubscriptionDialog(
                 DialogInsetTextField(
                     value = payload,
                     onValueChange = { payload = it },
-                    placeholder = stringResource(R.string.subs_dialog_payload_hint).lowercase(),
+                    placeholder = stringResource(R.string.subs_dialog_payload_hint).lowercase(Locale.ROOT),
                     singleLine = false,
                     minHeight = 104.dp,
                     maxLines = 6,
@@ -204,7 +206,7 @@ fun AddSubscriptionDialog(
                             )
                         } else {
                             DialogMiniActionPill(
-                                label = stringResource(R.string.action_paste).lowercase(),
+                                label = stringResource(R.string.action_paste).lowercase(Locale.ROOT),
                                 onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                     val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
@@ -228,12 +230,12 @@ fun AddSubscriptionDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
-                    text = stringResource(R.string.action_cancel).lowercase(),
+                    text = stringResource(R.string.action_cancel).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_import).lowercase(),
+                    text = stringResource(R.string.action_import).lowercase(Locale.ROOT),
                     enabled = canImport,
                     onClick = {
                         if (canImport) {

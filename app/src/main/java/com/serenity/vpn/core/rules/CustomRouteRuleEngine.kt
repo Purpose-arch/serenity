@@ -1,5 +1,7 @@
 package com.serenity.vpn.core.rules
 
+import java.util.Locale
+
 import com.serenity.vpn.core.model.CustomRouteRule
 import com.serenity.vpn.core.model.RouteRuleAction
 import com.serenity.vpn.core.model.RouteRuleMatchType
@@ -51,9 +53,9 @@ object CustomRouteRuleEngine {
      */
     fun isSafeRemoteRuleSetUrl(rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
-        val scheme = uri.scheme?.lowercase() ?: return false
+        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return false
         if (scheme != "https" && scheme != "http") return false
-        val host = uri.host?.lowercase()?.trim('[', ']')?.takeIf { it.isNotBlank() } ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT)?.trim('[', ']')?.takeIf { it.isNotBlank() } ?: return false
         if (host == "localhost" || host.endsWith(".local") || host.endsWith(".lan")) return false
         val isIpLiteral = host.all { it.isDigit() || it == '.' || it == ':' || it in 'a'..'f' }
         if (isIpLiteral) {
@@ -94,7 +96,7 @@ object CustomRouteRuleEngine {
             val entry = if (line.startsWith("-")) line.removePrefix("-").trim().trim('"', '\'') else continue
             val parts = entry.split(",").map { it.trim() }
             if (parts.size < 3) continue
-            val type = when (parts[0].uppercase()) {
+            val type = when (parts[0].uppercase(Locale.ROOT)) {
                 "DOMAIN" -> RouteRuleMatchType.DOMAIN
                 "DOMAIN-SUFFIX" -> RouteRuleMatchType.DOMAIN_SUFFIX
                 "DOMAIN-KEYWORD" -> RouteRuleMatchType.DOMAIN_KEYWORD
@@ -104,7 +106,7 @@ object CustomRouteRuleEngine {
             }
             val value = parts[1]
             if (!isValidRuleValue(type, value)) continue
-            val rawAction = parts[2].uppercase()
+            val rawAction = parts[2].uppercase(Locale.ROOT)
             val action = when {
                 rawAction == "DIRECT" -> RouteRuleAction.DIRECT
                 rawAction == "REJECT" || rawAction == "BLOCK" -> RouteRuleAction.BLOCK

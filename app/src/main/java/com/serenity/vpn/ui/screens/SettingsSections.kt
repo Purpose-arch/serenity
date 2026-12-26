@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.screens
 
+import java.util.Locale
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -134,7 +136,7 @@ internal fun ThemePresetList(
                 ThemePreset.GRAPHITE -> stringResource(R.string.theme_graphite)
                 ThemePreset.MATERIAL_YOU -> stringResource(R.string.theme_material_you)
                 ThemePreset.OLED_PURE -> stringResource(R.string.theme_oled_pure)
-            }.lowercase()
+            }.lowercase(Locale.ROOT)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -265,7 +267,7 @@ internal fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = label.lowercase(),
+            text = label.lowercase(Locale.ROOT),
             style = MaterialTheme.typography.bodyLarge,
             color = palette.textPrimary,
             modifier = Modifier.weight(1f),
@@ -303,7 +305,7 @@ internal fun SettingsSubPageHeader(
                 .graphicsLayer { rotationZ = 180f },
         )
         Text(
-            text = title.lowercase(),
+            text = title.lowercase(Locale.ROOT),
             style = MaterialTheme.typography.headlineSmall,
             color = palette.textPrimary,
         )
@@ -357,13 +359,13 @@ internal fun SettingsNavRow(
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = label.lowercase(),
+                    text = label.lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.bodyLarge,
                     color = palette.textPrimary,
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
-                        text = subtitle.lowercase(),
+                        text = subtitle.lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.textSecondary,
                     )
@@ -439,7 +441,7 @@ internal fun SettingsDiagnosticsSection(
                     modifier = Modifier.size(SereneTokens.IconRow),
                 )
                 Text(
-                    text = stringResource(R.string.settings_version).lowercase(),
+                    text = stringResource(R.string.settings_version).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.bodyLarge,
                     color = palette.textPrimary,
                 )

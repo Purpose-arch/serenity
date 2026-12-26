@@ -1,5 +1,7 @@
 package com.serenity.vpn.data
 
+import java.util.Locale
+
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CancellationException
@@ -38,7 +40,7 @@ object DynamicTopValidator {
                 var currentUrl = URL(urlString)
                 var redirects = 0
                 while (true) {
-                    val scheme = currentUrl.protocol.lowercase()
+                    val scheme = currentUrl.protocol.lowercase(Locale.ROOT)
                     if (scheme != "https" && scheme != "http") return@withContext null
                     if (SubscriptionFetcher.isBlockedSsrfHost(currentUrl.host)) return@withContext null
                     val isHttps = scheme == "https"
@@ -56,7 +58,7 @@ object DynamicTopValidator {
                             val location = conn.getHeaderField("Location") ?: return@withContext null
                             if (redirects >= MAX_REDIRECTS) return@withContext null
                             val nextUrl = URL(currentUrl, location)
-                            val nextScheme = nextUrl.protocol.lowercase()
+                            val nextScheme = nextUrl.protocol.lowercase(Locale.ROOT)
                             if (nextScheme != "https" && nextScheme != "http") return@withContext null
                             if (isHttps && nextScheme == "http") {
                                 return@withContext null

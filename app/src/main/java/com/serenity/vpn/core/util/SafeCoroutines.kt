@@ -11,5 +11,6 @@ inline fun <T> runCatchingNonCancelable(block: () -> T): Result<T> = try {
 } catch (ce: CancellationException) {
     throw ce
 } catch (t: Throwable) {
+    if (t is Error) throw t
     Result.failure(t)
 }

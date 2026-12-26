@@ -146,6 +146,7 @@ class LibboxVpnCoreBridge(
                 }
             }
         } catch (t: Throwable) {
+            if (t is Error) throw t
             Log.e(LOG_TAG, "startOrReloadService failed: ${t.message}", t)
             synchronized(lock) {
                 if (commandServer === server) {

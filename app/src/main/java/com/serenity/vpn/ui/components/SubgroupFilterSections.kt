@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -51,7 +53,7 @@ internal fun SubgroupProtocolsCard(
     val summary = if (selectedProtocols.isEmpty()) {
         allText
     } else {
-        selectedProtocols.sortedBy { it.ordinal }.joinToString(", ") { it.name.lowercase() }
+        selectedProtocols.sortedBy { it.ordinal }.joinToString(", ") { it.name.lowercase(Locale.ROOT) }
     }
     val chevronRot by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
@@ -109,7 +111,7 @@ internal fun SubgroupProtocolsCard(
             SereneChipGrid(
                 items = availableProtocols,
                 columns = 3,
-                label = { proto -> proto.name.lowercase() },
+                label = { proto -> proto.name.lowercase(Locale.ROOT) },
                 isSelected = { proto -> proto in selectedProtocols },
                 accentColor = accentColor,
                 onToggle = onToggleProtocol,
@@ -130,7 +132,7 @@ internal fun SubgroupSubscriptionsCard(
         contentSpacing = 8.dp,
     ) {
         Text(
-            text = stringResource(R.string.subgroup_subs_label).lowercase(),
+            text = stringResource(R.string.subgroup_subs_label).lowercase(Locale.ROOT),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
             color = palette.textPrimary,
@@ -138,7 +140,7 @@ internal fun SubgroupSubscriptionsCard(
         SereneChipGrid(
             items = subscriptions,
             columns = 2,
-            label = { sub -> sub.title.lowercase() },
+            label = { sub -> sub.title.lowercase(Locale.ROOT) },
             isSelected = { sub -> sub.id in selectedSubIds },
             accentColor = palette.accent,
             onToggle = { sub -> onToggleSub(sub.id) },
@@ -170,7 +172,7 @@ internal fun SubgroupKeywordsAndRegexCard(
         contentSpacing = 8.dp,
     ) {
         Text(
-            text = stringResource(R.string.subgroup_keywords_hint).lowercase(),
+            text = stringResource(R.string.subgroup_keywords_hint).lowercase(Locale.ROOT),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
             color = palette.textPrimary,
@@ -178,7 +180,7 @@ internal fun SubgroupKeywordsAndRegexCard(
         DialogInsetTextField(
             value = includeKeywords,
             onValueChange = onIncludeKeywordsChange,
-            placeholder = stringResource(R.string.subgroup_keywords_include_hint).lowercase(),
+            placeholder = stringResource(R.string.subgroup_keywords_include_hint).lowercase(Locale.ROOT),
             leadingDotColor = palette.connected,
             accentColor = palette.connected,
             minHeight = 40.dp,
@@ -186,7 +188,7 @@ internal fun SubgroupKeywordsAndRegexCard(
         DialogInsetTextField(
             value = excludeKeywords,
             onValueChange = onExcludeKeywordsChange,
-            placeholder = stringResource(R.string.subgroup_keywords_exclude_hint).lowercase(),
+            placeholder = stringResource(R.string.subgroup_keywords_exclude_hint).lowercase(Locale.ROOT),
             leadingDotColor = palette.danger,
             accentColor = palette.danger,
             minHeight = 40.dp,
@@ -195,7 +197,7 @@ internal fun SubgroupKeywordsAndRegexCard(
         DialogInsetTextField(
             value = includeRegex,
             onValueChange = onIncludeRegexChange,
-            placeholder = stringResource(R.string.subgroup_regex_include_hint).lowercase(),
+            placeholder = stringResource(R.string.subgroup_regex_include_hint).lowercase(Locale.ROOT),
             leadingDotColor = palette.connected,
             accentColor = palette.connected,
             isError = incRegexInvalid,
@@ -204,7 +206,7 @@ internal fun SubgroupKeywordsAndRegexCard(
         DialogInsetTextField(
             value = excludeRegex,
             onValueChange = onExcludeRegexChange,
-            placeholder = stringResource(R.string.subgroup_regex_exclude_hint).lowercase(),
+            placeholder = stringResource(R.string.subgroup_regex_exclude_hint).lowercase(Locale.ROOT),
             leadingDotColor = palette.danger,
             accentColor = palette.danger,
             isError = excRegexInvalid,

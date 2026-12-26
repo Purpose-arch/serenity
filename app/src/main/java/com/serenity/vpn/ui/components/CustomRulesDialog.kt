@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.clickable
@@ -59,7 +61,7 @@ fun CustomRulesDialog(
     var draftAction by remember { mutableStateOf(RouteRuleAction.DIRECT) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    val invalidHint = stringResource(R.string.custom_rules_invalid).lowercase()
+    val invalidHint = stringResource(R.string.custom_rules_invalid).lowercase(Locale.ROOT)
 
     val typeItems = remember {
         listOf(
@@ -93,13 +95,13 @@ fun CustomRulesDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.custom_rules_title).lowercase(),
+                    text = stringResource(R.string.custom_rules_title).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary,
                 )
                 DialogMiniActionPill(
-                    label = stringResource(R.string.custom_rules_import_clash).lowercase(),
+                    label = stringResource(R.string.custom_rules_import_clash).lowercase(Locale.ROOT),
                     accent = palette.accent,
                     active = true,
                     onClick = {
@@ -149,7 +151,7 @@ fun CustomRulesDialog(
                                 draftValue = it
                                 errorText = null
                             },
-                            placeholder = stringResource(R.string.custom_rules_value_hint).lowercase(),
+                            placeholder = stringResource(R.string.custom_rules_value_hint).lowercase(Locale.ROOT),
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
@@ -198,7 +200,7 @@ fun CustomRulesDialog(
                 if (rules.isEmpty()) {
                     item(key = "empty") {
                         Text(
-                            text = stringResource(R.string.custom_rules_empty).lowercase(),
+                            text = stringResource(R.string.custom_rules_empty).lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary,
                             modifier = Modifier.padding(8.dp),
@@ -238,7 +240,7 @@ fun CustomRulesDialog(
                                     maxLines = 1,
                                 )
                                 Text(
-                                    text = "${rule.matchType.name.lowercase()} · ${rule.action.name.lowercase()}",
+                                    text = "${rule.matchType.name.lowercase(Locale.ROOT)} · ${rule.action.name.lowercase(Locale.ROOT)}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = when (rule.action) {
                                         RouteRuleAction.BLOCK -> palette.danger
@@ -272,12 +274,12 @@ fun CustomRulesDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
-                    text = stringResource(R.string.action_cancel).lowercase(),
+                    text = stringResource(R.string.action_cancel).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_save).lowercase(),
+                    text = stringResource(R.string.action_save).lowercase(Locale.ROOT),
                     enabled = true,
                     onClick = {
                         val snapshot = rules.toList()

@@ -17,6 +17,7 @@ android {
         targetSdk = 36
         versionCode = 80
         versionName = "0.3.0-beta.30"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val libboxLockFile = rootProject.file("libbox.lock.json")
         val libboxTag = if (libboxLockFile.exists()) {
@@ -140,6 +141,8 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }
 
 tasks.register("verifyLibboxChecksum") {

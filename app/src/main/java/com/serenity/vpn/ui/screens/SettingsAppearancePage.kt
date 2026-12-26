@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.screens
 
+import java.util.Locale
+
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,9 +51,9 @@ internal fun SettingsAppearancePage(
     val brightnessLocked = settings.themePreset == ThemePreset.GRAPHITE ||
         settings.themePreset == ThemePreset.OLED_PURE
 
-    val themeAutoLabel = stringResource(R.string.settings_theme_auto).lowercase()
-    val themeDarkLabel = stringResource(R.string.settings_theme_dark).lowercase()
-    val themeLightLabel = stringResource(R.string.settings_theme_light).lowercase()
+    val themeAutoLabel = stringResource(R.string.settings_theme_auto).lowercase(Locale.ROOT)
+    val themeDarkLabel = stringResource(R.string.settings_theme_dark).lowercase(Locale.ROOT)
+    val themeLightLabel = stringResource(R.string.settings_theme_light).lowercase(Locale.ROOT)
     val themeModeItems = remember(themeAutoLabel, themeDarkLabel, themeLightLabel) {
         listOf(
             ThemeMode.AUTO to themeAutoLabel,
@@ -60,9 +62,9 @@ internal fun SettingsAppearancePage(
         )
     }
 
-    val langAutoLabel = stringResource(R.string.settings_lang_auto).lowercase()
-    val langRuLabel = stringResource(R.string.settings_lang_ru).lowercase()
-    val langEnLabel = stringResource(R.string.settings_lang_en).lowercase()
+    val langAutoLabel = stringResource(R.string.settings_lang_auto).lowercase(Locale.ROOT)
+    val langRuLabel = stringResource(R.string.settings_lang_ru).lowercase(Locale.ROOT)
+    val langEnLabel = stringResource(R.string.settings_lang_en).lowercase(Locale.ROOT)
     val languageItems = remember(langAutoLabel, langRuLabel, langEnLabel) {
         listOf(
             AppLanguage.AUTO to langAutoLabel,
@@ -120,12 +122,12 @@ internal fun SettingsAppearancePage(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = stringResource(R.string.settings_liquid_glass).lowercase(),
+                            text = stringResource(R.string.settings_liquid_glass).lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.bodyLarge,
                             color = palette.textPrimary,
                         )
                         Text(
-                            text = stringResource(R.string.settings_liquid_glass_desc).lowercase(),
+                            text = stringResource(R.string.settings_liquid_glass_desc).lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.labelMedium,
                             color = palette.textSecondary,
                         )

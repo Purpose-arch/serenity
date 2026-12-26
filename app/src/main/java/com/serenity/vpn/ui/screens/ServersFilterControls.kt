@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.screens
 
+import java.util.Locale
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,10 +59,10 @@ internal fun ServersFilterDrawer(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSerenePalette.current
-    val sortPing = stringResource(R.string.servers_sort_ping).lowercase()
-    val sortCountry = stringResource(R.string.servers_sort_country).lowercase()
-    val sortProtocol = stringResource(R.string.servers_sort_protocol).lowercase()
-    val sortOrder = stringResource(R.string.servers_sort_order).lowercase()
+    val sortPing = stringResource(R.string.servers_sort_ping).lowercase(Locale.ROOT)
+    val sortCountry = stringResource(R.string.servers_sort_country).lowercase(Locale.ROOT)
+    val sortProtocol = stringResource(R.string.servers_sort_protocol).lowercase(Locale.ROOT)
+    val sortOrder = stringResource(R.string.servers_sort_order).lowercase(Locale.ROOT)
     val clearSearchDesc = stringResource(R.string.servers_search_clear)
     val sortItems = remember(sortPing, sortCountry, sortProtocol, sortOrder) {
         listOf(
@@ -111,7 +113,7 @@ internal fun ServersFilterDrawer(
                 decorationBox = { innerTextField ->
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = stringResource(R.string.servers_search_hint).lowercase(),
+                            text = stringResource(R.string.servers_search_hint).lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary.copy(alpha = 0.70f),
                             maxLines = 1,
@@ -162,7 +164,7 @@ internal fun ServersFilterDrawer(
             // 3. Group pills row (exact matching start/end padding)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = stringResource(R.string.servers_groups_label).lowercase(),
+                    text = stringResource(R.string.servers_groups_label).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary,
                     modifier = Modifier.padding(horizontal = SereneTokens.CardPadding),

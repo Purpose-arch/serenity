@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.screens
 
+import java.util.Locale
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -351,7 +353,7 @@ fun ServersScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SereneFadingText(
-                text = stringResource(R.string.tab_servers).lowercase(),
+                text = stringResource(R.string.tab_servers).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.headlineSmall,
                 color = palette.textPrimary,
                 maxLines = 1,
@@ -397,8 +399,8 @@ fun ServersScreen(
             Box(modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH)) {
                 SereneLiquidSegmentedControl(
                     items = listOf(
-                        SelectionMode.AUTO_URLTEST to stringResource(R.string.mode_auto).lowercase(),
-                        SelectionMode.MANUAL to stringResource(R.string.mode_manual).lowercase(),
+                        SelectionMode.AUTO_URLTEST to stringResource(R.string.mode_auto).lowercase(Locale.ROOT),
+                        SelectionMode.MANUAL to stringResource(R.string.mode_manual).lowercase(Locale.ROOT),
                     ),
                     selected = selectionMode,
                     onSelect = onSetSelectionMode,
@@ -416,7 +418,7 @@ fun ServersScreen(
                 ) {
                     item(key = "__all__") {
                         SubgroupPill(
-                            label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
+                            label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(Locale.ROOT),
                             selected = pinnedGroupId == null,
                             onClick = { onPinGroup(null) },
                             onLongClick = {},
@@ -425,7 +427,7 @@ fun ServersScreen(
                     items(groups, key = { it.id }) { group ->
                         val count = groupCounts[group.id] ?: 0
                         SubgroupPill(
-                            label = "${group.name.lowercase()} ($count)",
+                            label = "${group.name.lowercase(Locale.ROOT)} ($count)",
                             selected = pinnedGroupId == group.id,
                             onClick = { onPinGroup(group.id) },
                             onLongClick = { editingGroup = group; showEditor = true },
@@ -463,7 +465,7 @@ fun ServersScreen(
                             ) {
                                 item(key = "__all__") {
                                     SubgroupPill(
-                                        label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
+                                        label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(Locale.ROOT),
                                         selected = pinnedGroupId == null,
                                         onClick = { onPinGroup(null) },
                                         onLongClick = {},
@@ -472,7 +474,7 @@ fun ServersScreen(
                                 items(groups, key = { it.id }) { group ->
                                     val count = groupCounts[group.id] ?: 0
                                     SubgroupPill(
-                                        label = "${group.name.lowercase()} ($count)",
+                                        label = "${group.name.lowercase(Locale.ROOT)} ($count)",
                                         selected = pinnedGroupId == group.id,
                                         onClick = { onPinGroup(group.id) },
                                         onLongClick = { editingGroup = group; showEditor = true },
@@ -493,7 +495,7 @@ fun ServersScreen(
                 exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
             ) {
                 SereneFadingText(
-                    text = stringResource(R.string.servers_fallback_notice).lowercase(),
+                    text = stringResource(R.string.servers_fallback_notice).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.warning,
                     maxLines = 1,

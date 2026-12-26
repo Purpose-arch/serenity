@@ -1,5 +1,7 @@
 package com.serenity.vpn.data
 
+import java.util.Locale
+
 import com.serenity.vpn.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -30,7 +32,7 @@ object SubscriptionFetcher {
     private const val MAX_REDIRECTS = 4
 
     internal fun isBlockedSsrfHost(rawHost: String): Boolean {
-        val host = rawHost.trim().trim('[', ']').lowercase()
+        val host = rawHost.trim().trim('[', ']').lowercase(Locale.ROOT)
         if (host.isEmpty()) return true
         if (host == "localhost" || host.endsWith(".localhost") || host == "0.0.0.0" || host == "::1") {
             return true
@@ -140,7 +142,7 @@ object SubscriptionFetcher {
                     val headers = LinkedHashMap<String, String>()
                     conn.headerFields.forEach { (key, values) ->
                         if (!key.isNullOrBlank() && !values.isNullOrEmpty()) {
-                            headers[key.lowercase()] = values.filterNotNull().joinToString(", ")
+                            headers[key.lowercase(Locale.ROOT)] = values.filterNotNull().joinToString(", ")
                         }
                     }
                     return@runCatching SubscriptionFetchResponse(body = body, headers = headers)

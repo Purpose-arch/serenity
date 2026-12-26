@@ -125,10 +125,10 @@ if [[ -n "$BAD" ]]; then
   exit 1
 fi
 
-# 3.1. Проверка, что keystore случайно не попал в индекс git
-TRACKED_KS=$(git ls-files '*.jks' '*.keystore' 'keystore.properties')
+# 3.1. Проверка, что секреты и кэш сборки не попали в индекс git
+TRACKED_KS=$(git ls-files '*.jks' '*.keystore' 'keystore.properties' '*.b64' 'app/.cxx' 'app/.cxx/*' '.cxx' '.cxx/*' 'dist/*' '*.apk')
 if [[ -n "$TRACKED_KS" ]]; then
-  echo "Ошибка: секретный файл ключей отслеживается в git:"
+  echo "Ошибка: секретный файл ключей или кэш сборки отслеживается в git:"
   echo "$TRACKED_KS"
   exit 1
 fi

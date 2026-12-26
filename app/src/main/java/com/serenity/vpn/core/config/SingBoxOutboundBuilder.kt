@@ -1,5 +1,7 @@
 package com.serenity.vpn.core.config
 
+import java.util.Locale
+
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
 import com.serenity.vpn.core.parser.Base64AndUrl
@@ -52,10 +54,10 @@ internal object SingBoxOutboundBuilder {
         val sni = p["sni"].orEmpty().ifBlank {
             node.server.takeUnless { NetworkAddressUtil.isIpLiteral(it) }.orEmpty()
         }
-        val security = p["security"].orEmpty().lowercase()
-        val netType = p["type"].orEmpty().ifBlank { node.transport }.lowercase()
+        val security = p["security"].orEmpty().lowercase(Locale.ROOT)
+        val netType = p["type"].orEmpty().ifBlank { node.transport }.lowercase(Locale.ROOT)
 
-        put("type", node.protocol.name.lowercase())
+        put("type", node.protocol.name.lowercase(Locale.ROOT))
         put("tag", outboundTag)
         put("server", node.server)
         put("server_port", node.port)
@@ -176,7 +178,7 @@ internal object SingBoxOutboundBuilder {
                 }
                 parseMbps(p["up"]).takeIf { it != null && it > 0 }?.let { put("up_mbps", it) }
                 parseMbps(p["down"]).takeIf { it != null && it > 0 }?.let { put("down_mbps", it) }
-                val obfsType = p["obfs"].orEmpty().trim().lowercase()
+                val obfsType = p["obfs"].orEmpty().trim().lowercase(Locale.ROOT)
                 val obfsPass = p["obfs-password"].orEmpty()
                 if (obfsType in HY2_OBFS_TYPES && obfsPass.isNotBlank()) {
                     putJsonObject("obfs") {
@@ -204,7 +206,7 @@ internal object SingBoxOutboundBuilder {
                 p["congestion_control"]?.takeIf { it.isNotBlank() }?.let {
                     put("congestion_control", it)
                 }
-                val relayMode = p["udp_relay_mode"].orEmpty().trim().lowercase()
+                val relayMode = p["udp_relay_mode"].orEmpty().trim().lowercase(Locale.ROOT)
                 if (relayMode in TUIC_RELAY_MODES) {
                     put("udp_relay_mode", relayMode)
                 }
@@ -249,7 +251,7 @@ internal object SingBoxOutboundBuilder {
             p["insecure"] == "1" || p["insecure"].equals("true", true) ||
                 p["allowInsecure"] == "1" || p["allowInsecure"].equals("true", true)
             )
-        val rawFp = p["fp"].orEmpty().trim().lowercase()
+        val rawFp = p["fp"].orEmpty().trim().lowercase(Locale.ROOT)
         val fp = when {
             isQuic -> ""
             security == "reality" -> if (rawFp in REALITY_SAFE_FPS) rawFp else "firefox"
@@ -310,7 +312,7 @@ internal object SingBoxOutboundBuilder {
     }
 
     private fun sanitizeRealityShortId(raw: String): String {
-        val clean = raw.trim().lowercase()
+        val clean = raw.trim().lowercase(Locale.ROOT)
         if (clean.isEmpty() || clean.length > 16) return ""
         return if (clean.all { it in '0'..'9' || it in 'a'..'f' }) clean else ""
     }
@@ -371,7 +373,7 @@ internal object SingBoxOutboundBuilder {
         when (netType) {
             "xhttp", "splithttp" -> putJsonObject("transport") {
                 put("type", "xhttp")
-                val mode = p["mode"].orEmpty().trim().lowercase()
+                val mode = p["mode"].orEmpty().trim().lowercase(Locale.ROOT)
                 put("mode", if (mode in XHTTP_MODES) mode else "auto")
                 if (host.isNotBlank()) put("host", host)
                 put("path", path.ifBlank { "/" })

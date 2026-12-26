@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.screens
 
+import java.util.Locale
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -53,7 +55,7 @@ internal fun SettingsCustomizePage(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = stringResource(R.string.customize_reset).lowercase(),
+                    text = stringResource(R.string.customize_reset).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelLarge,
                     color = palette.accent,
                     modifier = Modifier

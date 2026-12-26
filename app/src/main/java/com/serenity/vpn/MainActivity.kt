@@ -1,5 +1,7 @@
 package com.serenity.vpn
 
+import java.util.Locale
+
 import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -320,7 +322,7 @@ private fun SerenityRoot(
     }
     val activeCountryCode = remember(activeNode) {
         activeNode?.let { node ->
-            node.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
+            node.countryCode?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
                 ?: com.serenity.vpn.core.subgroup.CountryDictionary.detectCountryCode(node.name)
         }
     }

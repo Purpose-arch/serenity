@@ -1,5 +1,7 @@
 package com.serenity.vpn.core.parser
 
+import java.util.Locale
+
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.Base64
@@ -55,10 +57,10 @@ object Base64AndUrl {
         transport: String,
         path: String,
     ): String {
-        val normProto = protocol.trim().lowercase()
-        val normServer = server.trim().lowercase()
-        val normSni = sni.trim().lowercase()
-        val normTransport = transport.trim().lowercase()
+        val normProto = protocol.trim().lowercase(Locale.ROOT)
+        val normServer = server.trim().lowercase(Locale.ROOT)
+        val normSni = sni.trim().lowercase(Locale.ROOT)
+        val normTransport = transport.trim().lowercase(Locale.ROOT)
         val material = "$normProto|$normServer|$port|$authId|$normSni|$normTransport|$path"
         val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
         return digest.take(12).joinToString("") { "%02x".format(it) }

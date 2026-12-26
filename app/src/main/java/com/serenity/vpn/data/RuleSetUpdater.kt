@@ -1,5 +1,7 @@
 package com.serenity.vpn.data
 
+import java.util.Locale
+
 import com.serenity.vpn.core.rules.RuleSetValidator
 import com.serenity.vpn.core.util.AtomicFiles
 import java.io.ByteArrayOutputStream
@@ -90,7 +92,7 @@ object RuleSetUpdater {
             var updated = 0
             var failed = 0
             val extraAllowedHosts = sources.flatMap { (_, urls) ->
-                urls.mapNotNull { runCatching { URL(it).host.lowercase() }.getOrNull() }
+                urls.mapNotNull { runCatching { URL(it).host.lowercase(Locale.ROOT) }.getOrNull() }
             }.toSet()
             val allowedHosts = ALLOWED_HOSTS + extraAllowedHosts
             for ((fileName, urls) in sources) {
@@ -151,7 +153,7 @@ object RuleSetUpdater {
             require(currentUrl.protocol.equals("https", ignoreCase = true)) {
                 "only HTTPS allowed for rule sets"
             }
-            val host = currentUrl.host.lowercase()
+            val host = currentUrl.host.lowercase(Locale.ROOT)
             require(host in allowedHosts) {
                 "disallowed rule set host: $host"
             }

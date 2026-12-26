@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
@@ -73,7 +75,7 @@ fun EditSubscriptionDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.subs_edit_title).lowercase(),
+                    text = stringResource(R.string.subs_edit_title).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary,
@@ -100,7 +102,7 @@ fun EditSubscriptionDialog(
                 DialogInsetTextField(
                     value = title,
                     onValueChange = { title = it },
-                    placeholder = stringResource(R.string.subs_dialog_name_hint).lowercase(),
+                    placeholder = stringResource(R.string.subs_dialog_name_hint).lowercase(Locale.ROOT),
                     singleLine = true,
                     trailing = if (title.isNotEmpty()) {
                         {
@@ -118,12 +120,12 @@ fun EditSubscriptionDialog(
                     DialogInsetTextField(
                         value = url,
                         onValueChange = { url = it },
-                        placeholder = stringResource(R.string.subs_dialog_payload_hint).lowercase(),
+                        placeholder = stringResource(R.string.subs_dialog_payload_hint).lowercase(Locale.ROOT),
                         maxLines = 4,
                         minHeight = 64.dp,
                         trailing = {
                             DialogMiniActionPill(
-                                label = stringResource(R.string.action_paste).lowercase(),
+                                label = stringResource(R.string.action_paste).lowercase(Locale.ROOT),
                                 onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                     val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
@@ -146,12 +148,12 @@ fun EditSubscriptionDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
-                    text = stringResource(R.string.action_cancel).lowercase(),
+                    text = stringResource(R.string.action_cancel).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_save).lowercase(),
+                    text = stringResource(R.string.action_save).lowercase(Locale.ROOT),
                     enabled = canSave,
                     onClick = {
                         if (canSave) {

@@ -1,5 +1,7 @@
 package com.serenity.vpn.core.backup
 
+import java.util.Locale
+
 import com.serenity.vpn.core.rules.CustomRouteRuleEngine
 import java.net.URI
 import java.net.URLDecoder
@@ -34,7 +36,7 @@ object DeepLinkParser {
 
     fun parse(rawUri: String?): DeepLinkAction? {
         val trimmed = rawUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val scheme = trimmed.substringBefore("://", missingDelimiterValue = "").lowercase()
+        val scheme = trimmed.substringBefore("://", missingDelimiterValue = "").lowercase(Locale.ROOT)
         if (scheme.isEmpty()) return null
 
         if (scheme in SUPPORTED_PROXY_SCHEMES) {

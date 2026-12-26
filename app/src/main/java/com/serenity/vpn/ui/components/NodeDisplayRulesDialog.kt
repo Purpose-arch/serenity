@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -88,7 +90,7 @@ fun NodeDisplayRulesDialog(
     }
 
     val previewIso = remember(previewNode.countryCode, previewNode.name) {
-        previewNode.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
+        previewNode.countryCode?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
             ?: CountryDictionary.detectCountryCode(previewNode.name)
     }
     val formattedPreview = remember(previewNode, draft) {
@@ -111,14 +113,14 @@ fun NodeDisplayRulesDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SereneFadingText(
-                    text = stringResource(R.string.display_title).lowercase(),
+                    text = stringResource(R.string.display_title).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
                 DialogMiniActionPill(
-                    label = stringResource(R.string.display_reset).lowercase(),
+                    label = stringResource(R.string.display_reset).lowercase(Locale.ROOT),
                     onClick = { draft = NodeDisplaySettings() },
                 )
             }
@@ -178,7 +180,7 @@ fun NodeDisplayRulesDialog(
                                 .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.BadgePaddingV),
                         ) {
                             Text(
-                                text = stringResource(R.string.servers_ms, badgeMs).lowercase(),
+                                text = stringResource(R.string.servers_ms, badgeMs).lowercase(Locale.ROOT),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.connected,
                                 maxLines = 1,
@@ -191,9 +193,9 @@ fun NodeDisplayRulesDialog(
             // Focused 3-tab switcher
             SereneLiquidSegmentedControl(
                 items = listOf(
-                    DisplayRulesTab.CLEANUP to stringResource(R.string.display_clean_section).lowercase(),
-                    DisplayRulesTab.SUBTITLE to stringResource(R.string.display_subtitle_section).lowercase(),
-                    DisplayRulesTab.BADGES to stringResource(R.string.display_rules_section).lowercase(),
+                    DisplayRulesTab.CLEANUP to stringResource(R.string.display_clean_section).lowercase(Locale.ROOT),
+                    DisplayRulesTab.SUBTITLE to stringResource(R.string.display_subtitle_section).lowercase(Locale.ROOT),
+                    DisplayRulesTab.BADGES to stringResource(R.string.display_rules_section).lowercase(Locale.ROOT),
                 ),
                 selected = activeTab,
                 onSelect = { activeTab = it },
@@ -224,24 +226,24 @@ fun NodeDisplayRulesDialog(
                                 contentSpacing = 10.dp,
                             ) {
                                 DisplayToggleRow(
-                                    label = stringResource(R.string.display_strip_emojis).lowercase(),
+                                    label = stringResource(R.string.display_strip_emojis).lowercase(Locale.ROOT),
                                     checked = draft.stripEmojis,
                                 ) { draft = draft.copy(stripEmojis = !draft.stripEmojis) }
                                 DialogHairlineDivider()
                                 DisplayToggleRow(
-                                    label = stringResource(R.string.display_strip_numbers).lowercase(),
+                                    label = stringResource(R.string.display_strip_numbers).lowercase(Locale.ROOT),
                                     checked = draft.stripNumbers,
                                 ) { draft = draft.copy(stripNumbers = !draft.stripNumbers) }
                                 DialogHairlineDivider()
                                 DisplayToggleRow(
-                                    label = stringResource(R.string.display_strip_multipliers).lowercase(),
+                                    label = stringResource(R.string.display_strip_multipliers).lowercase(Locale.ROOT),
                                     checked = draft.stripMultipliers,
                                 ) { draft = draft.copy(stripMultipliers = !draft.stripMultipliers) }
                                 DialogHairlineDivider()
                                 DialogInsetTextField(
                                     value = draft.removeTokens,
                                     onValueChange = { draft = draft.copy(removeTokens = it) },
-                                    placeholder = stringResource(R.string.display_remove_tokens_hint).lowercase(),
+                                    placeholder = stringResource(R.string.display_remove_tokens_hint).lowercase(Locale.ROOT),
                                     minHeight = 40.dp,
                                 )
                             }
@@ -256,7 +258,7 @@ fun NodeDisplayRulesDialog(
                             contentSpacing = 10.dp,
                         ) {
                             Text(
-                                text = stringResource(R.string.display_subtitle_section).lowercase(),
+                                text = stringResource(R.string.display_subtitle_section).lowercase(Locale.ROOT),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = palette.textPrimary,
                             )
@@ -266,17 +268,17 @@ fun NodeDisplayRulesDialog(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 SereneGlassPillChip(
-                                    label = stringResource(R.string.display_show_protocol).lowercase(),
+                                    label = stringResource(R.string.display_show_protocol).lowercase(Locale.ROOT),
                                     selected = draft.showProtocol,
                                     onClick = { draft = draft.copy(showProtocol = !draft.showProtocol) },
                                 )
                                 SereneGlassPillChip(
-                                    label = stringResource(R.string.display_show_transport).lowercase(),
+                                    label = stringResource(R.string.display_show_transport).lowercase(Locale.ROOT),
                                     selected = draft.showTransport,
                                     onClick = { draft = draft.copy(showTransport = !draft.showTransport) },
                                 )
                                 SereneGlassPillChip(
-                                    label = stringResource(R.string.display_show_security).lowercase(),
+                                    label = stringResource(R.string.display_show_security).lowercase(Locale.ROOT),
                                     selected = draft.showSecurity,
                                     onClick = { draft = draft.copy(showSecurity = !draft.showSecurity) },
                                 )
@@ -300,12 +302,12 @@ fun NodeDisplayRulesDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
-                    text = stringResource(R.string.action_cancel).lowercase(),
+                    text = stringResource(R.string.action_cancel).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_save).lowercase(),
+                    text = stringResource(R.string.action_save).lowercase(Locale.ROOT),
                     enabled = true,
                     onClick = {
                         val toSave = draft

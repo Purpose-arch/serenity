@@ -1,5 +1,7 @@
 package com.serenity.vpn.data
 
+import java.util.Locale
+
 import com.serenity.vpn.BuildConfig
 import com.serenity.vpn.core.util.runCatchingNonCancelable
 import java.io.ByteArrayOutputStream
@@ -35,7 +37,7 @@ object WebDavClient {
         require(trimmed.isNotEmpty()) { "webdav url is empty" }
         require(trimmed.none { it == '\r' || it == '\n' || it == '\u0000' }) { "invalid webdav url" }
         val uri = URI(trimmed)
-        val scheme = uri.scheme?.lowercase().orEmpty()
+        val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
         require(scheme == "https") { "only https webdav urls are allowed" }
         require(!uri.host.isNullOrBlank()) { "invalid webdav host" }
         trimmed

@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.screens
 
+import java.util.Locale
+
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
@@ -153,13 +155,19 @@ fun SettingsScreen(
 
     var backupStatus by remember { mutableStateOf<String?>(null) }
     var backupStatusIsError by remember { mutableStateOf(false) }
+    LaunchedEffect(backupStatus) {
+        if (backupStatus != null) {
+            kotlinx.coroutines.delay(if (backupStatusIsError) 4500L else 2800L)
+            backupStatus = null
+        }
+    }
     var pendingExportPassword by remember { mutableStateOf<String?>(null) }
     var showExportPwdDialog by remember { mutableStateOf(false) }
     var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
     var decryptError by remember { mutableStateOf<String?>(null) }
-    val exportSavedMsg = stringResource(R.string.backup_exported).lowercase()
-    val backupErrMsg = stringResource(R.string.backup_error).lowercase()
-    val wrongPwdMsg = stringResource(R.string.backup_wrong_password).lowercase()
+    val exportSavedMsg = stringResource(R.string.backup_exported).lowercase(Locale.ROOT)
+    val backupErrMsg = stringResource(R.string.backup_error).lowercase(Locale.ROOT)
+    val wrongPwdMsg = stringResource(R.string.backup_wrong_password).lowercase(Locale.ROOT)
     val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
@@ -206,7 +214,7 @@ fun SettingsScreen(
                             val imp = onImportFullBackup(raw)
                             backupStatusIsError = imp.isFailure
                             backupStatus = imp.fold(
-                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
+                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase(Locale.ROOT) },
                                 onFailure = { backupErrMsg },
                             )
                         }
@@ -353,12 +361,12 @@ fun SettingsScreen(
                     ThemePreset.GRAPHITE -> stringResource(R.string.theme_graphite)
                     ThemePreset.MATERIAL_YOU -> stringResource(R.string.theme_material_you)
                     ThemePreset.OLED_PURE -> stringResource(R.string.theme_oled_pure)
-                }.lowercase()
+                }.lowercase(Locale.ROOT)
                 val routeName = when (settings.routeMode) {
                     RouteMode.RULE -> stringResource(R.string.settings_route_rule)
                     RouteMode.GLOBAL -> stringResource(R.string.settings_route_global)
                     RouteMode.DIRECT -> stringResource(R.string.settings_route_direct)
-                }.lowercase()
+                }.lowercase(Locale.ROOT)
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -377,7 +385,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = stringResource(R.string.tab_settings).lowercase(),
+                                text = stringResource(R.string.tab_settings).lowercase(Locale.ROOT),
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = palette.textPrimary,
                             )
@@ -389,7 +397,7 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap)) {
                             val glassStateLabel = stringResource(
                                 if (settings.liquidGlassEnabled) R.string.settings_glass_on else R.string.settings_glass_off,
-                            ).lowercase()
+                            ).lowercase(Locale.ROOT)
                             SettingsNavRow(
                                 icon = SereneIcons.Settings,
                                 label = stringResource(R.string.settings_section_appearance),
@@ -526,7 +534,11 @@ fun SettingsScreen(
                                     onClick = { showWebDavDialog = true },
                                 )
                             }
-                            if (backupStatus != null) {
+                            AnimatedVisibility(
+                                visible = backupStatus != null,
+                                enter = fadeIn(tween(180, easing = SereneMotion.ButterEase)),
+                                exit = fadeOut(tween(240, easing = SereneMotion.ButterEase)),
+                            ) {
                                 Text(
                                     text = backupStatus.orEmpty(),
                                     style = MaterialTheme.typography.labelMedium,
@@ -659,7 +671,7 @@ fun SettingsScreen(
                             val imp = onImportFullBackup(plain)
                             backupStatusIsError = imp.isFailure
                             backupStatus = imp.fold(
-                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
+                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase(Locale.ROOT) },
                                 onFailure = { backupErrMsg },
                             )
                             pendingEncryptedImport = null

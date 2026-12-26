@@ -123,7 +123,7 @@ internal fun SereneCountryChipGrid(
                             cornerRadius = 3.dp,
                         )
                         SereneFadingText(
-                            text = code.lowercase(),
+                            text = code.lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             color = fg,

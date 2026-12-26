@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -55,10 +57,10 @@ fun WebDavSyncDialog(
     var statusText by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
 
-    val okUpload = stringResource(R.string.webdav_upload_ok).lowercase()
-    val okTest = stringResource(R.string.webdav_test_ok).lowercase()
-    val okDownloadPrefix = stringResource(R.string.webdav_download_ok).lowercase()
-    val errWrongPwd = stringResource(R.string.backup_wrong_password).lowercase()
+    val okUpload = stringResource(R.string.webdav_upload_ok).lowercase(Locale.ROOT)
+    val okTest = stringResource(R.string.webdav_test_ok).lowercase(Locale.ROOT)
+    val okDownloadPrefix = stringResource(R.string.webdav_download_ok).lowercase(Locale.ROOT)
+    val errWrongPwd = stringResource(R.string.backup_wrong_password).lowercase(Locale.ROOT)
 
     SereneMorphDialog(
         onDismiss = { if (!busy) onDismiss() },
@@ -70,7 +72,7 @@ fun WebDavSyncDialog(
             verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap),
         ) {
             Text(
-                text = stringResource(R.string.webdav_title).lowercase(),
+                text = stringResource(R.string.webdav_title).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = palette.textPrimary,
@@ -79,7 +81,7 @@ fun WebDavSyncDialog(
                 DialogInsetTextField(
                     value = url,
                     onValueChange = { url = it },
-                    placeholder = stringResource(R.string.webdav_url_hint).lowercase(),
+                    placeholder = stringResource(R.string.webdav_url_hint).lowercase(Locale.ROOT),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Uri,
@@ -90,14 +92,14 @@ fun WebDavSyncDialog(
                 DialogInsetTextField(
                     value = username,
                     onValueChange = { username = it },
-                    placeholder = stringResource(R.string.webdav_user_hint).lowercase(),
+                    placeholder = stringResource(R.string.webdav_user_hint).lowercase(Locale.ROOT),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                 )
                 DialogInsetTextField(
                     value = password,
                     onValueChange = { password = it },
-                    placeholder = stringResource(R.string.webdav_pass_hint).lowercase(),
+                    placeholder = stringResource(R.string.webdav_pass_hint).lowercase(Locale.ROOT),
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
@@ -109,7 +111,7 @@ fun WebDavSyncDialog(
                 DialogInsetTextField(
                     value = encryptionPassword,
                     onValueChange = { encryptionPassword = it },
-                    placeholder = stringResource(R.string.webdav_encrypt_hint).lowercase(),
+                    placeholder = stringResource(R.string.webdav_encrypt_hint).lowercase(Locale.ROOT),
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
@@ -125,7 +127,7 @@ fun WebDavSyncDialog(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 DialogMiniActionPill(
-                    label = stringResource(R.string.webdav_test).lowercase(),
+                    label = stringResource(R.string.webdav_test).lowercase(Locale.ROOT),
                     accent = palette.textSecondary,
                     onClick = if (busy) null else {
                         {
@@ -140,7 +142,7 @@ fun WebDavSyncDialog(
                                     },
                                     onFailure = { e ->
                                         statusIsError = true
-                                        statusText = e.message?.lowercase() ?: "error"
+                                        statusText = e.message?.lowercase(Locale.ROOT) ?: "error"
                                     },
                                 )
                                 busy = false
@@ -149,7 +151,7 @@ fun WebDavSyncDialog(
                     },
                 )
                 DialogMiniActionPill(
-                    label = stringResource(R.string.webdav_upload).lowercase(),
+                    label = stringResource(R.string.webdav_upload).lowercase(Locale.ROOT),
                     accent = palette.accent,
                     active = true,
                     onClick = if (busy) null else {
@@ -177,13 +179,13 @@ fun WebDavSyncDialog(
                                             },
                                             onFailure = { e ->
                                                 statusIsError = true
-                                                statusText = e.message?.lowercase() ?: "error"
+                                                statusText = e.message?.lowercase(Locale.ROOT) ?: "error"
                                             },
                                         )
                                     },
                                     onFailure = { e ->
                                         statusIsError = true
-                                        statusText = e.message?.lowercase() ?: "error"
+                                        statusText = e.message?.lowercase(Locale.ROOT) ?: "error"
                                     },
                                 )
                                 busy = false
@@ -192,7 +194,7 @@ fun WebDavSyncDialog(
                     },
                 )
                 DialogMiniActionPill(
-                    label = stringResource(R.string.webdav_download).lowercase(),
+                    label = stringResource(R.string.webdav_download).lowercase(Locale.ROOT),
                     accent = palette.connected,
                     active = true,
                     onClick = if (busy) null else {
@@ -219,7 +221,7 @@ fun WebDavSyncDialog(
                                                     },
                                                     onFailure = { e ->
                                                         statusIsError = true
-                                                        statusText = e.message?.lowercase() ?: "error"
+                                                        statusText = e.message?.lowercase(Locale.ROOT) ?: "error"
                                                     },
                                                 )
                                             },
@@ -231,7 +233,7 @@ fun WebDavSyncDialog(
                                     },
                                     onFailure = { e ->
                                         statusIsError = true
-                                        statusText = e.message?.lowercase() ?: "error"
+                                        statusText = e.message?.lowercase(Locale.ROOT) ?: "error"
                                     },
                                 )
                                 busy = false
@@ -257,7 +259,7 @@ fun WebDavSyncDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_close).lowercase(),
+                    text = stringResource(R.string.action_close).lowercase(Locale.ROOT),
                     enabled = !busy,
                     onClick = { dismissWithMorph() },
                 )

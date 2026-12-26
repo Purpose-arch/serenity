@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -81,7 +83,7 @@ fun SubgroupEditorDialog(
     onDelete: ((String) -> Unit)? = null,
 ) {
     val palette = LocalSerenePalette.current
-    val defaultName = stringResource(R.string.subgroup_default_name).lowercase()
+    val defaultName = stringResource(R.string.subgroup_default_name).lowercase(Locale.ROOT)
 
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var groupKind by remember { mutableStateOf(initial?.kind ?: GroupKind.STATIC) }
@@ -126,7 +128,7 @@ fun SubgroupEditorDialog(
     val countryCounts = remember(allNodes) {
         buildMap<String, Int> {
             allNodes.forEach { node ->
-                val code = node.countryCode?.uppercase()?.takeIf { it.isNotBlank() }
+                val code = node.countryCode?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
                     ?: CountryDictionary.detectCountryCode(node.name)
                 if (code != null) put(code, (get(code) ?: 0) + 1)
             }
@@ -185,7 +187,7 @@ fun SubgroupEditorDialog(
             regex = excludeRegex.trim().takeIf { it.isNotEmpty() },
             protocols = excludedProtocols.toList(),
         )
-        val resolvedName = name.trim().lowercase().ifBlank { defaultName }
+        val resolvedName = name.trim().lowercase(Locale.ROOT).ifBlank { defaultName }
         initial?.copy(
             name = resolvedName,
             networkScope = networkScope,
@@ -222,9 +224,9 @@ fun SubgroupEditorDialog(
         label = "SubgroupMatchBar",
     )
 
-    val allText = stringResource(R.string.net_all).lowercase()
-    val excludeWord = stringResource(R.string.subgroup_countries_exclude).lowercase()
-    val includeWord = stringResource(R.string.subgroup_countries_include).lowercase()
+    val allText = stringResource(R.string.net_all).lowercase(Locale.ROOT)
+    val excludeWord = stringResource(R.string.subgroup_countries_exclude).lowercase(Locale.ROOT)
+    val includeWord = stringResource(R.string.subgroup_countries_include).lowercase(Locale.ROOT)
     val countryChevronRot by animateFloatAsState(
         targetValue = if (countriesExpanded) 90f else 0f,
         animationSpec = SereneMotion.SpatialFast,
@@ -252,7 +254,7 @@ fun SubgroupEditorDialog(
                     Text(
                         text = stringResource(
                             if (initial == null) R.string.subgroup_new_title else R.string.subgroup_edit_title,
-                        ).lowercase(),
+                        ).lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
@@ -296,7 +298,7 @@ fun SubgroupEditorDialog(
             DialogInsetTextField(
                 value = name,
                 onValueChange = { name = it },
-                placeholder = stringResource(R.string.subgroup_name_hint).lowercase(),
+                placeholder = stringResource(R.string.subgroup_name_hint).lowercase(Locale.ROOT),
                 singleLine = true,
                 trailing = if (name.isNotEmpty()) {
                     { DialogMiniActionPill(label = "×", onClick = { name = "" }) }
@@ -307,8 +309,8 @@ fun SubgroupEditorDialog(
 
             SereneLiquidSegmentedControl(
                 items = listOf(
-                    GroupKind.STATIC to stringResource(R.string.subgroup_kind_static).lowercase(),
-                    GroupKind.DYNAMIC_TOP to stringResource(R.string.subgroup_kind_dynamic).lowercase(),
+                    GroupKind.STATIC to stringResource(R.string.subgroup_kind_static).lowercase(Locale.ROOT),
+                    GroupKind.DYNAMIC_TOP to stringResource(R.string.subgroup_kind_dynamic).lowercase(Locale.ROOT),
                 ),
                 selected = groupKind,
                 onSelect = { groupKind = it },
@@ -370,7 +372,7 @@ fun SubgroupEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = stringResource(R.string.subgroup_mode_label).lowercase(),
+                                text = stringResource(R.string.subgroup_mode_label).lowercase(Locale.ROOT),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Medium,
                                 color = palette.textPrimary,
@@ -420,7 +422,7 @@ fun SubgroupEditorDialog(
                                     DialogInsetTextField(
                                         value = countryQuery,
                                         onValueChange = { countryQuery = it },
-                                        placeholder = stringResource(R.string.bypass_search_hint).lowercase(),
+                                        placeholder = stringResource(R.string.bypass_search_hint).lowercase(Locale.ROOT),
                                         minHeight = 38.dp,
                                         trailing = if (countryQuery.isNotEmpty()) {
                                             { DialogMiniActionPill(label = "×", onClick = { countryQuery = "" }) }
@@ -446,7 +448,7 @@ fun SubgroupEditorDialog(
                 }
 
                 SubgroupProtocolsCard(
-                    title = stringResource(R.string.subgroup_protocols_label).lowercase(),
+                    title = stringResource(R.string.subgroup_protocols_label).lowercase(Locale.ROOT),
                     availableProtocols = availableProtocols,
                     selectedProtocols = selectedProtocols,
                     expanded = protocolsExpanded,
@@ -459,7 +461,7 @@ fun SubgroupEditorDialog(
                 )
 
                 SubgroupProtocolsCard(
-                    title = stringResource(R.string.subgroup_protocols_exclude_label).lowercase(),
+                    title = stringResource(R.string.subgroup_protocols_exclude_label).lowercase(Locale.ROOT),
                     availableProtocols = availableProtocols,
                     selectedProtocols = excludedProtocols,
                     expanded = excludeProtocolsExpanded,
@@ -500,14 +502,14 @@ fun SubgroupEditorDialog(
             ) {
                 val isEditing = initial != null && onDelete != null
                 DialogFooterGhostButton(
-                    text = stringResource(if (isEditing) R.string.action_delete else R.string.action_cancel).lowercase(),
+                    text = stringResource(if (isEditing) R.string.action_delete else R.string.action_cancel).lowercase(Locale.ROOT),
                     color = if (isEditing) palette.danger else palette.textSecondary,
                     onClick = {
                         dismissWithMorph { if (isEditing) onDelete(initial.id) }
                     },
                 )
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_save).lowercase(),
+                    text = stringResource(R.string.action_save).lowercase(Locale.ROOT),
                     enabled = !hasCycleError,
                     onClick = {
                         if (!hasCycleError) {

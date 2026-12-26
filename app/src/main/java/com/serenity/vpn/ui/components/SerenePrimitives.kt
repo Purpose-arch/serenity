@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,7 +56,7 @@ fun SereneSectionLabel(
 ) {
     val palette = LocalSerenePalette.current
     Text(
-        text = text.lowercase(),
+        text = text.lowercase(Locale.ROOT),
         style = MaterialTheme.typography.titleSmall,
         color = palette.textSecondary,
         modifier = modifier.padding(horizontal = SereneTokens.RowPaddingH),
@@ -154,14 +156,14 @@ fun SereneEmptyStateCard(
             modifier = Modifier.size(30.dp),
         )
         Text(
-            text = message.lowercase(),
+            text = message.lowercase(Locale.ROOT),
             style = MaterialTheme.typography.bodyLarge,
             color = palette.textSecondary,
             textAlign = TextAlign.Center,
         )
         if (!actionLabel.isNullOrBlank() && onAction != null) {
             SereneGlassPillChip(
-                label = actionLabel.lowercase(),
+                label = actionLabel.lowercase(Locale.ROOT),
                 selected = false,
                 onClick = onAction,
             )

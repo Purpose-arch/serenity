@@ -2,6 +2,39 @@
 
 All notable changes to **Serenity** are documented in this file.
 
+## [0.3.0] - 2026-12-26
+
+> **Note:** `compileSdk`/`targetSdk` raised to **36**, Kotlin bumped to **2.2.0**, and `libbox` updated to **`v1.14.11-lx.61`** (slim `arm64-v8a`, 16 KB aligned).
+
+### Added
+- Additional protocol and TLS parsing: AnyTLS, ShadowTLS, AWG/Naive/Mieru, ECH, certificate pinning (`base64`), and XMUX
+- Custom rules engine, Clash YAML rules, DAG detour chains, Wi-Fi/Cellular group presets, and per-app routing modes
+- `AutoMTU`, Anti-DPI failover, active connections UDS view, and pipeline diagnostics
+- Encrypted AES-GCM backups with WebDAV sync, deep links, shortcuts/automation, and Leanback TV / D-pad focus support
+- `hev-socks5-tunnel` JNI bridge/toggle, plugin core catalog, and ZXing QR share/scan
+- Root `tproxy` / Shizuku controller
+- AGSL ambient mesh shader behind status bar, pull-to-ping, swipe-dismiss physics, expanding ping `%` capsule, unified morph dialog animations, and Customize Interface screen (13 toggleable UI improvements)
+- Smart Keep Top selector and OEM background VPN kill detection banner
+- Basic `androidTest` instrumentation suite (`SerenityInstrumentationTest`)
+
+### Changed
+- Upgraded `sing-box-lx` / `libbox` to `v1.14.11-lx.61` with auto-gating from `libbox.lock.json`
+- Switched CI/local builds to Kotlin `2.2.0`, SDK `36`, NDK `28.0.13004108` for `sing-ffi`, and Google Maven Central mirror
+- Unified Liquid Glass styling, reduced-motion handling, locale propagation into dialogs, and full EN/RU string coverage
+- Replaced locale-sensitive `.lowercase()` / `.uppercase()` calls with `Locale.ROOT` across 48 source files (359 occurrences)
+- Tightened `.gitignore` and `ship.sh` checks to block leaked secrets, `.cxx/` caches, `dist/`, and APKs
+
+### Removed
+- Removed internal `serene_vpn_master_plan.md` from git tracking (kept locally)
+
+### Fixed
+- `libbox` stop deadlock, background network reset, latency cache sync, UDP RTT handling, and dynamic group pruning
+- Chunked Clash API parsing, `su`/Shizuku timeouts, and WebDAV/fetch cancellation handling
+- `StateFlow.value` in composition lint error, deep-link confirmation dialog, and fatal `Error` propagation in `SafeCoroutines`, `SereneVpnService`, `LibboxVpnCoreBridge`, and `SerenityStore`
+- Duplicate latency label in the home screen active node pill
+- QR share button launching from wrapped dialog context and `backup saved` status never auto-dismissing
+- SSRF/TLS hardening, `16 KB` ELF alignment checks, and CI release API auth headers
+
 ## [0.2.0] - 2026-12-20
 
 Major release spanning `107` changed source/config/test files (`+7779 / -3406`) plus `252` flag asset conversions since `v0.1.0`.

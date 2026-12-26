@@ -114,7 +114,7 @@ fun HomeScreen(
         VpnState.DISCONNECTING -> stringResource(R.string.status_disconnecting)
         VpnState.ERROR -> stringResource(R.string.status_error)
         VpnState.DISCONNECTED -> stringResource(R.string.status_disconnected)
-    }.lowercase()
+    }.lowercase(Locale.ROOT)
 
     val accentColor by animateColorAsState(
         targetValue = when {
@@ -168,7 +168,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.app_name).lowercase(),
+                    text = stringResource(R.string.app_name).lowercase(Locale.ROOT),
                     style = titleStyle,
                     color = palette.textPrimary,
                     modifier = Modifier.alignByBaseline(),
@@ -279,7 +279,7 @@ fun HomeScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         SmoothOdometerText(
-                            text = stringResource(R.string.servers_ms, ms).lowercase(),
+                            text = stringResource(R.string.servers_ms, ms).lowercase(Locale.ROOT),
                             style = badgeTextStyle,
                             color = msColor,
                             coalesceMs = 80L,
@@ -313,7 +313,7 @@ fun HomeScreen(
         // Optional status banner positioned underneath without ever displacing the toggle
         if (!statusBanner.isNullOrBlank()) {
             SereneFadingText(
-                text = statusBanner.lowercase(),
+                text = statusBanner.lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.labelLarge,
                 color = if (vpnState == VpnState.ERROR) palette.warning else palette.textSecondary,
                 maxLines = 2,
@@ -364,7 +364,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stringResource(R.string.oem_kill_banner_title).lowercase(),
+                            text = stringResource(R.string.oem_kill_banner_title).lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.labelMedium,
                             color = palette.warning,
                             modifier = Modifier.weight(1f).padding(end = SereneTokens.Space12),
@@ -374,7 +374,7 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = stringResource(R.string.oem_kill_banner_action).lowercase(),
+                                text = stringResource(R.string.oem_kill_banner_action).lowercase(Locale.ROOT),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.accent,
                                 modifier = Modifier
@@ -413,20 +413,15 @@ fun HomeScreen(
         val formattedNodeDisplay = remember(activeNode, displaySettings) {
             activeNode?.let { NodeDisplayFormatter.format(it, displaySettings) }
         }
-        val pillNodeTitle = remember(formattedNodeDisplay, activeNodeLabel, activeLatencyMs, context) {
-            val base = formattedNodeDisplay?.title ?: activeNodeLabel
-            if (formattedNodeDisplay != null && activeLatencyMs != null && activeLatencyMs > 0 && activeLatencyMs != NodeLatencyTester.TIMEOUT_MS) {
-                "$base · ${context.getString(R.string.servers_ms, activeLatencyMs)}"
-            } else {
-                base
-            }
+        val pillNodeTitle = remember(formattedNodeDisplay, activeNodeLabel) {
+            formattedNodeDisplay?.title ?: activeNodeLabel
         }
         val showNodePill = ui.showHomeNodePill && pillNodeTitle.isNotBlank()
         val showRouteCapsule = ui.showHomeRouteCapsule
         if (oemKillEvent == null && (showNodePill || showRouteCapsule)) {
-            val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase()
-            val routeGlobalLabel = stringResource(R.string.settings_route_global).lowercase()
-            val routeDirectLabel = stringResource(R.string.settings_route_direct).lowercase()
+            val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase(Locale.ROOT)
+            val routeGlobalLabel = stringResource(R.string.settings_route_global).lowercase(Locale.ROOT)
+            val routeDirectLabel = stringResource(R.string.settings_route_direct).lowercase(Locale.ROOT)
             val routeItems = remember(routeRuleLabel, routeGlobalLabel, routeDirectLabel) {
                 listOf(
                     RouteMode.RULE to routeRuleLabel,
@@ -513,7 +508,7 @@ fun HomeScreen(
                                     )
                                 }
                                 Text(
-                                    text = pillNodeTitle.lowercase(),
+                                    text = pillNodeTitle.lowercase(Locale.ROOT),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = palette.textPrimary,
                                     maxLines = 1,

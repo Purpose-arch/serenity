@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,7 +55,7 @@ fun BackupPasswordDialog(
             Text(
                 text = stringResource(
                     if (isExport) R.string.backup_encrypt_title else R.string.backup_decrypt_title,
-                ).lowercase(),
+                ).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = palette.textPrimary,
@@ -61,7 +63,7 @@ fun BackupPasswordDialog(
             Text(
                 text = stringResource(
                     if (isExport) R.string.backup_encrypt_hint else R.string.backup_decrypt_hint,
-                ).lowercase(),
+                ).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary,
             )
@@ -69,7 +71,7 @@ fun BackupPasswordDialog(
                 DialogInsetTextField(
                     value = password,
                     onValueChange = { password = it },
-                    placeholder = stringResource(R.string.backup_password_placeholder).lowercase(),
+                    placeholder = stringResource(R.string.backup_password_placeholder).lowercase(Locale.ROOT),
                     singleLine = true,
                     isError = !errorMessage.isNullOrBlank(),
                     visualTransformation = PasswordVisualTransformation(),
@@ -81,13 +83,13 @@ fun BackupPasswordDialog(
             }
             if (!errorMessage.isNullOrBlank()) {
                 Text(
-                    text = errorMessage.lowercase(),
+                    text = errorMessage.lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.danger,
                 )
             } else if (password.isNotEmpty() && password.length < 6) {
                 Text(
-                    text = stringResource(R.string.backup_password_min_len).lowercase(),
+                    text = stringResource(R.string.backup_password_min_len).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.warning,
                 )
@@ -100,14 +102,14 @@ fun BackupPasswordDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
-                    text = stringResource(R.string.action_cancel).lowercase(),
+                    text = stringResource(R.string.action_cancel).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
                     text = stringResource(
                         if (isExport) R.string.action_save else R.string.action_import,
-                    ).lowercase(),
+                    ).lowercase(Locale.ROOT),
                     enabled = canConfirm,
                     onClick = {
                         val pwd = password.takeIf { it.isNotEmpty() }

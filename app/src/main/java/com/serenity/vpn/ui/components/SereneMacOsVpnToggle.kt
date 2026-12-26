@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -349,7 +351,7 @@ fun SereneMacOsVpnToggle(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = stringResource(R.string.toggle_on).lowercase(),
+                    text = stringResource(R.string.toggle_on).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = 23.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -374,7 +376,7 @@ fun SereneMacOsVpnToggle(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = stringResource(R.string.toggle_off).lowercase(),
+                    text = stringResource(R.string.toggle_off).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = 23.sp,
                         fontWeight = FontWeight.Medium,

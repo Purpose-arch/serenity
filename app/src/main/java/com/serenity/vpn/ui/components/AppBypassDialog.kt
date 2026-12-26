@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -58,8 +60,8 @@ private data class InstalledAppItem(
     val packageName: String,
     val label: String,
     val isSystem: Boolean,
-    val labelLower: String = label.lowercase(),
-    val packageLower: String = packageName.lowercase(),
+    val labelLower: String = label.lowercase(Locale.ROOT),
+    val packageLower: String = packageName.lowercase(Locale.ROOT),
 )
 
 // Process-wide cache of ALL non-self apps, guarded by lock and invalidated on locale change
@@ -91,9 +93,9 @@ fun AppBypassDialog(
         )
     }
 
-    val modeAllLabel = stringResource(R.string.bypass_mode_all).lowercase()
-    val modeBypassLabel = stringResource(R.string.bypass_mode_bypass).lowercase()
-    val modeAllowLabel = stringResource(R.string.bypass_mode_allow).lowercase()
+    val modeAllLabel = stringResource(R.string.bypass_mode_all).lowercase(Locale.ROOT)
+    val modeBypassLabel = stringResource(R.string.bypass_mode_bypass).lowercase(Locale.ROOT)
+    val modeAllowLabel = stringResource(R.string.bypass_mode_allow).lowercase(Locale.ROOT)
     val perAppModeItems = remember(modeAllLabel, modeBypassLabel, modeAllowLabel) {
         listOf(
             PerAppMode.ALL to modeAllLabel,
@@ -133,7 +135,7 @@ fun AppBypassDialog(
 
     val filtered = remember(query, apps, selectedPackages, showSystemApps) {
         val current = apps ?: return@remember emptyList()
-        val q = query.trim().lowercase()
+        val q = query.trim().lowercase(Locale.ROOT)
         val visible = current.filter { showSystemApps || !it.isSystem || it.packageName in selectedPackages }
         val list = if (q.isEmpty()) visible else visible.filter {
             it.labelLower.contains(q) || it.packageLower.contains(q)
@@ -162,7 +164,7 @@ fun AppBypassDialog(
                     modifier = Modifier.weight(1f),
                 ) {
                     SereneFadingText(
-                        text = stringResource(R.string.bypass_title).lowercase(),
+                        text = stringResource(R.string.bypass_title).lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
@@ -178,7 +180,7 @@ fun AppBypassDialog(
                     }
                 }
                 DialogMiniActionPill(
-                    label = stringResource(R.string.bypass_preset_ru).lowercase(),
+                    label = stringResource(R.string.bypass_preset_ru).lowercase(Locale.ROOT),
                     onClick = onApplyRussianPreset,
                     accent = palette.accent,
                     active = true,
@@ -209,14 +211,14 @@ fun AppBypassDialog(
                         onCheckedChange = { showSystemApps = it },
                     )
                     Text(
-                        text = stringResource(R.string.bypass_show_system).lowercase(),
+                        text = stringResource(R.string.bypass_show_system).lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.textSecondary,
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DialogMiniActionPill(
-                        label = stringResource(R.string.bypass_export).lowercase(),
+                        label = stringResource(R.string.bypass_export).lowercase(Locale.ROOT),
                         onClick = {
                             val arr = JSONArray().apply { selectedPackages.sorted().forEach { put(it) } }
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -224,7 +226,7 @@ fun AppBypassDialog(
                         },
                     )
                     DialogMiniActionPill(
-                        label = stringResource(R.string.bypass_import).lowercase(),
+                        label = stringResource(R.string.bypass_import).lowercase(Locale.ROOT),
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             val raw = cm?.primaryClip
@@ -252,7 +254,7 @@ fun AppBypassDialog(
             DialogInsetTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = stringResource(R.string.bypass_search_hint).lowercase(),
+                placeholder = stringResource(R.string.bypass_search_hint).lowercase(Locale.ROOT),
                 singleLine = true,
                 trailing = if (query.isNotEmpty()) {
                     {
@@ -286,7 +288,7 @@ fun AppBypassDialog(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = stringResource(R.string.status_loading).lowercase(),
+                            text = stringResource(R.string.status_loading).lowercase(Locale.ROOT),
                             style = MaterialTheme.typography.bodyLarge,
                             color = palette.textSecondary,
                         )
@@ -359,14 +361,14 @@ fun AppBypassDialog(
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     SereneFadingText(
-                                        text = app.label.lowercase(),
+                                        text = app.label.lowercase(Locale.ROOT),
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal,
                                         color = palette.textPrimary,
                                         maxLines = 1,
                                     )
                                     SereneFadingText(
-                                        text = app.packageName.lowercase(),
+                                        text = app.packageName.lowercase(Locale.ROOT),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = palette.textSecondary,
                                         maxLines = 1,
@@ -397,7 +399,7 @@ fun AppBypassDialog(
                     modifier = Modifier.padding(start = 4.dp),
                 )
                 DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_done, selectedPackages.size).lowercase(),
+                    text = stringResource(R.string.action_done, selectedPackages.size).lowercase(Locale.ROOT),
                     enabled = true,
                     onClick = { dismissWithMorph() },
                 )

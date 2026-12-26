@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -102,7 +104,7 @@ internal fun CleanupRulesSection(
     val hasInput = pattern.trim().isNotEmpty()
     val isValid = !hasInput || NodeDisplayFormatter.isValidPattern(pattern, isRegex)
     val canAdd = hasInput && isValid
-    val removeLabel = stringResource(R.string.display_remove_label).lowercase()
+    val removeLabel = stringResource(R.string.display_remove_label).lowercase(Locale.ROOT)
 
     DialogInsetCard(
         contentPadding = 12.dp,
@@ -114,13 +116,13 @@ internal fun CleanupRulesSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SereneFadingText(
-                text = stringResource(R.string.display_cleanup_rules_section).lowercase(),
+                text = stringResource(R.string.display_cleanup_rules_section).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.titleSmall,
                 color = palette.textPrimary,
                 modifier = Modifier.weight(1f),
             )
             DialogMiniActionPill(
-                label = stringResource(R.string.display_regex_chip).lowercase(),
+                label = stringResource(R.string.display_regex_chip).lowercase(Locale.ROOT),
                 onClick = { isRegex = !isRegex },
                 accent = palette.accent,
                 active = isRegex,
@@ -164,7 +166,7 @@ internal fun CleanupRulesSection(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = stringResource(R.string.display_vars_hint).lowercase(),
+                    text = stringResource(R.string.display_vars_hint).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.textSecondary,
                 )
@@ -175,7 +177,7 @@ internal fun CleanupRulesSection(
         DialogInsetTextFieldValue(
             value = patternField,
             onValueChange = { patternField = it },
-            placeholder = stringResource(R.string.display_cleanup_pattern_hint).lowercase(),
+            placeholder = stringResource(R.string.display_cleanup_pattern_hint).lowercase(Locale.ROOT),
             isError = !isValid,
             minHeight = 40.dp,
         )
@@ -186,7 +188,7 @@ internal fun CleanupRulesSection(
             exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
         ) {
             Text(
-                text = stringResource(R.string.display_invalid_pattern).lowercase(),
+                text = stringResource(R.string.display_invalid_pattern).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.danger,
             )
@@ -200,7 +202,7 @@ internal fun CleanupRulesSection(
             DialogInsetTextField(
                 value = replacement,
                 onValueChange = { replacement = it },
-                placeholder = stringResource(R.string.display_cleanup_replace_hint).lowercase(),
+                placeholder = stringResource(R.string.display_cleanup_replace_hint).lowercase(Locale.ROOT),
                 minHeight = 40.dp,
                 modifier = Modifier.weight(1f),
             )
@@ -255,13 +257,13 @@ internal fun BadgeRulesSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SereneFadingText(
-                text = stringResource(R.string.display_rules_section).lowercase(),
+                text = stringResource(R.string.display_rules_section).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.titleSmall,
                 color = palette.textPrimary,
                 modifier = Modifier.weight(1f),
             )
             DialogMiniActionPill(
-                label = stringResource(R.string.display_regex_chip).lowercase(),
+                label = stringResource(R.string.display_regex_chip).lowercase(Locale.ROOT),
                 onClick = { isRegex = !isRegex },
                 accent = palette.accent,
                 active = isRegex,
@@ -272,9 +274,9 @@ internal fun BadgeRulesSection(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 rules.forEachIndexed { idx, rule ->
                     val summary = buildString {
-                        append(rule.match.lowercase())
+                        append(rule.match.lowercase(Locale.ROOT))
                         append(" → ")
-                        append(rule.label.lowercase())
+                        append(rule.label.lowercase(Locale.ROOT))
                         if (rule.isRegex) append(" · regex")
                     }
                     RuleItemRow(
@@ -305,7 +307,7 @@ internal fun BadgeRulesSection(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = stringResource(R.string.display_vars_hint).lowercase(),
+                    text = stringResource(R.string.display_vars_hint).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.textSecondary,
                 )
@@ -316,7 +318,7 @@ internal fun BadgeRulesSection(
         DialogInsetTextFieldValue(
             value = matchField,
             onValueChange = { matchField = it },
-            placeholder = stringResource(R.string.display_rule_match_hint).lowercase(),
+            placeholder = stringResource(R.string.display_rule_match_hint).lowercase(Locale.ROOT),
             isError = !isValid,
             minHeight = 40.dp,
         )
@@ -327,7 +329,7 @@ internal fun BadgeRulesSection(
             exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
         ) {
             Text(
-                text = stringResource(R.string.display_invalid_pattern).lowercase(),
+                text = stringResource(R.string.display_invalid_pattern).lowercase(Locale.ROOT),
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.danger,
             )
@@ -341,7 +343,7 @@ internal fun BadgeRulesSection(
             DialogInsetTextField(
                 value = newLabel,
                 onValueChange = { newLabel = it },
-                placeholder = stringResource(R.string.display_rule_label_hint).lowercase(),
+                placeholder = stringResource(R.string.display_rule_label_hint).lowercase(Locale.ROOT),
                 minHeight = 40.dp,
                 modifier = Modifier.weight(1f),
             )
@@ -354,7 +356,7 @@ internal fun BadgeRulesSection(
                     onUpdateRules(
                         rules + NodeBadgeRule(
                             match = trimmedMatch,
-                            label = newLabel.trim().lowercase(),
+                            label = newLabel.trim().lowercase(Locale.ROOT),
                             isRegex = isRegex,
                             enabled = true,
                         ),

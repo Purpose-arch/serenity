@@ -1,5 +1,7 @@
 package com.serenity.vpn.ui.components
 
+import java.util.Locale
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -38,7 +40,7 @@ internal fun SubgroupAdvancedRoutingSection(
 
     DialogInsetCard(contentPadding = 12.dp, contentSpacing = 8.dp) {
         Text(
-            text = stringResource(R.string.subgroup_presets_label).lowercase(),
+            text = stringResource(R.string.subgroup_presets_label).lowercase(Locale.ROOT),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
             color = palette.textPrimary,
@@ -49,13 +51,13 @@ internal fun SubgroupAdvancedRoutingSection(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             DialogMiniActionPill(
-                label = stringResource(R.string.subgroup_preset_wifi).lowercase(),
+                label = stringResource(R.string.subgroup_preset_wifi).lowercase(Locale.ROOT),
                 onClick = onApplyWifiPreset,
                 accent = palette.accent,
                 active = false,
             )
             DialogMiniActionPill(
-                label = stringResource(R.string.subgroup_preset_cellular).lowercase(),
+                label = stringResource(R.string.subgroup_preset_cellular).lowercase(Locale.ROOT),
                 onClick = onApplyCellularPreset,
                 accent = palette.connected,
                 active = false,
@@ -65,16 +67,16 @@ internal fun SubgroupAdvancedRoutingSection(
 
     DialogInsetCard(contentPadding = 12.dp, contentSpacing = 8.dp) {
         Text(
-            text = stringResource(R.string.subgroup_selection_mode_label).lowercase(),
+            text = stringResource(R.string.subgroup_selection_mode_label).lowercase(Locale.ROOT),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
             color = palette.textPrimary,
         )
         SereneLiquidSegmentedControl(
             items = listOf(
-                SelectionMode.AUTO_URLTEST to stringResource(R.string.subgroup_mode_auto).lowercase(),
-                SelectionMode.MANUAL to stringResource(R.string.subgroup_mode_manual).lowercase(),
-                SelectionMode.FALLBACK to stringResource(R.string.subgroup_mode_fallback).lowercase(),
+                SelectionMode.AUTO_URLTEST to stringResource(R.string.subgroup_mode_auto).lowercase(Locale.ROOT),
+                SelectionMode.MANUAL to stringResource(R.string.subgroup_mode_manual).lowercase(Locale.ROOT),
+                SelectionMode.FALLBACK to stringResource(R.string.subgroup_mode_fallback).lowercase(Locale.ROOT),
             ),
             selected = selectionMode,
             onSelect = onSelectionModeChange,
@@ -94,7 +96,7 @@ internal fun SubgroupAdvancedRoutingSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.subgroup_detour_label).lowercase(),
+                    text = stringResource(R.string.subgroup_detour_label).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                     color = palette.textPrimary,
@@ -106,14 +108,14 @@ internal fun SubgroupAdvancedRoutingSection(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 DialogMiniActionPill(
-                    label = stringResource(R.string.subgroup_detour_none).lowercase(),
+                    label = stringResource(R.string.subgroup_detour_none).lowercase(Locale.ROOT),
                     onClick = { onSelectDetour(null) },
                     accent = palette.textSecondary,
                     active = chainDetourGroupId == null,
                 )
                 availableDetourGroups.forEach { group ->
                     DialogMiniActionPill(
-                        label = group.name.lowercase(),
+                        label = group.name.lowercase(Locale.ROOT),
                         onClick = { onSelectDetour(group.id) },
                         accent = palette.accent,
                         active = chainDetourGroupId == group.id,
@@ -122,7 +124,7 @@ internal fun SubgroupAdvancedRoutingSection(
             }
             if (hasCycleError) {
                 Text(
-                    text = stringResource(R.string.subgroup_detour_cycle_error).lowercase(),
+                    text = stringResource(R.string.subgroup_detour_cycle_error).lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.danger,
                 )

@@ -209,6 +209,7 @@ class SerenityStore(
         val plaintext = try {
             cipher.decryptFromString(raw)
         } catch (t: Throwable) {
+            if (t is Error) throw t
             Log.w(LOG_TAG, "decryptFromString failed for ${file.name}: ${t.message}")
             return if (isEncrypted) DecodeResult.DecryptionFailed else DecodeResult.CorruptJson
         }
