@@ -436,6 +436,7 @@ internal fun ServerNodeRow(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
     isPending: Boolean = false,
+    compactRows: Boolean = false,
 ) {
     val palette = LocalSerenePalette.current
     val haptics = LocalHapticFeedback.current
@@ -474,7 +475,7 @@ internal fun ServerNodeRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+            .defaultMinSize(minHeight = if (compactRows) 44.dp else SereneTokens.RowMinHeight)
             .graphicsLayer { alpha = rowAlpha }
             .sereneTactileCapsule(
                 shape = itemShape,
@@ -495,7 +496,10 @@ internal fun ServerNodeRow(
                 }
                 onSelect()
             }
-            .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
+            .padding(
+                horizontal = SereneTokens.RowPaddingH,
+                vertical = if (compactRows) 8.dp else SereneTokens.RowPaddingV,
+            ),
         horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
         verticalAlignment = Alignment.CenterVertically,
     ) {

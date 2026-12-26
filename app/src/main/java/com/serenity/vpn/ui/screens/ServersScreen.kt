@@ -105,6 +105,7 @@ fun ServersScreen(
     displaySettings: NodeDisplaySettings = NodeDisplaySettings(),
     coreSelectedNodeId: String? = null,
     isActiveTab: Boolean = true,
+    ui: com.serenity.vpn.core.model.UiCustomizationSettings = com.serenity.vpn.core.model.UiCustomizationSettings(),
 ) {
     val palette = LocalSerenePalette.current
     val haptics = LocalHapticFeedback.current
@@ -405,6 +406,37 @@ fun ServersScreen(
                 )
             }
 
+            if (ui.pinServerGroups && uniqueNodes.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = SereneTokens.Space8),
+                    contentPadding = PaddingValues(horizontal = SereneTokens.ScreenPaddingH),
+                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                ) {
+                    item(key = "__all__") {
+                        SubgroupPill(
+                            label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
+                            selected = pinnedGroupId == null,
+                            onClick = { onPinGroup(null) },
+                            onLongClick = {},
+                        )
+                    }
+                    items(groups, key = { it.id }) { group ->
+                        val count = groupCounts[group.id] ?: 0
+                        SubgroupPill(
+                            label = "${group.name.lowercase()} ($count)",
+                            selected = pinnedGroupId == group.id,
+                            onClick = { onPinGroup(group.id) },
+                            onLongClick = { editingGroup = group; showEditor = true },
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                groupPillBounds[group.id] = coords.boundsInRoot()
+                            },
+                        )
+                    }
+                }
+            }
+
             AnimatedVisibility(
                 visible = showFilters && uniqueNodes.isNotEmpty(),
                 enter = expandVertically(
@@ -420,31 +452,35 @@ fun ServersScreen(
                     selectedSort = sortMode,
                     onSelectSort = { sortMode = it },
                     modifier = Modifier.padding(top = SereneTokens.ItemGap),
-                    groupContent = {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = SereneTokens.CardPadding),
-                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                        ) {
-                            item(key = "__all__") {
-                                SubgroupPill(
-                                    label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
-                                    selected = pinnedGroupId == null,
-                                    onClick = { onPinGroup(null) },
-                                    onLongClick = {},
-                                )
-                            }
-                            items(groups, key = { it.id }) { group ->
-                                val count = groupCounts[group.id] ?: 0
-                                SubgroupPill(
-                                    label = "${group.name.lowercase()} ($count)",
-                                    selected = pinnedGroupId == group.id,
-                                    onClick = { onPinGroup(group.id) },
-                                    onLongClick = { editingGroup = group; showEditor = true },
-                                    modifier = Modifier.onGloballyPositioned { coords ->
-                                        groupPillBounds[group.id] = coords.boundsInRoot()
-                                    },
-                                )
+                    groupContent = if (ui.pinServerGroups) {
+                        null
+                    } else {
+                        {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = SereneTokens.CardPadding),
+                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                            ) {
+                                item(key = "__all__") {
+                                    SubgroupPill(
+                                        label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(),
+                                        selected = pinnedGroupId == null,
+                                        onClick = { onPinGroup(null) },
+                                        onLongClick = {},
+                                    )
+                                }
+                                items(groups, key = { it.id }) { group ->
+                                    val count = groupCounts[group.id] ?: 0
+                                    SubgroupPill(
+                                        label = "${group.name.lowercase()} ($count)",
+                                        selected = pinnedGroupId == group.id,
+                                        onClick = { onPinGroup(group.id) },
+                                        onLongClick = { editingGroup = group; showEditor = true },
+                                        modifier = Modifier.onGloballyPositioned { coords ->
+                                            groupPillBounds[group.id] = coords.boundsInRoot()
+                                        },
+                                    )
+                                }
                             }
                         }
                     },
@@ -530,19 +566,32 @@ fun ServersScreen(
                         verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
                     ) {
                         itemsIndexed(visibleNodes, key = { _, node -> node.nodeId }) { index, node ->
+                            val hasSeparatedHero = ui.highlightActiveServerCard && selectedNodeId != null &&
+                                visibleNodes.firstOrNull()?.nodeId == selectedNodeId
+                            val isHeroSelected = hasSeparatedHero && index == 0
+                            val rowShape = if (isHeroSelected) {
+                                SereneShapes.Outer
+                            } else if (hasSeparatedHero) {
+                                SereneShapes.expressiveGroupShape((index - 1).coerceAtLeast(0), (visibleNodes.size - 1).coerceAtLeast(1))
+                            } else {
+                                SereneShapes.expressiveGroupShape(index, visibleNodes.size)
+                            }
                             ServerNodeRow(
                                 node = node,
                                 isSelected = selectedNodeId == node.nodeId,
-                                itemShape = SereneShapes.expressiveGroupShape(index, visibleNodes.size),
+                                itemShape = rowShape,
                                 nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs,
                                 displaySettings = displaySettings,
                                 isPending = isTestingLatency && node.nodeId !in liveLatencies,
+                                compactRows = ui.compactServerRows,
                                 onSelect = { onSelectNode(node.nodeId) },
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
-                                    placementSpec = SereneMotion.PlacementSpring,
-                                    fadeOutSpec = tween(150),
-                                ),
+                                modifier = Modifier
+                                    .then(if (isHeroSelected) Modifier.padding(bottom = SereneTokens.Space8) else Modifier)
+                                    .animateItem(
+                                        fadeInSpec = tween(220, easing = SereneMotion.ButterEase),
+                                        placementSpec = SereneMotion.PlacementSpring,
+                                        fadeOutSpec = tween(150),
+                                    ),
                             )
                         }
                     }

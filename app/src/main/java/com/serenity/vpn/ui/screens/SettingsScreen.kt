@@ -14,7 +14,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,6 +29,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -84,6 +89,7 @@ private enum class SettingsPage {
     HUB,
     APPEARANCE,
     CONNECTION,
+    CUSTOMIZE,
 }
 
 @Composable
@@ -124,6 +130,7 @@ fun SettingsScreen(
     onToggleAutoCellularMtu: () -> Unit = {},
     onToggleDiagnosticsApi: () -> Unit = {},
     onToggleHevTunnel: () -> Unit = {},
+    onUpdateUiSettings: (com.serenity.vpn.core.model.UiCustomizationSettings) -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
@@ -311,6 +318,11 @@ fun SettingsScreen(
                 onSelectLanguage = onSelectLanguage,
                 onBack = { activePage = SettingsPage.HUB },
             )
+            SettingsPage.CUSTOMIZE -> SettingsCustomizePage(
+                ui = settings.ui,
+                onUpdateUi = onUpdateUiSettings,
+                onBack = { activePage = SettingsPage.HUB },
+            )
             SettingsPage.CONNECTION -> SettingsConnectionPage(
                 settings = settings,
                 privateDnsConflict = privateDnsConflict,
@@ -372,8 +384,9 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Primary navigation hub: Appearance & Connection
+                    // Primary navigation hub: Appearance, Connection & Customize Interface
                     item(key = "hub_main") {
+                        val mainCount = if (settings.ui.enableCustomizePage) 3 else 2
                         Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap)) {
                             val glassStateLabel = stringResource(
                                 if (settings.liquidGlassEnabled) R.string.settings_glass_on else R.string.settings_glass_off,
@@ -382,17 +395,47 @@ fun SettingsScreen(
                                 icon = SereneIcons.Settings,
                                 label = stringResource(R.string.settings_section_appearance),
                                 subtitle = "$presetName · $glassStateLabel",
-                                shape = SereneShapes.expressiveGroupShape(0, 2),
+                                shape = SereneShapes.expressiveGroupShape(0, mainCount),
+                                trailingContent = if (settings.ui.showThemeSwatches) {
+                                    {
+                                        Row(horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
+                                            listOf(palette.background, palette.surfaceRow, palette.accent).forEach { swatch ->
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(14.dp)
+                                                        .clip(CircleShape)
+                                                        .background(swatch)
+                                                        .border(0.8.dp, palette.rimTop, CircleShape),
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                                 onClick = { activePage = SettingsPage.APPEARANCE },
                             )
                             SettingsNavRow(
                                 icon = SereneIcons.Shield,
                                 label = stringResource(R.string.settings_section_connection),
                                 subtitle = "$routeName · mtu ${settings.tunMtu}",
-                                shape = SereneShapes.expressiveGroupShape(1, 2),
+                                shape = SereneShapes.expressiveGroupShape(1, mainCount),
                                 iconTint = if (privateDnsConflict) palette.danger else palette.accent,
                                 onClick = { activePage = SettingsPage.CONNECTION },
                             )
+                            if (settings.ui.enableCustomizePage) {
+                                SettingsNavRow(
+                                    icon = SereneIcons.Filter,
+                                    label = stringResource(R.string.settings_customize_ui),
+                                    shape = SereneShapes.expressiveGroupShape(2, mainCount),
+                                    badgeCount = stringResource(
+                                        R.string.settings_customize_count,
+                                        settings.ui.enabledCount,
+                                        com.serenity.vpn.core.model.UiCustomizationSettings.TOTAL_OPTIONS,
+                                    ),
+                                    onClick = { activePage = SettingsPage.CUSTOMIZE },
+                                )
+                            }
                         }
                     }
 

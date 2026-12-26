@@ -603,4 +603,28 @@ object SereneIcons {
             }
         }
     }
+
+    /** Crisp geometric QR code scanner glyph on the 24x24 optical grid. */
+    val QrCode: ImageVector by lazy {
+        icon("SereneQrCode") {
+            strokePath(width = 2.0f) {
+                // Top-left finder
+                moveTo(4.5f, 4.5f); lineTo(9.8f, 4.5f); lineTo(9.8f, 9.8f); lineTo(4.5f, 9.8f); close()
+                // Top-right finder
+                moveTo(14.2f, 4.5f); lineTo(19.5f, 4.5f); lineTo(19.5f, 9.8f); lineTo(14.2f, 9.8f); close()
+                // Bottom-left finder
+                moveTo(4.5f, 14.2f); lineTo(9.8f, 14.2f); lineTo(9.8f, 19.5f); lineTo(4.5f, 19.5f); close()
+            }
+            fillPath {
+                // Center dots inside finders + compact bottom-right matrix
+                moveTo(6.4f, 6.4f); lineTo(7.9f, 6.4f); lineTo(7.9f, 7.9f); lineTo(6.4f, 7.9f); close()
+                moveTo(16.1f, 6.4f); lineTo(17.6f, 6.4f); lineTo(17.6f, 7.9f); lineTo(16.1f, 7.9f); close()
+                moveTo(6.4f, 16.1f); lineTo(7.9f, 16.1f); lineTo(7.9f, 17.6f); lineTo(6.4f, 17.6f); close()
+                moveTo(13.6f, 13.6f); lineTo(16.0f, 13.6f); lineTo(16.0f, 16.0f); lineTo(13.6f, 16.0f); close()
+                moveTo(17.4f, 13.6f); lineTo(19.8f, 13.6f); lineTo(19.8f, 16.0f); lineTo(17.4f, 16.0f); close()
+                moveTo(13.6f, 17.4f); lineTo(16.0f, 17.4f); lineTo(16.0f, 19.8f); lineTo(13.6f, 19.8f); close()
+                moveTo(17.4f, 17.4f); lineTo(19.8f, 17.4f); lineTo(19.8f, 19.8f); lineTo(17.4f, 19.8f); close()
+            }
+        }
+    }
 }

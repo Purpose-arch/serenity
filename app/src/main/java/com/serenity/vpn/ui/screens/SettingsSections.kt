@@ -319,6 +319,7 @@ internal fun SettingsNavRow(
     subtitle: String? = null,
     badgeCount: String? = null,
     iconTint: Color? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalSerenePalette.current
@@ -373,6 +374,9 @@ internal fun SettingsNavRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space4 + 2.dp),
         ) {
+            if (trailingContent != null) {
+                trailingContent()
+            }
             if (badgeCount != null) {
                 SmoothOdometerText(
                     text = badgeCount,

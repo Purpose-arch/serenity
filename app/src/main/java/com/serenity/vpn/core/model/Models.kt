@@ -301,4 +301,53 @@ data class AppSettings(
     val showSpeedGraph: Boolean = false,
     val language: AppLanguage = AppLanguage.AUTO,
     val display: NodeDisplaySettings = NodeDisplaySettings(),
+    val ui: UiCustomizationSettings = UiCustomizationSettings(),
 )
+
+/**
+ * Per-module UI customization flags (all 13 user-selected improvements default to enabled).
+ * Every option can be toggled individually in Settings -> Customize Interface.
+ */
+@Immutable
+@Serializable
+data class UiCustomizationSettings(
+    // Home
+    val showHomeNodePill: Boolean = true,
+    val showHomeSpeedStrip: Boolean = true,
+    val showHomeRouteCapsule: Boolean = true,
+    val hideDuplicateHeaderFlag: Boolean = true,
+    // Servers
+    val pinServerGroups: Boolean = true,
+    val highlightActiveServerCard: Boolean = true,
+    val compactServerRows: Boolean = true,
+    // Subscriptions
+    val useQrIconButton: Boolean = true,
+    val showSubsSummary: Boolean = true,
+    val showQuotaPercent: Boolean = true,
+    val showSubLastSync: Boolean = true,
+    // Settings
+    val showThemeSwatches: Boolean = true,
+    val enableCustomizePage: Boolean = true,
+) {
+    val enabledCount: Int
+        get() = listOf(
+            showHomeNodePill,
+            showHomeSpeedStrip,
+            showHomeRouteCapsule,
+            hideDuplicateHeaderFlag,
+            pinServerGroups,
+            highlightActiveServerCard,
+            compactServerRows,
+            useQrIconButton,
+            showSubsSummary,
+            showQuotaPercent,
+            showSubLastSync,
+            showThemeSwatches,
+            enableCustomizePage,
+        ).count { it }
+
+    companion object {
+        const val TOTAL_OPTIONS: Int = 13
+    }
+}
+

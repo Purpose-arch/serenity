@@ -460,6 +460,10 @@ private fun SerenityRoot(
                                     )
                                 },
                                 isActiveTab = isSelected,
+                                activeNodeLabel = stateHolder.activeNodeLabel(snapshot, liveLatencies, currentNodeId = coreSelectedNodeId),
+                                routeMode = snapshot.settings.routeMode,
+                                onSelectRouteMode = stateHolder::setRouteMode,
+                                ui = snapshot.settings.ui,
                             )
                             SereneTab.SERVERS -> ServersScreen(
                                 nodes = snapshot.nodes,
@@ -480,6 +484,7 @@ private fun SerenityRoot(
                                 onPingNodes = { target -> stateHolder.pingNodes(target) },
                                 coreSelectedNodeId = coreSelectedNodeId,
                                 isActiveTab = isSelected,
+                                ui = snapshot.settings.ui,
                             )
                             SereneTab.SUBSCRIPTIONS -> SubscriptionsScreen(
                                 subscriptions = snapshot.subscriptions,
@@ -491,6 +496,7 @@ private fun SerenityRoot(
                                 onUpdateSubscription = stateHolder::updateSubscription,
                                 onToggleHwid = stateHolder::toggleSubHwid,
                                 onDeleteSubscription = stateHolder::deleteSubscription,
+                                ui = snapshot.settings.ui,
                             )
                             SereneTab.SETTINGS -> {
                                 SettingsScreen(
@@ -514,6 +520,7 @@ private fun SerenityRoot(
                                     onToggleAutoConnect = stateHolder::toggleAutoConnect,
                                     onSelectAutoPingMinutes = stateHolder::setAutoLatencyCheckMinutes,
                                     onUpdateDisplaySettings = stateHolder::updateDisplaySettings,
+                                    onUpdateUiSettings = stateHolder::updateUiSettings,
                                     onToggleBypassPackage = stateHolder::toggleBypassPackage,
                                     onApplyRussianBypassPreset = stateHolder::applyRussianBypassPreset,
                                     onSelectPerAppMode = stateHolder::setPerAppMode,

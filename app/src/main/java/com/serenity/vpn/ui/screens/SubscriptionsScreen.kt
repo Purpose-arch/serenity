@@ -87,6 +87,7 @@ fun SubscriptionsScreen(
     modifier: Modifier = Modifier,
     onRefreshAll: () -> Unit = {},
     onUpdateSubscription: (subId: String, title: String, url: String) -> Unit = { _, _, _ -> },
+    ui: com.serenity.vpn.core.model.UiCustomizationSettings = com.serenity.vpn.core.model.UiCustomizationSettings(),
 ) {
     val palette = LocalSerenePalette.current
     val context = LocalContext.current
@@ -159,11 +160,20 @@ fun SubscriptionsScreen(
                         qrScanLauncher.launch(opts)
                     },
                 ) {
-                    Text(
-                        text = "qr",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textPrimary,
-                    )
+                    if (ui.useQrIconButton) {
+                        Icon(
+                            imageVector = SereneIcons.QrCode,
+                            contentDescription = stringResource(R.string.qr_scan),
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Text(
+                            text = "qr",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textPrimary,
+                        )
+                    }
                 }
                 if (hasRefreshable) {
                     SereneGlassIconButton(
@@ -268,6 +278,43 @@ fun SubscriptionsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
                 ) {
+                if (ui.showSubsSummary) {
+                    item(key = "__subs_summary__") {
+                        val totalNodes = subscriptions.sumOf { it.nodeCount }
+                        val remainingBytes = subscriptions.mapNotNull { sub ->
+                            if (sub.totalBytes != null && sub.usedBytes != null && sub.totalBytes > 0L) {
+                                (sub.totalBytes - sub.usedBytes).coerceAtLeast(0L)
+                            } else {
+                                null
+                            }
+                        }.takeIf { it.isNotEmpty() }?.sum()
+                        val nearestExpireDays = subscriptions
+                            .mapNotNull { it.expireTimestampSec?.takeIf { sec -> sec > nowSec } }
+                            .minOrNull()
+                            ?.let { ((it - nowSec) / 86_400L).toInt().coerceAtLeast(0) }
+                        val dash = stringResource(R.string.subs_summary_dash)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                        ) {
+                            SummaryStatTile(
+                                label = stringResource(R.string.subs_summary_nodes),
+                                value = "$totalNodes",
+                                modifier = Modifier.weight(1f),
+                            )
+                            SummaryStatTile(
+                                label = stringResource(R.string.subs_summary_left),
+                                value = remainingBytes?.let { formatBytesCompact(it, gbFormat, mbFormat) } ?: dash,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SummaryStatTile(
+                                label = stringResource(R.string.subs_summary_nearest),
+                                value = nearestExpireDays?.let { stringResource(R.string.subs_summary_days, it) } ?: dash,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
                 items(subscriptions, key = { it.id }) { sub ->
                     val targetRatio = if (sub.usedBytes != null && sub.totalBytes != null && sub.totalBytes > 0L) {
                         (sub.usedBytes.toFloat() / sub.totalBytes.toFloat()).coerceIn(0f, 1f)
@@ -328,16 +375,29 @@ fun SubscriptionsScreen(
                                 trafficWarn -> palette.warning
                                 else -> palette.accent
                             }
-                            SmoothOdometerText(
-                                text = "${formatBytesCompact(sub.usedBytes, gbFormat, mbFormat)} / ${formatBytesCompact(sub.totalBytes, gbFormat, mbFormat)}",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (trafficWarn) barColor else palette.textSecondary,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SmoothOdometerText(
+                                    text = "${formatBytesCompact(sub.usedBytes, gbFormat, mbFormat)} / ${formatBytesCompact(sub.totalBytes, gbFormat, mbFormat)}",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (trafficWarn) barColor else palette.textSecondary,
+                                )
+                                if (ui.showQuotaPercent && targetRatio != null) {
+                                    Text(
+                                        text = "${(targetRatio * 100f).toInt()}%",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = barColor,
+                                    )
+                                }
+                            }
                             if (targetRatio != null) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(SereneTokens.ProgressBarHeight)
+                                        .height(if (ui.showQuotaPercent) 6.dp else SereneTokens.ProgressBarHeight)
                                         .clip(SereneShapes.Capsule)
                                         .background(palette.surfaceSubtle),
                                 ) {
@@ -363,13 +423,28 @@ fun SubscriptionsScreen(
                             val dateStr = remember(sec, context) {
                                 DateFormat.getMediumDateFormat(context).format(Date(sec * 1000L))
                             }
-                            Text(
-                                text = stringResource(R.string.subs_expires, dateStr).lowercase(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = expireColor,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.subs_expires, dateStr).lowercase(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = expireColor,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (ui.showSubLastSync && sub.updatedAtMillis > 0L) {
+                                    Text(
+                                        text = formatRelativeSync(sub.updatedAtMillis, context),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
 
                         if (sub.requestsHwid) {
@@ -526,4 +601,45 @@ fun SubscriptionsScreen(
             },
         )
     }
+}
+
+@Composable
+private fun SummaryStatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalSerenePalette.current
+    Column(
+        modifier = modifier
+            .sereneRowSurface(
+                shape = SereneShapes.Inner,
+                fillColor = palette.surfaceRow,
+                borderColor = palette.rimTop,
+            )
+            .padding(horizontal = SereneTokens.Space12, vertical = SereneTokens.Space8 + 2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = label.lowercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary,
+            maxLines = 1,
+        )
+        SmoothOdometerText(
+            text = value.lowercase(),
+            style = MaterialTheme.typography.titleSmall,
+            color = palette.textPrimary,
+        )
+    }
+}
+
+private fun formatRelativeSync(updatedAtMillis: Long, context: android.content.Context): String {
+    val diffMin = ((System.currentTimeMillis() - updatedAtMillis).coerceAtLeast(0L)) / 60_000L
+    return when {
+        diffMin < 1L -> context.getString(R.string.subs_sync_just_now)
+        diffMin < 60L -> context.getString(R.string.subs_sync_min, diffMin.toInt())
+        diffMin < 1440L -> context.getString(R.string.subs_sync_hour, (diffMin / 60L).toInt())
+        else -> context.getString(R.string.subs_sync_day, (diffMin / 1440L).toInt())
+    }.lowercase()
 }

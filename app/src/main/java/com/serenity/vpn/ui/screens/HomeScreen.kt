@@ -18,12 +18,14 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,7 +44,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import com.serenity.vpn.R
+import com.serenity.vpn.core.model.RouteMode
+import com.serenity.vpn.core.model.UiCustomizationSettings
 import com.serenity.vpn.core.model.VpnState
 import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.theme.LocalSerenePalette
@@ -50,13 +55,18 @@ import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.CountryFlagBadge
 import com.serenity.vpn.ui.components.SereneFadingText
+import com.serenity.vpn.ui.components.SereneHairlineDivider
+import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMacOsVpnToggle
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SereneSwipeDismissPill
 import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.sereneClickable
 import com.serenity.vpn.ui.components.sereneRowSurface
+import com.serenity.vpn.ui.icons.SereneIcons
+import com.serenity.vpn.vpn.ClashApiSocketClient
 import com.serenity.vpn.vpn.OemKillDiagnostics
+import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -71,6 +81,10 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onCardClick: () -> Unit = {},
     isActiveTab: Boolean = true,
+    activeNodeLabel: String = "",
+    routeMode: RouteMode = RouteMode.RULE,
+    onSelectRouteMode: (RouteMode) -> Unit = {},
+    ui: UiCustomizationSettings = UiCustomizationSettings(),
 ) {
     val palette = LocalSerenePalette.current
     val density = LocalDensity.current
@@ -155,8 +169,10 @@ fun HomeScreen(
                     modifier = Modifier.alignByBaseline(),
                 )
 
+                val showHeaderFlag = isConnected && !stableCountryCode.isNullOrBlank() &&
+                    !(ui.hideDuplicateHeaderFlag && ui.showHomeNodePill)
                 AnimatedVisibility(
-                    visible = isConnected && !stableCountryCode.isNullOrBlank(),
+                    visible = showHeaderFlag,
                     modifier = Modifier.alignBy { it.measuredHeight },
                     enter = expandHorizontally(
                         animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f),
@@ -376,6 +392,152 @@ fun HomeScreen(
                 }
             }
         }
+
+        // Bottom dock above the tab bar: route capsule + active node pill (with optional live speed)
+        val showNodePill = ui.showHomeNodePill && activeNodeLabel.isNotBlank()
+        val showRouteCapsule = ui.showHomeRouteCapsule
+        if (oemKillEvent == null && (showNodePill || showRouteCapsule)) {
+            val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase()
+            val routeGlobalLabel = stringResource(R.string.settings_route_global).lowercase()
+            val routeDirectLabel = stringResource(R.string.settings_route_direct).lowercase()
+            val routeItems = remember(routeRuleLabel, routeGlobalLabel, routeDirectLabel) {
+                listOf(
+                    RouteMode.RULE to routeRuleLabel,
+                    RouteMode.GLOBAL to routeGlobalLabel,
+                    RouteMode.DIRECT to routeDirectLabel,
+                )
+            }
+            var downBps by remember { mutableLongStateOf(0L) }
+            var upBps by remember { mutableLongStateOf(0L) }
+            LaunchedEffect(isConnected, isActiveTab, ui.showHomeSpeedStrip, showNodePill) {
+                if (!isConnected || !isActiveTab || !ui.showHomeSpeedStrip || !showNodePill) {
+                    downBps = 0L
+                    upBps = 0L
+                    return@LaunchedEffect
+                }
+                val socketFile = File(context.filesDir, "clash_api.sock")
+                var prevDown = -1L
+                var prevUp = -1L
+                var prevAt = 0L
+                while (true) {
+                    if (socketFile.exists()) {
+                        val res = ClashApiSocketClient.fetchConnections(socketFile.absolutePath)
+                        res.getOrNull()?.let { conns ->
+                            val totalDown = conns.sumOf { it.downloadBytes }
+                            val totalUp = conns.sumOf { it.uploadBytes }
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (prevAt > 0L && now > prevAt && prevDown >= 0L && prevUp >= 0L) {
+                                val sec = (now - prevAt) / 1000.0
+                                downBps = ((totalDown - prevDown).coerceAtLeast(0L) / sec).toLong()
+                                upBps = ((totalUp - prevUp).coerceAtLeast(0L) / sec).toLong()
+                            }
+                            prevDown = totalDown
+                            prevUp = totalUp
+                            prevAt = now
+                        }
+                    }
+                    delay(1500L)
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = SereneTokens.BottomBarClearance + SereneTokens.Space8)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+            ) {
+                if (showRouteCapsule) {
+                    SereneLiquidSegmentedControl(
+                        items = routeItems,
+                        selected = routeMode,
+                        onSelect = onSelectRouteMode,
+                        height = SereneTokens.SegmentedCompactHeight,
+                    )
+                }
+                if (showNodePill) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .sereneRowSurface(
+                                shape = SereneShapes.Outer,
+                                fillColor = palette.surfaceRow.copy(alpha = 0.94f),
+                                borderColor = palette.rimTop,
+                            )
+                            .sereneClickable(onClick = onCardClick)
+                            .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
+                        verticalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
+                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (!stableCountryCode.isNullOrBlank()) {
+                                    CountryFlagBadge(
+                                        countryCode = stableCountryCode,
+                                        height = 14.dp,
+                                        cornerRadius = 3.dp,
+                                    )
+                                }
+                                Text(
+                                    text = activeNodeLabel.lowercase(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = SereneIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(SereneTokens.IconInline),
+                            )
+                        }
+                        if (ui.showHomeSpeedStrip && isConnected) {
+                            SereneHairlineDivider()
+                            val kbpsFmt = stringResource(R.string.home_speed_kbps)
+                            val mbpsFmt = stringResource(R.string.home_speed_mbps)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "↓ ${formatSpeedCompact(downBps, kbpsFmt, mbpsFmt)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.connected,
+                                )
+                                Text(
+                                    text = "↑ ${formatSpeedCompact(upBps, kbpsFmt, mbpsFmt)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatSpeedCompact(
+    bytesPerSec: Long,
+    kbpsFormat: String,
+    mbpsFormat: String,
+): String {
+    val kb = bytesPerSec / 1024.0
+    return if (kb >= 1024.0) {
+        String.format(Locale.ROOT, mbpsFormat, kb / 1024.0)
+    } else {
+        String.format(Locale.ROOT, kbpsFormat, kb.toInt())
     }
 }
 

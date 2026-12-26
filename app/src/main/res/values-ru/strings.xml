@@ -329,4 +329,37 @@
     <string name="qr_share">поделиться</string>
     <string name="qr_copied">скопировано</string>
     <string name="qr_invalid">не удалось создать qr</string>
+
+    <string name="settings_customize_ui">настройка интерфейса</string>
+    <string name="settings_customize_count">%1$d/%2$d</string>
+    <string name="customize_reset">сброс</string>
+    <string name="customize_section_home">главная</string>
+    <string name="customize_home_node_pill">карточка активного узла</string>
+    <string name="customize_home_speed_strip">живая скорость в карточке</string>
+    <string name="customize_home_route_capsule">капсула маршрутов</string>
+    <string name="customize_home_clean_header">убрать дубль флага в шапке</string>
+    <string name="customize_section_servers">сервера</string>
+    <string name="customize_srv_groups_pinned">пилюли групп под режимом</string>
+    <string name="customize_srv_hero_selected">активный узел карточкой 24dp</string>
+    <string name="customize_srv_compact_rows">компактные строки (44dp)</string>
+    <string name="customize_section_subs">подписки</string>
+    <string name="customize_sub_qr_icon">иконка qr в шапке</string>
+    <string name="customize_sub_summary">сводка сверху</string>
+    <string name="customize_sub_bar_pct">процент и шкала 6dp</string>
+    <string name="customize_sub_last_sync">время последней синхронизации</string>
+    <string name="customize_section_settings">настройки</string>
+    <string name="customize_set_swatches">мини-свотчи палитры</string>
+    <string name="customize_set_page">пункт «настройка интерфейса»</string>
+
+    <string name="subs_summary_nodes">ноды</string>
+    <string name="subs_summary_left">осталось</string>
+    <string name="subs_summary_nearest">ближайшая</string>
+    <string name="subs_summary_days">%1$d д</string>
+    <string name="subs_summary_dash">—</string>
+    <string name="subs_sync_just_now">только что</string>
+    <string name="subs_sync_min">%1$d мин назад</string>
+    <string name="subs_sync_hour">%1$d ч назад</string>
+    <string name="subs_sync_day">%1$d д назад</string>
+    <string name="home_speed_kbps">%1$d кб/с</string>
+    <string name="home_speed_mbps">%.1f мб/с</string>
 </resources>

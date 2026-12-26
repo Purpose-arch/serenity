@@ -53,7 +53,7 @@ internal fun ServersFilterDrawer(
     onSearchQueryChange: (String) -> Unit,
     selectedSort: ServerSortMode,
     onSelectSort: (ServerSortMode) -> Unit,
-    groupContent: @Composable () -> Unit,
+    groupContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSerenePalette.current
@@ -153,20 +153,22 @@ internal fun ServersFilterDrawer(
             )
         }
 
-        // Unified hairline divider matching inner width
-        SereneHairlineDivider(
-            modifier = Modifier.padding(horizontal = SereneTokens.CardPadding),
-        )
-
-        // 3. Group pills row (exact matching start/end padding)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = stringResource(R.string.servers_groups_label).lowercase(),
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.textSecondary,
+        if (groupContent != null) {
+            // Unified hairline divider matching inner width
+            SereneHairlineDivider(
                 modifier = Modifier.padding(horizontal = SereneTokens.CardPadding),
             )
-            groupContent()
+
+            // 3. Group pills row (exact matching start/end padding)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.servers_groups_label).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                    modifier = Modifier.padding(horizontal = SereneTokens.CardPadding),
+                )
+                groupContent()
+            }
         }
     }
 }
