@@ -69,4 +69,18 @@ class PluginBackendsTest {
         assertNotNull(registry.activeBackend())
         assertEquals(second.descriptor.id, registry.activeBackend()?.descriptor?.id)
     }
+
+    @Test
+    fun `hev bridge builds valid yaml config`() {
+        val yaml = HevSocks5TunnelBridge.buildYamlConfig(
+            socks5Port = 10808,
+            mtu = 1360,
+            ipv6Address = "fc00::1",
+        )
+        assertTrue(yaml.contains("mtu: 1360"))
+        assertTrue(yaml.contains("port: 10808"))
+        assertTrue(yaml.contains("address: 127.0.0.1"))
+        assertTrue(yaml.contains("ipv6: 'fc00::1'"))
+        assertTrue(yaml.contains("udp: 'udp'"))
+    }
 }

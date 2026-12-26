@@ -98,6 +98,38 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
     companion object {
         const val BACKEND_ID = "hev-socks5-tunnel"
 
+        /**
+         * Builds the YAML configuration file expected by `libhev-socks5-tunnel.so`
+         * (`TProxyStartService(configPath, fd)`).
+         */
+        fun buildYamlConfig(
+            socks5Port: Int,
+            socks5Address: String = "127.0.0.1",
+            mtu: Int = 1400,
+            ipv4Address: String = "198.18.0.1",
+            ipv6Address: String? = null,
+            logLevel: String = "warn",
+            taskStackSize: Int = 81920,
+        ): String {
+            require(socks5Port in 1..65535) { "invalid socks5 port: $socks5Port" }
+            val safeMtu = mtu.coerceIn(1280, 9000)
+            return buildString {
+                appendLine("tunnel:")
+                appendLine("  mtu: $safeMtu")
+                appendLine("  ipv4: $ipv4Address")
+                if (!ipv6Address.isNullOrBlank()) {
+                    appendLine("  ipv6: '$ipv6Address'")
+                }
+                appendLine("socks5:")
+                appendLine("  port: $socks5Port")
+                appendLine("  address: $socks5Address")
+                appendLine("  udp: 'udp'")
+                appendLine("misc:")
+                appendLine("  task-stack-size: $taskStackSize")
+                appendLine("  log-level: $logLevel")
+            }
+        }
+
         @Volatile
         private var nativeLoaded: Boolean? = null
 
