@@ -1,0 +1,137 @@
+package com.serenity.vpn.vpn
+
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+
+data class ActiveConnectionInfo(
+    val id: String,
+    val host: String,
+    val port: String,
+    val network: String,
+    val rule: String,
+    val chains: List<String>,
+    val uploadBytes: Long,
+    val downloadBytes: Long,
+) {
+    val displayTarget: String
+        get() = if (port.isNotBlank()) "$host:$port" else host
+
+    val displayChain: String
+        get() = chains.joinToString(" → ")
+}
+
+/**
+ * Lightweight HTTP/1.1 client over Serenity's internal app-private Unix Domain Socket (`clash_api.sock`).
+ * Keeps all TCP ports closed while exposing live connection monitoring and termination (`P3-01`).
+ */
+object ClashApiSocketClient {
+    private val json = Json { ignoreUnknownKeys = true }
+    private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+    suspend fun fetchConnections(socketPath: String): Result<List<ActiveConnectionInfo>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val raw = sendRequest(socketPath, "GET", "/connections")
+                parseConnectionsJson(raw.body)
+            }
+        }
+
+    suspend fun closeConnection(socketPath: String, id: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val safeId = id.trim()
+                require(safeId.isNotEmpty() && !safeId.contains('/') && !safeId.contains('\r') && !safeId.contains('\n')) {
+                    "invalid connection id"
+                }
+                val raw = sendRequest(socketPath, "DELETE", "/connections/$safeId")
+                if (raw.statusCode !in 200..299) {
+                    error("close failed: HTTP ${raw.statusCode}")
+                }
+            }
+        }
+
+    fun parseConnectionsJson(rawJson: String): List<ActiveConnectionInfo> {
+        if (rawJson.isBlank()) return emptyList()
+        val root = runCatching { json.parseToJsonElement(rawJson).jsonObject }.getOrNull() ?: return emptyList()
+        val array = root["connections"]?.jsonArray ?: return emptyList()
+        return array.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val meta = obj["metadata"] as? JsonObject
+            val host = meta?.get("host")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                ?: meta?.get("destinationIP")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                ?: "unknown"
+            val port = meta?.get("destinationPort")?.jsonPrimitive?.content.orEmpty()
+            val network = meta?.get("network")?.jsonPrimitive?.content?.lowercase().orEmpty()
+            val rule = obj["rule"]?.jsonPrimitive?.content.orEmpty()
+            val chains = obj["chains"]?.jsonArray?.mapNotNull { it.jsonPrimitive.content.takeIf(String::isNotBlank) }.orEmpty()
+            val upload = obj["upload"]?.jsonPrimitive?.longOrNull ?: 0L
+            val download = obj["download"]?.jsonPrimitive?.longOrNull ?: 0L
+            ActiveConnectionInfo(
+                id = id,
+                host = host,
+                port = port,
+                network = network,
+                rule = rule,
+                chains = chains,
+                uploadBytes = upload,
+                downloadBytes = download,
+            )
+        }
+    }
+
+    fun formatBytes(bytes: Long): String {
+        val safe = bytes.coerceAtLeast(0L)
+        return when {
+            safe < 1024L -> "${safe}b"
+            safe < 1024L * 1024L -> String.format("%.1fk", safe / 1024.0)
+            safe < 1024L * 1024L * 1024L -> String.format("%.1fm", safe / (1024.0 * 1024.0))
+            else -> String.format("%.2fg", safe / (1024.0 * 1024.0 * 1024.0))
+        }
+    }
+
+    private data class RawHttpResponse(val statusCode: Int, val body: String)
+
+    private fun sendRequest(socketPath: String, method: String, path: String): RawHttpResponse {
+        val socket = LocalSocket()
+        return socket.use { s ->
+            s.soTimeout = 2500
+            s.connect(LocalSocketAddress(socketPath, LocalSocketAddress.Namespace.FILESYSTEM))
+            val request = "$method $path HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            s.outputStream.write(request.toByteArray(Charsets.UTF_8))
+            s.outputStream.flush()
+            val rawText = readBounded(s.inputStream)
+            val headerEnd = rawText.indexOf("\r\n\r\n")
+            if (headerEnd < 0) return RawHttpResponse(500, "")
+            val headers = rawText.substring(0, headerEnd)
+            val statusLine = headers.lineSequence().firstOrNull().orEmpty()
+            val statusCode = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: 500
+            val body = rawText.substring(headerEnd + 4)
+            RawHttpResponse(statusCode, body)
+        }
+    }
+
+    private fun readBounded(stream: InputStream): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > MAX_RESPONSE_BYTES) break
+            out.write(buf, 0, n)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+}

@@ -262,4 +262,27 @@
     <string name="backup_exported">backup saved</string>
     <string name="backup_imported">backup restored (%1$d nodes)</string>
     <string name="backup_error">invalid backup file</string>
+    <string name="active_conn_title">active connections</string>
+    <string name="active_conn_empty">no active connections</string>
+    <string name="active_conn_search_hint">filter by host or rule</string>
+    <string name="active_conn_close">close</string>
+    <string name="active_conn_unavailable">enable diagnostics api in settings</string>
+    <string name="active_conn_refresh">refresh</string>
+    <string name="subgroup_selection_mode_label">selection mode</string>
+    <string name="subgroup_mode_auto">auto</string>
+    <string name="subgroup_mode_manual">manual</string>
+    <string name="subgroup_mode_fallback">fallback</string>
+    <string name="subgroup_detour_label">proxy via group</string>
+    <string name="subgroup_detour_none">direct</string>
+    <string name="subgroup_detour_cycle_error">cannot save: cycle detected in group chain</string>
+    <string name="subgroup_presets_label">quick presets</string>
+    <string name="subgroup_preset_wifi">wi-fi (fast)</string>
+    <string name="subgroup_preset_cellular">cellular (anti-dpi)</string>
+    <string name="logs_diag_check">check</string>
+    <string name="logs_diag_checking">checking…</string>
+    <string name="logs_diag_step_device">device</string>
+    <string name="logs_diag_step_dns">dns</string>
+    <string name="logs_diag_step_proxy">proxy</string>
+    <string name="logs_diag_step_site">site</string>
+    <string name="logs_open_connections">connections</string>
 </resources>

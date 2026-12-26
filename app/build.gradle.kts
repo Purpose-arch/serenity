@@ -15,8 +15,8 @@ android {
         applicationId = "com.serenity.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 61
-        versionName = "0.3.0-beta.11"
+        versionCode = 62
+        versionName = "0.3.0-beta.12"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

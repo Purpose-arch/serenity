@@ -131,6 +131,7 @@ fun SettingsScreen(
     var displayRowBounds by remember { mutableStateOf<Rect?>(null) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var logsRowBounds by remember { mutableStateOf<Rect?>(null) }
+    var showActiveConnections by remember { mutableStateOf(false) }
     var showCustomRulesDialog by remember { mutableStateOf(false) }
 
     val predictiveBackProgress = remember { mutableFloatStateOf(0f) }
@@ -535,6 +536,13 @@ fun SettingsScreen(
             anchorBoundsInRoot = logsRowBounds,
             onClear = onClearLogs,
             onDismiss = { showLogsDialog = false },
+            onOpenActiveConnections = { showActiveConnections = true },
+        )
+    }
+
+    if (showActiveConnections) {
+        com.serenity.vpn.ui.components.ActiveConnectionsDialog(
+            onDismiss = { showActiveConnections = false },
         )
     }
 }

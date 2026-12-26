@@ -266,4 +266,27 @@
     <string name="backup_exported">бэкап сохранён</string>
     <string name="backup_imported">восстановлено (%1$d нод)</string>
     <string name="backup_error">ошибка файла бэкапа</string>
+    <string name="active_conn_title">активные соединения</string>
+    <string name="active_conn_empty">нет активных соединений</string>
+    <string name="active_conn_search_hint">фильтр по домену или правилу</string>
+    <string name="active_conn_close">закрыть</string>
+    <string name="active_conn_unavailable">включите api диагностики в настройках</string>
+    <string name="active_conn_refresh">обновить</string>
+    <string name="subgroup_selection_mode_label">режим выбора</string>
+    <string name="subgroup_mode_auto">авто</string>
+    <string name="subgroup_mode_manual">вручную</string>
+    <string name="subgroup_mode_fallback">резерв</string>
+    <string name="subgroup_detour_label">мост через группу</string>
+    <string name="subgroup_detour_none">напрямую</string>
+    <string name="subgroup_detour_cycle_error">нельзя сохранить: обнаружен цикл в цепочке групп</string>
+    <string name="subgroup_presets_label">быстрые пресеты</string>
+    <string name="subgroup_preset_wifi">wi-fi (быстрый)</string>
+    <string name="subgroup_preset_cellular">мобильная (анти-dpi)</string>
+    <string name="logs_diag_check">проверить</string>
+    <string name="logs_diag_checking">проверка…</string>
+    <string name="logs_diag_step_device">устройство</string>
+    <string name="logs_diag_step_dns">dns</string>
+    <string name="logs_diag_step_proxy">прокси</string>
+    <string name="logs_diag_step_site">сайт</string>
+    <string name="logs_open_connections">соединения</string>
 </resources>

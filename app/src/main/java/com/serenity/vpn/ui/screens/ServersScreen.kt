@@ -623,6 +623,7 @@ fun ServersScreen(
             initial = editingGroup,
             allNodes = uniqueNodes,
             subscriptions = subscriptions,
+            allGroups = groups,
             anchorBoundsInRoot = if (editingGroup == null) {
                 plusButtonBounds
             } else {
