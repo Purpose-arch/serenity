@@ -277,6 +277,7 @@ jobs:
             exit 0
           fi
           git commit -m "chore(libbox): bump sing-box-lx to ${{ steps.check.outputs.target_tag }} (verified slim 16kb)"
+          git pull --rebase origin "${{ github.ref_name }}"
           git push origin "HEAD:${{ github.ref_name }}"
           echo "### Updated libbox.aar to \`${{ steps.check.outputs.target_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Previous (rollback target): \`${{ steps.check.outputs.current_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
