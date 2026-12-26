@@ -461,6 +461,8 @@ private fun SerenityRoot(
                                 },
                                 isActiveTab = isSelected,
                                 activeNodeLabel = stateHolder.activeNodeLabel(snapshot, liveLatencies, currentNodeId = coreSelectedNodeId),
+                                activeNode = activeNode,
+                                displaySettings = snapshot.settings.display,
                                 routeMode = snapshot.settings.routeMode,
                                 onSelectRouteMode = stateHolder::setRouteMode,
                                 ui = snapshot.settings.ui,

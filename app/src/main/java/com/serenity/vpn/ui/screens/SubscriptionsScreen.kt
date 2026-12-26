@@ -160,20 +160,12 @@ fun SubscriptionsScreen(
                         qrScanLauncher.launch(opts)
                     },
                 ) {
-                    if (ui.useQrIconButton) {
-                        Icon(
-                            imageVector = SereneIcons.QrCode,
-                            contentDescription = stringResource(R.string.qr_scan),
-                            tint = palette.textPrimary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    } else {
-                        Text(
-                            text = "qr",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.textPrimary,
-                        )
-                    }
+                    Icon(
+                        imageVector = SereneIcons.QrCode,
+                        contentDescription = stringResource(R.string.qr_scan),
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
                 if (hasRefreshable) {
                     SereneGlassIconButton(
@@ -346,25 +338,171 @@ fun SubscriptionsScreen(
                                 borderColor = palette.rimTop,
                             )
                             .padding(SereneTokens.CardPadding),
-                        verticalArrangement = Arrangement.spacedBy(SereneTokens.CardInnerGap),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        val expireSec = sub.expireTimestampSec?.takeIf { it > 0L }
+                        val expireColor = expireSec?.let { sec ->
+                            val remainingSec = sec - nowSec
+                            when {
+                                remainingSec <= 0L -> palette.danger
+                                remainingSec <= 3L * 86_400L -> palette.warning
+                                else -> palette.textSecondary
+                            }
+                        } ?: palette.textSecondary
+                        val metaText = remember(sub.nodeCount, expireSec, sub.updatedAtMillis, ui.showSubLastSync, context) {
+                            buildList {
+                                add(context.getString(R.string.subs_nodes_count, sub.nodeCount).lowercase())
+                                expireSec?.let { sec ->
+                                    val dateStr = DateFormat.getMediumDateFormat(context).format(Date(sec * 1000L))
+                                    add(context.getString(R.string.subs_expires, dateStr).lowercase())
+                                }
+                                if (ui.showSubLastSync && sub.updatedAtMillis > 0L) {
+                                    add(formatRelativeSync(sub.updatedAtMillis, context))
+                                }
+                            }.joinToString(" · ")
+                        }
+
+                        // Variant A header: prominent title + quiet meta on the left, comfortable icon capsules top-right
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.Top,
                         ) {
-                            SereneFadingText(
-                                text = sub.title.lowercase(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.textPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            SmoothRollingText(
-                                text = stringResource(R.string.subs_nodes_count, sub.nodeCount).lowercase(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = palette.textSecondary,
-                                coalesceMs = 40L,
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = SereneTokens.Space8),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                SereneFadingText(
+                                    text = sub.title.lowercase(),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = metaText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (expireColor == palette.danger || expireColor == palette.warning) expireColor else palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (sub.url.isNotBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .semantics(mergeDescendants = true) { role = Role.Button }
+                                            .sereneTactileCapsule(
+                                                shape = SereneShapes.Capsule,
+                                                pressScale = 1.06f,
+                                                glowColor = if (isBusy) palette.accent else palette.glow,
+                                                glowAlpha = 0.14f,
+                                            )
+                                            .sereneRowSurface(
+                                                shape = SereneShapes.Capsule,
+                                                fillColor = palette.surfaceSubtle.copy(alpha = 0.72f),
+                                            )
+                                            .sereneClickable(enabled = !isBusy) { onRefreshSubscription(sub) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        SpinningRefreshIcon(
+                                            spinning = isBusy,
+                                            contentDescription = stringResource(R.string.action_refresh),
+                                            tint = if (isBusy) palette.accent else palette.textSecondary,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .semantics(mergeDescendants = true) { role = Role.Button }
+                                            .onGloballyPositioned { coords ->
+                                                qrButtonBounds[sub.id] = coords.boundsInRoot()
+                                            }
+                                            .sereneTactileCapsule(
+                                                shape = SereneShapes.Capsule,
+                                                pressScale = 1.06f,
+                                                glowColor = palette.glow,
+                                                glowAlpha = 0.14f,
+                                            )
+                                            .sereneRowSurface(
+                                                shape = SereneShapes.Capsule,
+                                                fillColor = palette.surfaceSubtle.copy(alpha = 0.72f),
+                                            )
+                                            .sereneClickable { qrSub = sub },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = SereneIcons.QrCode,
+                                            contentDescription = stringResource(R.string.qr_title),
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .semantics(mergeDescendants = true) { role = Role.Button }
+                                        .onGloballyPositioned { coords ->
+                                            editButtonBounds[sub.id] = coords.boundsInRoot()
+                                        }
+                                        .sereneTactileCapsule(
+                                            shape = SereneShapes.Capsule,
+                                            pressScale = 1.06f,
+                                            glowColor = palette.glow,
+                                            glowAlpha = 0.14f,
+                                        )
+                                        .sereneRowSurface(
+                                            shape = SereneShapes.Capsule,
+                                            fillColor = palette.surfaceSubtle.copy(alpha = 0.72f),
+                                        )
+                                        .sereneClickable { editingSub = sub },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = SereneIcons.Edit,
+                                        contentDescription = stringResource(R.string.action_edit),
+                                        tint = palette.textSecondary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .semantics(mergeDescendants = true) { role = Role.Button }
+                                        .sereneTactileCapsule(
+                                            shape = SereneShapes.Capsule,
+                                            pressScale = 1.06f,
+                                            glowColor = if (isArmed) palette.danger else palette.glow,
+                                            glowAlpha = 0.14f,
+                                        )
+                                        .sereneRowSurface(
+                                            shape = SereneShapes.Capsule,
+                                            fillColor = if (isArmed) palette.danger.copy(alpha = 0.16f) else palette.surfaceSubtle.copy(alpha = 0.72f),
+                                        )
+                                        .sereneClickable {
+                                            if (isArmed) {
+                                                armedDeleteId = null
+                                                onDeleteSubscription(sub.id)
+                                            } else {
+                                                armedDeleteId = sub.id
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = SereneIcons.Trash,
+                                        contentDescription = stringResource(R.string.action_delete),
+                                        tint = trashTint,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
                         }
 
                         if (sub.usedBytes != null && sub.totalBytes != null && sub.totalBytes > 0L) {
@@ -382,7 +520,7 @@ fun SubscriptionsScreen(
                             ) {
                                 SmoothOdometerText(
                                     text = "${formatBytesCompact(sub.usedBytes, gbFormat, mbFormat)} / ${formatBytesCompact(sub.totalBytes, gbFormat, mbFormat)}",
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = if (trafficWarn) barColor else palette.textSecondary,
                                 )
                                 if (ui.showQuotaPercent && targetRatio != null) {
@@ -397,7 +535,7 @@ fun SubscriptionsScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(if (ui.showQuotaPercent) 6.dp else SereneTokens.ProgressBarHeight)
+                                        .height(SereneTokens.ProgressBarHeight)
                                         .clip(SereneShapes.Capsule)
                                         .background(palette.surfaceSubtle),
                                 ) {
@@ -413,40 +551,6 @@ fun SubscriptionsScreen(
                             }
                         }
 
-                        sub.expireTimestampSec?.takeIf { it > 0L }?.let { sec ->
-                            val remainingSec = sec - nowSec
-                            val expireColor = when {
-                                remainingSec <= 0L -> palette.danger
-                                remainingSec <= 3L * 86_400L -> palette.warning
-                                else -> palette.textSecondary
-                            }
-                            val dateStr = remember(sec, context) {
-                                DateFormat.getMediumDateFormat(context).format(Date(sec * 1000L))
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.subs_expires, dateStr).lowercase(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = expireColor,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (ui.showSubLastSync && sub.updatedAtMillis > 0L) {
-                                    Text(
-                                        text = formatRelativeSync(sub.updatedAtMillis, context),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-
                         if (sub.requestsHwid) {
                             Row(horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8)) {
                                 SereneGlassPillChip(
@@ -456,110 +560,6 @@ fun SubscriptionsScreen(
                                     selected = sub.sendHwidEnabled,
                                     onClick = { onToggleHwid(sub.id) },
                                 )
-                            }
-                        }
-
-                        SereneHairlineDivider()
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (sub.url.isNotBlank()) {
-                                SereneGlassPillChip(
-                                    label = stringResource(R.string.action_refresh).lowercase(),
-                                    selected = false,
-                                    enabled = !isBusy,
-                                    onClick = { onRefreshSubscription(sub) },
-                                )
-                            } else {
-                                Box(Modifier)
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (sub.url.isNotBlank()) {
-                                    SereneGlassPillChip(
-                                        label = "qr",
-                                        selected = false,
-                                        modifier = Modifier.onGloballyPositioned { coords ->
-                                            qrButtonBounds[sub.id] = coords.boundsInRoot()
-                                        },
-                                        onClick = { qrSub = sub },
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .semantics(mergeDescendants = true) { role = Role.Button }
-                                        .onGloballyPositioned { coords ->
-                                            editButtonBounds[sub.id] = coords.boundsInRoot()
-                                        }
-                                        .sereneTactileCapsule(
-                                            shape = SereneShapes.Capsule,
-                                            pressScale = 1.06f,
-                                            glowColor = palette.glow,
-                                            glowAlpha = 0.14f,
-                                        )
-                                        .sereneRowSurface(
-                                            shape = SereneShapes.Capsule,
-                                            fillColor = palette.surfaceSubtle.copy(alpha = 0.65f),
-                                        )
-                                        .sereneClickable { editingSub = sub }
-                                        .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.Space8),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = SereneIcons.Edit,
-                                        contentDescription = stringResource(R.string.action_edit),
-                                        tint = palette.textSecondary,
-                                        modifier = Modifier.size(SereneTokens.IconInline),
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .semantics(mergeDescendants = true) { role = Role.Button }
-                                        .sereneTactileCapsule(
-                                            shape = SereneShapes.Capsule,
-                                            pressScale = 1.06f,
-                                            glowColor = if (isArmed) palette.danger else palette.glow,
-                                        glowAlpha = 0.14f,
-                                    )
-                                    .sereneRowSurface(
-                                        shape = SereneShapes.Capsule,
-                                        fillColor = if (isArmed) palette.danger.copy(alpha = 0.14f) else palette.surfaceSubtle.copy(alpha = 0.65f),
-                                    )
-                                    .sereneClickable {
-                                        if (isArmed) {
-                                            armedDeleteId = null
-                                            onDeleteSubscription(sub.id)
-                                        } else {
-                                            armedDeleteId = sub.id
-                                        }
-                                    }
-                                    .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.Space8),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space4),
-                            ) {
-                                Icon(
-                                    imageVector = SereneIcons.Trash,
-                                    contentDescription = stringResource(R.string.action_delete),
-                                    tint = trashTint,
-                                    modifier = Modifier.size(SereneTokens.IconInline),
-                                )
-                                AnimatedVisibility(
-                                    visible = isArmed,
-                                    enter = androidx.compose.animation.expandHorizontally(SereneMotion.ResizeSpring) + fadeIn(tween(180, easing = SereneMotion.FluidSheetEase)),
-                                    exit = androidx.compose.animation.shrinkHorizontally(SereneMotion.CollapseHorizontalTween) + fadeOut(SereneMotion.ExitFadeHorizontalTween),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.action_delete).lowercase(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = palette.danger,
-                                    )
-                                }
-                            }
                             }
                         }
                     }

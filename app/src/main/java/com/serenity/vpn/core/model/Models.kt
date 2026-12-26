@@ -305,7 +305,7 @@ data class AppSettings(
 )
 
 /**
- * Per-module UI customization flags (all 13 user-selected improvements default to enabled).
+ * Per-module UI customization flags (10 toggleable improvements; all default to enabled).
  * Every option can be toggled individually in Settings -> Customize Interface.
  */
 @Immutable
@@ -321,13 +321,9 @@ data class UiCustomizationSettings(
     val highlightActiveServerCard: Boolean = true,
     val compactServerRows: Boolean = true,
     // Subscriptions
-    val useQrIconButton: Boolean = true,
     val showSubsSummary: Boolean = true,
     val showQuotaPercent: Boolean = true,
     val showSubLastSync: Boolean = true,
-    // Settings
-    val showThemeSwatches: Boolean = true,
-    val enableCustomizePage: Boolean = true,
 ) {
     val enabledCount: Int
         get() = listOf(
@@ -338,16 +334,13 @@ data class UiCustomizationSettings(
             pinServerGroups,
             highlightActiveServerCard,
             compactServerRows,
-            useQrIconButton,
             showSubsSummary,
             showQuotaPercent,
             showSubLastSync,
-            showThemeSwatches,
-            enableCustomizePage,
         ).count { it }
 
     companion object {
-        const val TOTAL_OPTIONS: Int = 13
+        const val TOTAL_OPTIONS: Int = 10
     }
 }
 

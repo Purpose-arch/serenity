@@ -386,7 +386,6 @@ fun SettingsScreen(
 
                     // Primary navigation hub: Appearance, Connection & Customize Interface
                     item(key = "hub_main") {
-                        val mainCount = if (settings.ui.enableCustomizePage) 3 else 2
                         Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap)) {
                             val glassStateLabel = stringResource(
                                 if (settings.liquidGlassEnabled) R.string.settings_glass_on else R.string.settings_glass_off,
@@ -395,23 +394,19 @@ fun SettingsScreen(
                                 icon = SereneIcons.Settings,
                                 label = stringResource(R.string.settings_section_appearance),
                                 subtitle = "$presetName · $glassStateLabel",
-                                shape = SereneShapes.expressiveGroupShape(0, mainCount),
-                                trailingContent = if (settings.ui.showThemeSwatches) {
-                                    {
-                                        Row(horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
-                                            listOf(palette.background, palette.surfaceRow, palette.accent).forEach { swatch ->
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(14.dp)
-                                                        .clip(CircleShape)
-                                                        .background(swatch)
-                                                        .border(0.8.dp, palette.rimTop, CircleShape),
-                                                )
-                                            }
+                                shape = SereneShapes.expressiveGroupShape(0, 3),
+                                trailingContent = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
+                                        listOf(palette.background, palette.surfaceRow, palette.accent).forEach { swatch ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(14.dp)
+                                                    .clip(CircleShape)
+                                                    .background(swatch)
+                                                    .border(0.8.dp, palette.rimTop, CircleShape),
+                                            )
                                         }
                                     }
-                                } else {
-                                    null
                                 },
                                 onClick = { activePage = SettingsPage.APPEARANCE },
                             )
@@ -419,23 +414,21 @@ fun SettingsScreen(
                                 icon = SereneIcons.Shield,
                                 label = stringResource(R.string.settings_section_connection),
                                 subtitle = "$routeName · mtu ${settings.tunMtu}",
-                                shape = SereneShapes.expressiveGroupShape(1, mainCount),
+                                shape = SereneShapes.expressiveGroupShape(1, 3),
                                 iconTint = if (privateDnsConflict) palette.danger else palette.accent,
                                 onClick = { activePage = SettingsPage.CONNECTION },
                             )
-                            if (settings.ui.enableCustomizePage) {
-                                SettingsNavRow(
-                                    icon = SereneIcons.Filter,
-                                    label = stringResource(R.string.settings_customize_ui),
-                                    shape = SereneShapes.expressiveGroupShape(2, mainCount),
-                                    badgeCount = stringResource(
-                                        R.string.settings_customize_count,
-                                        settings.ui.enabledCount,
-                                        com.serenity.vpn.core.model.UiCustomizationSettings.TOTAL_OPTIONS,
-                                    ),
-                                    onClick = { activePage = SettingsPage.CUSTOMIZE },
-                                )
-                            }
+                            SettingsNavRow(
+                                icon = SereneIcons.Filter,
+                                label = stringResource(R.string.settings_customize_ui),
+                                shape = SereneShapes.expressiveGroupShape(2, 3),
+                                badgeCount = stringResource(
+                                    R.string.settings_customize_count,
+                                    settings.ui.enabledCount,
+                                    com.serenity.vpn.core.model.UiCustomizationSettings.TOTAL_OPTIONS,
+                                ),
+                                onClick = { activePage = SettingsPage.CUSTOMIZE },
+                            )
                         }
                     }
 

@@ -339,13 +339,9 @@
     <string name="customize_srv_hero_selected">active node card (24dp)</string>
     <string name="customize_srv_compact_rows">compact row density (44dp)</string>
     <string name="customize_section_subs">subscriptions</string>
-    <string name="customize_sub_qr_icon">qr icon in header</string>
     <string name="customize_sub_summary">summary strip at top</string>
     <string name="customize_sub_bar_pct">quota percent &amp; 6dp bar</string>
     <string name="customize_sub_last_sync">last sync time</string>
-    <string name="customize_section_settings">settings</string>
-    <string name="customize_set_swatches">mini palette swatches</string>
-    <string name="customize_set_page">show customize page row</string>
 
     <string name="subs_summary_nodes">nodes</string>
     <string name="subs_summary_left">left</string>

@@ -343,13 +343,9 @@
     <string name="customize_srv_hero_selected">активный узел карточкой 24dp</string>
     <string name="customize_srv_compact_rows">компактные строки (44dp)</string>
     <string name="customize_section_subs">подписки</string>
-    <string name="customize_sub_qr_icon">иконка qr в шапке</string>
     <string name="customize_sub_summary">сводка сверху</string>
     <string name="customize_sub_bar_pct">процент и шкала 6dp</string>
     <string name="customize_sub_last_sync">время последней синхронизации</string>
-    <string name="customize_section_settings">настройки</string>
-    <string name="customize_set_swatches">мини-свотчи палитры</string>
-    <string name="customize_set_page">пункт «настройка интерфейса»</string>
 
     <string name="subs_summary_nodes">ноды</string>
     <string name="subs_summary_left">осталось</string>

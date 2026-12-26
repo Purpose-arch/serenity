@@ -604,26 +604,42 @@ object SereneIcons {
         }
     }
 
-    /** Crisp geometric QR code scanner glyph on the 24x24 optical grid. */
+    /** Soft rounded QR scanner frame with translucent core squircle and horizontal scan beam (v5). */
     val QrCode: ImageVector by lazy {
         icon("SereneQrCode") {
-            strokePath(width = 2.0f) {
-                // Top-left finder
-                moveTo(4.5f, 4.5f); lineTo(9.8f, 4.5f); lineTo(9.8f, 9.8f); lineTo(4.5f, 9.8f); close()
-                // Top-right finder
-                moveTo(14.2f, 4.5f); lineTo(19.5f, 4.5f); lineTo(19.5f, 9.8f); lineTo(14.2f, 9.8f); close()
-                // Bottom-left finder
-                moveTo(4.5f, 14.2f); lineTo(9.8f, 14.2f); lineTo(9.8f, 19.5f); lineTo(4.5f, 19.5f); close()
+            strokePath(width = 2.15f) {
+                moveTo(4.2f, 9.2f)
+                lineTo(4.2f, 7.2f)
+                arcTo(3.0f, 3.0f, 0f, false, true, 7.2f, 4.2f)
+                lineTo(9.2f, 4.2f)
+                moveTo(14.8f, 4.2f)
+                lineTo(16.8f, 4.2f)
+                arcTo(3.0f, 3.0f, 0f, false, true, 19.8f, 7.2f)
+                lineTo(19.8f, 9.2f)
+                moveTo(19.8f, 14.8f)
+                lineTo(19.8f, 16.8f)
+                arcTo(3.0f, 3.0f, 0f, false, true, 16.8f, 19.8f)
+                lineTo(14.8f, 19.8f)
+                moveTo(9.2f, 19.8f)
+                lineTo(7.2f, 19.8f)
+                arcTo(3.0f, 3.0f, 0f, false, true, 4.2f, 16.8f)
+                lineTo(4.2f, 14.8f)
             }
-            fillPath {
-                // Center dots inside finders + compact bottom-right matrix
-                moveTo(6.4f, 6.4f); lineTo(7.9f, 6.4f); lineTo(7.9f, 7.9f); lineTo(6.4f, 7.9f); close()
-                moveTo(16.1f, 6.4f); lineTo(17.6f, 6.4f); lineTo(17.6f, 7.9f); lineTo(16.1f, 7.9f); close()
-                moveTo(6.4f, 16.1f); lineTo(7.9f, 16.1f); lineTo(7.9f, 17.6f); lineTo(6.4f, 17.6f); close()
-                moveTo(13.6f, 13.6f); lineTo(16.0f, 13.6f); lineTo(16.0f, 16.0f); lineTo(13.6f, 16.0f); close()
-                moveTo(17.4f, 13.6f); lineTo(19.8f, 13.6f); lineTo(19.8f, 16.0f); lineTo(17.4f, 16.0f); close()
-                moveTo(13.6f, 17.4f); lineTo(16.0f, 17.4f); lineTo(16.0f, 19.8f); lineTo(13.6f, 19.8f); close()
-                moveTo(17.4f, 17.4f); lineTo(19.8f, 17.4f); lineTo(19.8f, 19.8f); lineTo(17.4f, 19.8f); close()
+            fillPath(alpha = 0.32f) {
+                moveTo(9.7f, 7.3f)
+                lineTo(14.3f, 7.3f)
+                arcTo(2.4f, 2.4f, 0f, false, true, 16.7f, 9.7f)
+                lineTo(16.7f, 14.3f)
+                arcTo(2.4f, 2.4f, 0f, false, true, 14.3f, 16.7f)
+                lineTo(9.7f, 16.7f)
+                arcTo(2.4f, 2.4f, 0f, false, true, 7.3f, 14.3f)
+                lineTo(7.3f, 9.7f)
+                arcTo(2.4f, 2.4f, 0f, false, true, 9.7f, 7.3f)
+                close()
+            }
+            strokePath(width = 2.2f) {
+                moveTo(6.4f, 12.0f)
+                lineTo(17.6f, 12.0f)
             }
         }
     }

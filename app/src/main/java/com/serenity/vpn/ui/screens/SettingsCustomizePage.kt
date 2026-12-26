@@ -126,12 +126,6 @@ internal fun SettingsCustomizePage(
             SettingsCard(title = stringResource(R.string.customize_section_subs)) {
                 Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.Space4)) {
                     ToggleRow(
-                        label = stringResource(R.string.customize_sub_qr_icon),
-                        checked = ui.useQrIconButton,
-                        onToggle = { onUpdateUi(ui.copy(useQrIconButton = !ui.useQrIconButton)) },
-                    )
-                    SettingsHairlineDivider()
-                    ToggleRow(
                         label = stringResource(R.string.customize_sub_summary),
                         checked = ui.showSubsSummary,
                         onToggle = { onUpdateUi(ui.copy(showSubsSummary = !ui.showSubsSummary)) },
@@ -147,24 +141,6 @@ internal fun SettingsCustomizePage(
                         label = stringResource(R.string.customize_sub_last_sync),
                         checked = ui.showSubLastSync,
                         onToggle = { onUpdateUi(ui.copy(showSubLastSync = !ui.showSubLastSync)) },
-                    )
-                }
-            }
-        }
-
-        item(key = "section_settings") {
-            SettingsCard(title = stringResource(R.string.customize_section_settings)) {
-                Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.Space4)) {
-                    ToggleRow(
-                        label = stringResource(R.string.customize_set_swatches),
-                        checked = ui.showThemeSwatches,
-                        onToggle = { onUpdateUi(ui.copy(showThemeSwatches = !ui.showThemeSwatches)) },
-                    )
-                    SettingsHairlineDivider()
-                    ToggleRow(
-                        label = stringResource(R.string.customize_set_page),
-                        checked = ui.enableCustomizePage,
-                        onToggle = { onUpdateUi(ui.copy(enableCustomizePage = !ui.enableCustomizePage)) },
                     )
                 }
             }

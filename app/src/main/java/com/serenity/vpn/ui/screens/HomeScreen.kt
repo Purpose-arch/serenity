@@ -46,8 +46,11 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import com.serenity.vpn.R
+import com.serenity.vpn.core.model.Node
+import com.serenity.vpn.core.model.NodeDisplaySettings
 import com.serenity.vpn.core.model.RouteMode
 import com.serenity.vpn.core.model.UiCustomizationSettings
+import com.serenity.vpn.core.subgroup.NodeDisplayFormatter
 import com.serenity.vpn.core.model.VpnState
 import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.theme.LocalSerenePalette
@@ -82,6 +85,8 @@ fun HomeScreen(
     onCardClick: () -> Unit = {},
     isActiveTab: Boolean = true,
     activeNodeLabel: String = "",
+    activeNode: Node? = null,
+    displaySettings: NodeDisplaySettings = NodeDisplaySettings(),
     routeMode: RouteMode = RouteMode.RULE,
     onSelectRouteMode: (RouteMode) -> Unit = {},
     ui: UiCustomizationSettings = UiCustomizationSettings(),
@@ -284,14 +289,25 @@ fun HomeScreen(
             }
         }
 
-        // Toggle locked mathematically to exact screen center
+        // Optical center: HomeScreen starts below the status bar, so its raw geometric
+        // center sits ~0.5cm below the physical screen midpoint. Compensate upward
+        // depending on which bottom dock elements are visible.
+        val hasNodePill = ui.showHomeNodePill && activeNode != null
+        val toggleBottomPadding = when {
+            hasNodePill && ui.showHomeRouteCapsule -> 96.dp
+            hasNodePill -> 64.dp
+            ui.showHomeRouteCapsule -> 56.dp
+            else -> 24.dp
+        }
         SereneMacOsVpnToggle(
             vpnState = vpnState,
             accentColor = accentColor,
             statusText = statusText,
             isActiveTab = isActiveTab,
             onToggleConnection = onToggleConnection,
-            modifier = Modifier.align(Alignment.Center),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(bottom = toggleBottomPadding),
         )
 
         // Optional status banner positioned underneath without ever displacing the toggle
@@ -304,7 +320,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .fillMaxWidth(0.92f)
-                    .padding(top = 176.dp),
+                    .padding(bottom = toggleBottomPadding, top = 176.dp),
             )
         }
 
@@ -394,7 +410,18 @@ fun HomeScreen(
         }
 
         // Bottom dock above the tab bar: route capsule + active node pill (with optional live speed)
-        val showNodePill = ui.showHomeNodePill && activeNodeLabel.isNotBlank()
+        val formattedNodeDisplay = remember(activeNode, displaySettings) {
+            activeNode?.let { NodeDisplayFormatter.format(it, displaySettings) }
+        }
+        val pillNodeTitle = remember(formattedNodeDisplay, activeNodeLabel, activeLatencyMs, context) {
+            val base = formattedNodeDisplay?.title ?: activeNodeLabel
+            if (formattedNodeDisplay != null && activeLatencyMs != null && activeLatencyMs > 0 && activeLatencyMs != NodeLatencyTester.TIMEOUT_MS) {
+                "$base · ${context.getString(R.string.servers_ms, activeLatencyMs)}"
+            } else {
+                base
+            }
+        }
+        val showNodePill = ui.showHomeNodePill && pillNodeTitle.isNotBlank()
         val showRouteCapsule = ui.showHomeRouteCapsule
         if (oemKillEvent == null && (showNodePill || showRouteCapsule)) {
             val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase()
@@ -486,7 +513,7 @@ fun HomeScreen(
                                     )
                                 }
                                 Text(
-                                    text = activeNodeLabel.lowercase(),
+                                    text = pillNodeTitle.lowercase(),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = palette.textPrimary,
                                     maxLines = 1,
