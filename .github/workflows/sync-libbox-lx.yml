@@ -153,7 +153,7 @@ jobs:
           NDK_DIR="${SDK_ROOT}/ndk/28.0.13004108"
           if [ ! -f "${NDK_DIR}/meta/platforms.json" ]; then
             echo "Installing NDK 28.0.13004108 via sdkmanager (required by sing-ffi)..."
-            yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "ndk;28.0.13004108" >/dev/null
+            { yes || true; } | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "ndk;28.0.13004108" >/dev/null
           fi
           echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=${NDK_DIR}" >> "$GITHUB_ENV"
@@ -239,7 +239,21 @@ jobs:
         if: steps.check.outputs.should_build == 'true' && steps.check_16kb_aar.outcome == 'success'
         continue-on-error: true
         run: |
-          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --no-daemon
+          GRADLE_OK=0
+          for ATTEMPT in 1 2 3; do
+            echo "==> Gradle verification attempt ${ATTEMPT}/3"
+            if ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --no-daemon; then
+              GRADLE_OK=1
+              break
+            fi
+            if [ "${ATTEMPT}" -lt 3 ]; then
+              echo "Gradle failed; retrying in 15s..."
+              sleep 15
+            fi
+          done
+          if [ "${GRADLE_OK}" -ne 1 ]; then
+            exit 1
+          fi
           APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
           if [ -z "$APK" ]; then
             echo "ERROR: Release APK not found!"
