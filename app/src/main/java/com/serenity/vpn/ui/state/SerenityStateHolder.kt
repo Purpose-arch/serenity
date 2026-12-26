@@ -328,6 +328,17 @@ class SerenityStateHolder(
             if (_vpnState.value == VpnState.CONNECTED) startVpnService()
         }
     }
+    fun exportFullBackupJson(): String = store.exportSnapshotJson()
+    fun importFullBackupJson(rawJson: String): Result<SerenitySnapshot> {
+        val res = store.importSnapshotJson(rawJson)
+        res.onSuccess { restored ->
+            lifecycleLog.record("backup_import", "subs=${restored.subscriptions.size} groups=${restored.groups.size}")
+            if (_vpnState.value == VpnState.CONNECTED && restored.nodes.isNotEmpty()) {
+                startVpnService()
+            }
+        }
+        return res
+    }
     fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }
     fun setAutoLatencyCheckMinutes(minutes: Int) = updateSettings { it.copy(autoLatencyCheckMinutes = minutes.coerceAtLeast(0)) }
     fun updateDisplaySettings(display: com.serenity.vpn.core.model.NodeDisplaySettings) =

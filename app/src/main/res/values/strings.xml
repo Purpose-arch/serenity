@@ -257,4 +257,9 @@
     <string name="shortcut_disconnect">disconnect</string>
     <string name="shortcut_toggle">toggle vpn</string>
     <string name="settings_add_tile">add quick settings tile</string>
+    <string name="settings_backup_export">export full backup</string>
+    <string name="settings_backup_import">restore full backup</string>
+    <string name="backup_exported">backup saved</string>
+    <string name="backup_imported">backup restored (%1$d nodes)</string>
+    <string name="backup_error">invalid backup file</string>
 </resources>

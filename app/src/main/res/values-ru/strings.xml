@@ -261,4 +261,9 @@
     <string name="shortcut_disconnect">отключить</string>
     <string name="shortcut_toggle">переключить vpn</string>
     <string name="settings_add_tile">добавить плитку в шторку</string>
+    <string name="settings_backup_export">сохранить полный бэкап</string>
+    <string name="settings_backup_import">восстановить из бэкапа</string>
+    <string name="backup_exported">бэкап сохранён</string>
+    <string name="backup_imported">восстановлено (%1$d нод)</string>
+    <string name="backup_error">ошибка файла бэкапа</string>
 </resources>

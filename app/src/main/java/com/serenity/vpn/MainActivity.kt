@@ -438,6 +438,7 @@ private fun SerenityRoot(
                                 onSaveGroup = stateHolder::saveGroup,
                                 onDeleteGroup = stateHolder::deleteGroup,
                                 onPingNodes = { target -> stateHolder.pingNodes(target) },
+                                coreSelectedNodeId = coreSelectedNodeId,
                                 isActiveTab = isSelected,
                             )
                             SereneTab.SUBSCRIPTIONS -> SubscriptionsScreen(
@@ -480,6 +481,10 @@ private fun SerenityRoot(
                                     onSaveCustomRouteRules = stateHolder::setCustomRouteRules,
                                     onToggleLanSharing = stateHolder::toggleLanSharing,
                                     onRegenerateLanSharingPassword = stateHolder::regenerateLanSharingPassword,
+                                    onExportFullBackup = stateHolder::exportFullBackupJson,
+                                    onImportFullBackup = { raw ->
+                                        stateHolder.importFullBackupJson(raw).map { it.nodes.size }
+                                    },
                                     logEntriesFlow = stateHolder.lifecycleLog.entriesFlow,
                                     onClearLogs = stateHolder.lifecycleLog::clear,
                                 )

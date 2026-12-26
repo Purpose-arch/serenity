@@ -118,6 +118,8 @@ fun SettingsScreen(
     onSaveCustomRouteRules: (List<com.serenity.vpn.core.model.CustomRouteRule>) -> Unit = {},
     onToggleLanSharing: () -> Unit = {},
     onRegenerateLanSharingPassword: () -> Unit = {},
+    onExportFullBackup: () -> String = { "" },
+    onImportFullBackup: (String) -> Result<Int> = { Result.success(0) },
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
@@ -404,8 +406,40 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Diagnostics section
+                    // Diagnostics & Full Backup section
                     item(key = "hub_diagnostics") {
+                        var backupStatus by remember { mutableStateOf<String?>(null) }
+                        val exportSavedMsg = stringResource(R.string.backup_exported).lowercase()
+                        val backupErrMsg = stringResource(R.string.backup_error).lowercase()
+                        val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+                        ) { uri ->
+                            if (uri != null) {
+                                val ok = runCatching {
+                                    val payload = onExportFullBackup()
+                                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                                        out.write(payload.toByteArray(Charsets.UTF_8))
+                                    } ?: error("no output stream")
+                                }.isSuccess
+                                backupStatus = if (ok) exportSavedMsg else backupErrMsg
+                            }
+                        }
+                        val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                        ) { uri ->
+                            if (uri != null) {
+                                val res = runCatching {
+                                    val raw = context.contentResolver.openInputStream(uri)?.use { inp ->
+                                        inp.readBytes().toString(Charsets.UTF_8)
+                                    } ?: error("no input stream")
+                                    onImportFullBackup(raw).getOrThrow()
+                                }
+                                backupStatus = res.fold(
+                                    onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
+                                    onFailure = { backupErrMsg },
+                                )
+                            }
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = stringResource(R.string.settings_section_diagnostics).lowercase(),
@@ -419,6 +453,34 @@ fun SettingsScreen(
                                 onLogsBoundsChanged = { logsRowBounds = it },
                                 onOpenLogs = { showLogsDialog = true },
                             )
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SettingsNavRow(
+                                    icon = SereneIcons.Document,
+                                    label = stringResource(R.string.settings_backup_export),
+                                    shape = SereneShapes.expressiveGroupShape(0, 2),
+                                    onClick = {
+                                        val stamp = java.time.LocalDate.now().toString()
+                                        exportLauncher.launch("serenity-backup-$stamp.json")
+                                    },
+                                )
+                                SettingsNavRow(
+                                    icon = SereneIcons.Document,
+                                    label = stringResource(R.string.settings_backup_import),
+                                    shape = SereneShapes.expressiveGroupShape(1, 2),
+                                    modifier = Modifier.padding(top = SereneTokens.GroupGap),
+                                    onClick = {
+                                        importLauncher.launch(arrayOf("application/json", "*/*"))
+                                    },
+                                )
+                            }
+                            if (backupStatus != null) {
+                                Text(
+                                    text = backupStatus.orEmpty(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.accent,
+                                    modifier = Modifier.padding(horizontal = SereneTokens.HeaderTitleInset + 10.dp),
+                                )
+                            }
                         }
                     }
 

@@ -60,7 +60,8 @@ class SereneTileService : TileService() {
             return
         }
 
-        val currentActive = qsTile?.state == Tile.STATE_ACTIVE
+        val currentActive = readPersistedState() == SereneVpnService.STATE_CONNECTED &&
+            SereneVpnService.isTunnelProcessAlive(this)
         val locCtx = localizedFor()
         if (currentActive) {
             val stopIntent = Intent(this, SereneVpnService::class.java).apply {
@@ -71,8 +72,9 @@ class SereneTileService : TileService() {
             }.onFailure {
                 Log.w(LOG_TAG, "ACTION_STOP failed: ${it.message}")
             }.isSuccess
-            if (!stopped) {
-                // Keep actual state when stop request fails.
+            if (stopped) {
+                updateTile(isActive = false, subtitleText = locCtx.getString(R.string.status_disconnecting), hasSubscriptions = true)
+            } else {
                 val stillAlive = SereneVpnService.isTunnelProcessAlive(this)
                 updateTile(isActive = stillAlive, subtitleText = null, hasSubscriptions = true)
             }
@@ -85,7 +87,9 @@ class SereneTileService : TileService() {
             }.onFailure {
                 Log.w(LOG_TAG, "startForegroundService failed: ${it.message}")
             }.isSuccess
-            if (!started) {
+            if (started) {
+                updateTile(isActive = true, subtitleText = locCtx.getString(R.string.status_connecting), hasSubscriptions = true)
+            } else {
                 updateTile(isActive = false, subtitleText = null, hasSubscriptions = true)
             }
         }
