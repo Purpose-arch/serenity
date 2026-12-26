@@ -272,7 +272,7 @@ class SingBoxConfigGeneratorTest {
             localRulesDir = "",
         )
 
-        assertTrue(json.contains("\"server_ports\":[\"20000:40000\",\"8443\"]"))
+        assertTrue(json.contains("\"server_ports\":[\"20000:40000\",\"8443:8443\"]"))
         assertTrue(json.contains("\"up_mbps\":50"))
         assertTrue(json.contains("\"down_mbps\":200"))
         assertTrue(json.contains("\"type\":\"salamander\""))
