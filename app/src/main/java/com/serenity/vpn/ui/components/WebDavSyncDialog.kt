@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -39,6 +40,8 @@ import kotlinx.coroutines.launch
 fun WebDavSyncDialog(
     onExportJson: () -> String,
     onImportJson: (String) -> Result<Int>,
+    anchorBoundsInRoot: Rect? = null,
+    onDismissStart: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val palette = LocalSerenePalette.current
@@ -59,7 +62,8 @@ fun WebDavSyncDialog(
 
     SereneMorphDialog(
         onDismiss = { if (!busy) onDismiss() },
-        anchorBoundsInRoot = null,
+        anchorBoundsInRoot = anchorBoundsInRoot,
+        onDismissStart = onDismissStart,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -71,45 +75,49 @@ fun WebDavSyncDialog(
                 fontWeight = FontWeight.SemiBold,
                 color = palette.textPrimary,
             )
-            DialogInsetTextField(
-                value = url,
-                onValueChange = { url = it },
-                placeholder = stringResource(R.string.webdav_url_hint).lowercase(),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    autoCorrectEnabled = false,
-                ),
-            )
-            DialogInsetTextField(
-                value = username,
-                onValueChange = { username = it },
-                placeholder = stringResource(R.string.webdav_user_hint).lowercase(),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-            )
-            DialogInsetTextField(
-                value = password,
-                onValueChange = { password = it },
-                placeholder = stringResource(R.string.webdav_pass_hint).lowercase(),
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    autoCorrectEnabled = false,
-                ),
-            )
-            DialogInsetTextField(
-                value = encryptionPassword,
-                onValueChange = { encryptionPassword = it },
-                placeholder = stringResource(R.string.webdav_encrypt_hint).lowercase(),
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    autoCorrectEnabled = false,
-                ),
-            )
+            DialogInsetCard(contentSpacing = SereneDialogTokens.ItemGap) {
+                DialogInsetTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    placeholder = stringResource(R.string.webdav_url_hint).lowercase(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        autoCorrectEnabled = false,
+                    ),
+                )
+                DialogHairlineDivider()
+                DialogInsetTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    placeholder = stringResource(R.string.webdav_user_hint).lowercase(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                )
+                DialogInsetTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    placeholder = stringResource(R.string.webdav_pass_hint).lowercase(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
+                    ),
+                )
+                DialogHairlineDivider()
+                DialogInsetTextField(
+                    value = encryptionPassword,
+                    onValueChange = { encryptionPassword = it },
+                    placeholder = stringResource(R.string.webdav_encrypt_hint).lowercase(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
+                    ),
+                )
+            }
 
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),

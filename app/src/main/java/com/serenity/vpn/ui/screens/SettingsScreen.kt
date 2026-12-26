@@ -137,6 +137,9 @@ fun SettingsScreen(
     var displayRowBounds by remember { mutableStateOf<Rect?>(null) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var logsRowBounds by remember { mutableStateOf<Rect?>(null) }
+    var exportRowBounds by remember { mutableStateOf<Rect?>(null) }
+    var importRowBounds by remember { mutableStateOf<Rect?>(null) }
+    var webDavRowBounds by remember { mutableStateOf<Rect?>(null) }
     var showActiveConnections by remember { mutableStateOf(false) }
     var showWebDavDialog by remember { mutableStateOf(false) }
     var showCustomRulesDialog by remember { mutableStateOf(false) }
@@ -457,13 +460,20 @@ fun SettingsScreen(
                                     icon = SereneIcons.Document,
                                     label = stringResource(R.string.settings_backup_export),
                                     shape = SereneShapes.expressiveGroupShape(0, 3),
+                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                        exportRowBounds = coords.boundsInRoot()
+                                    },
                                     onClick = { showExportPwdDialog = true },
                                 )
                                 SettingsNavRow(
                                     icon = SereneIcons.Document,
                                     label = stringResource(R.string.settings_backup_import),
                                     shape = SereneShapes.expressiveGroupShape(1, 3),
-                                    modifier = Modifier.padding(top = SereneTokens.GroupGap),
+                                    modifier = Modifier
+                                        .padding(top = SereneTokens.GroupGap)
+                                        .onGloballyPositioned { coords ->
+                                            importRowBounds = coords.boundsInRoot()
+                                        },
                                     onClick = {
                                         importLauncher.launch(arrayOf("application/json", "*/*"))
                                     },
@@ -472,7 +482,11 @@ fun SettingsScreen(
                                     icon = SereneIcons.Refresh,
                                     label = stringResource(R.string.settings_backup_webdav),
                                     shape = SereneShapes.expressiveGroupShape(2, 3),
-                                    modifier = Modifier.padding(top = SereneTokens.GroupGap),
+                                    modifier = Modifier
+                                        .padding(top = SereneTokens.GroupGap)
+                                        .onGloballyPositioned { coords ->
+                                            webDavRowBounds = coords.boundsInRoot()
+                                        },
                                     onClick = { showWebDavDialog = true },
                                 )
                             }
@@ -557,6 +571,7 @@ fun SettingsScreen(
 
     if (showActiveConnections) {
         com.serenity.vpn.ui.components.ActiveConnectionsDialog(
+            anchorBoundsInRoot = logsRowBounds,
             onDismiss = { showActiveConnections = false },
         )
     }
@@ -565,6 +580,7 @@ fun SettingsScreen(
         com.serenity.vpn.ui.components.WebDavSyncDialog(
             onExportJson = onExportFullBackup,
             onImportJson = onImportFullBackup,
+            anchorBoundsInRoot = webDavRowBounds,
             onDismiss = { showWebDavDialog = false },
         )
     }
@@ -572,6 +588,7 @@ fun SettingsScreen(
     if (showExportPwdDialog) {
         com.serenity.vpn.ui.components.BackupPasswordDialog(
             isExport = true,
+            anchorBoundsInRoot = exportRowBounds,
             onDismiss = { showExportPwdDialog = false },
             onConfirm = { pwd ->
                 pendingExportPassword = pwd
@@ -587,6 +604,7 @@ fun SettingsScreen(
         com.serenity.vpn.ui.components.BackupPasswordDialog(
             isExport = false,
             errorMessage = decryptError,
+            anchorBoundsInRoot = importRowBounds,
             onDismiss = {
                 pendingEncryptedImport = null
                 decryptError = null

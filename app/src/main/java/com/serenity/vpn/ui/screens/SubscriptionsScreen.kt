@@ -105,9 +105,11 @@ fun SubscriptionsScreen(
         }
     }
     val editButtonBounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
+    val qrButtonBounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
     LaunchedEffect(subscriptions) {
         val validIds = subscriptions.mapTo(HashSet(subscriptions.size)) { it.id }
         editButtonBounds.keys.retainAll(validIds)
+        qrButtonBounds.keys.retainAll(validIds)
     }
     val hasRefreshable = remember(subscriptions) { subscriptions.any { it.url.isNotBlank() } }
 
@@ -152,7 +154,7 @@ fun SubscriptionsScreen(
                         val opts = com.journeyapps.barcodescanner.ScanOptions()
                             .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
                             .setBeepEnabled(false)
-                            .setOrientationLocked(false)
+                            .setOrientationLocked(true)
                             .setPrompt(context.getString(R.string.qr_scan).lowercase())
                         qrScanLauncher.launch(opts)
                     },
@@ -407,6 +409,9 @@ fun SubscriptionsScreen(
                                     SereneGlassPillChip(
                                         label = "qr",
                                         selected = false,
+                                        modifier = Modifier.onGloballyPositioned { coords ->
+                                            qrButtonBounds[sub.id] = coords.boundsInRoot()
+                                        },
                                         onClick = { qrSub = sub },
                                     )
                                 }
@@ -506,6 +511,7 @@ fun SubscriptionsScreen(
         com.serenity.vpn.ui.components.QrShareDialog(
             title = sub.title,
             payload = sub.url,
+            anchorBoundsInRoot = qrButtonBounds[sub.id],
             onDismiss = { qrSub = null },
         )
     }

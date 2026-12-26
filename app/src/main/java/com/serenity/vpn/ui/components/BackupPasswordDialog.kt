@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -30,6 +31,8 @@ import com.serenity.vpn.theme.LocalSerenePalette
 fun BackupPasswordDialog(
     isExport: Boolean,
     errorMessage: String? = null,
+    anchorBoundsInRoot: Rect? = null,
+    onDismissStart: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirm: (password: String?) -> Unit,
 ) {
@@ -40,7 +43,8 @@ fun BackupPasswordDialog(
 
     SereneMorphDialog(
         onDismiss = onDismiss,
-        anchorBoundsInRoot = null,
+        anchorBoundsInRoot = anchorBoundsInRoot,
+        onDismissStart = onDismissStart,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -61,17 +65,20 @@ fun BackupPasswordDialog(
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary,
             )
-            DialogInsetTextField(
-                value = password,
-                onValueChange = { password = it },
-                placeholder = stringResource(R.string.backup_password_placeholder).lowercase(),
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    autoCorrectEnabled = false,
-                ),
-            )
+            DialogInsetCard(contentSpacing = SereneDialogTokens.ItemGap) {
+                DialogInsetTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    placeholder = stringResource(R.string.backup_password_placeholder).lowercase(),
+                    singleLine = true,
+                    isError = !errorMessage.isNullOrBlank(),
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
+                    ),
+                )
+            }
             if (!errorMessage.isNullOrBlank()) {
                 Text(
                     text = errorMessage.lowercase(),

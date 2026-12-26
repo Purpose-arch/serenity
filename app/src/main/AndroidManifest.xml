@@ -157,6 +157,14 @@
                 android:resource="@xml/widget_serenity_small_info" />
         </receiver>
 
+        <!-- Keep ZXing QR scanner strictly in portrait instead of library default sensorLandscape -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="portrait"
+            android:stateNotNeeded="true"
+            tools:ignore="LockedOrientationActivity"
+            tools:replace="android:screenOrientation" />
+
         <receiver
             android:name=".vpn.SerenityWidgetWide"
             android:exported="true"

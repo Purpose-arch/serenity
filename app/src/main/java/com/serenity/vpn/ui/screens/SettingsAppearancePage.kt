@@ -112,7 +112,7 @@ internal fun SettingsAppearancePage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .sereneClickable(onClick = onToggleLiquidGlass),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(

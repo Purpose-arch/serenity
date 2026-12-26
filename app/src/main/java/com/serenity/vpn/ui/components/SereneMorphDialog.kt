@@ -284,7 +284,7 @@ fun SereneMorphDialog(
                                 clip = isAnimating
                                 alpha = frame.contentAlpha
                             } else {
-                                alpha = 1f
+                                alpha = if (reducedMotion) 1f else 0f
                             }
                         }
                         .clickable(
