@@ -1,5 +1,6 @@
 package com.serenity.vpn.vpn.privileged
 
+import com.serenity.vpn.core.util.runCatchingNonCancelable
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import kotlinx.coroutines.Dispatchers
@@ -65,20 +66,33 @@ object RootTproxyController {
     }
 
     suspend fun isRootAvailable(): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val proc = ProcessBuilder("su", "-c", "id").start()
-            val out = BufferedReader(InputStreamReader(proc.inputStream)).readText()
-            proc.waitFor() == 0 && out.contains("uid=0")
+        runCatchingNonCancelable {
+            val proc = ProcessBuilder("su", "-c", "id")
+                .redirectErrorStream(true)
+                .start()
+            try {
+                val out = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText() }
+                proc.waitFor() == 0 && out.contains("uid=0")
+            } finally {
+                proc.destroy()
+            }
         }.getOrDefault(false)
     }
 
     suspend fun applyCommands(commands: List<String>): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val script = commands.joinToString("\n")
-            val proc = ProcessBuilder("su", "-c", script).start()
-            val exitCode = proc.waitFor()
-            if (exitCode != 0) {
-                error("su exited with code $exitCode")
+        runCatchingNonCancelable {
+            val script = "set -e\n" + commands.joinToString("\n")
+            val proc = ProcessBuilder("su", "-c", script)
+                .redirectErrorStream(true)
+                .start()
+            try {
+                val out = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText().trim() }
+                val exitCode = proc.waitFor()
+                if (exitCode != 0) {
+                    error(out.ifBlank { "su exited with code $exitCode" })
+                }
+            } finally {
+                proc.destroy()
             }
         }
     }

@@ -2,6 +2,7 @@ package com.serenity.vpn.vpn.privileged
 
 import android.content.Context
 import android.content.pm.PackageManager
+import com.serenity.vpn.core.util.runCatchingNonCancelable
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import kotlinx.coroutines.Dispatchers
@@ -28,12 +29,19 @@ data class SystemPrivacyDiag(
 object ShizukuHelper {
     const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
     const val APP_PACKAGE = "com.serenity.vpn"
+    private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z0-9._]+$")
+
+    private fun requireValidPackage(pkg: String): String {
+        val clean = pkg.trim()
+        require(PACKAGE_NAME_REGEX.matches(clean)) { "invalid package name: $clean" }
+        return clean
+    }
 
     fun batteryWhitelistCommand(pkg: String = APP_PACKAGE): String =
-        "cmd deviceidle whitelist +$pkg"
+        "cmd deviceidle whitelist +${requireValidPackage(pkg)}"
 
     fun backgroundAppOpsCommand(pkg: String = APP_PACKAGE): String =
-        "cmd appops set $pkg RUN_IN_BACKGROUND allow"
+        "cmd appops set ${requireValidPackage(pkg)} RUN_IN_BACKGROUND allow"
 
     fun privateDnsQueryCommand(): String =
         "settings get global private_dns_mode"
@@ -71,7 +79,7 @@ object ShizukuHelper {
     }.getOrDefault(false)
 
     suspend fun runShellCommand(command: String): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingNonCancelable {
             val clazz = Class.forName("rikka.shizuku.Shizuku")
             val newProcess = clazz.getDeclaredMethod(
                 "newProcess",
@@ -80,22 +88,39 @@ object ShizukuHelper {
                 String::class.java,
             ).apply { isAccessible = true }
             val process = newProcess.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
-            val output = BufferedReader(InputStreamReader(process.inputStream)).readText().trim()
-            val err = BufferedReader(InputStreamReader(process.errorStream)).readText().trim()
-            val exit = process.waitFor()
-            if (exit != 0) error(err.ifBlank { "shizuku exited with $exit" })
-            output
+            try {
+                val errBuffer = StringBuilder()
+                val errThread = Thread {
+                    runCatching {
+                        BufferedReader(InputStreamReader(process.errorStream)).use { reader ->
+                            errBuffer.append(reader.readText().trim())
+                        }
+                    }
+                }.apply {
+                    isDaemon = true
+                    start()
+                }
+                val output = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText().trim() }
+                errThread.join(5_000L)
+                val exit = process.waitFor()
+                if (exit != 0) error(errBuffer.toString().ifBlank { "shizuku exited with $exit" })
+                output
+            } finally {
+                process.destroy()
+            }
         }
     }
 
-    suspend fun applyBackgroundProtection(pkg: String = APP_PACKAGE): Result<Unit> = runCatching {
-        runShellCommand(batteryWhitelistCommand(pkg)).getOrThrow()
-        runShellCommand(backgroundAppOpsCommand(pkg)).getOrThrow()
-    }
+    suspend fun applyBackgroundProtection(pkg: String = APP_PACKAGE): Result<Unit> =
+        runCatchingNonCancelable {
+            runShellCommand(batteryWhitelistCommand(pkg)).getOrThrow()
+            runShellCommand(backgroundAppOpsCommand(pkg)).getOrThrow()
+        }
 
-    suspend fun querySystemDiag(): Result<SystemPrivacyDiag> = runCatching {
-        val dns = runShellCommand(privateDnsQueryCommand()).getOrDefault("unknown").ifBlank { "off" }
-        val lock = runShellCommand(lockdownVpnQueryCommand()).getOrDefault("unknown").ifBlank { "0" }
-        SystemPrivacyDiag(privateDnsMode = dns, lockdownVpn = lock)
-    }
+    suspend fun querySystemDiag(): Result<SystemPrivacyDiag> =
+        runCatchingNonCancelable {
+            val dns = runShellCommand(privateDnsQueryCommand()).getOrDefault("unknown").ifBlank { "off" }
+            val lock = runShellCommand(lockdownVpnQueryCommand()).getOrDefault("unknown").ifBlank { "0" }
+            SystemPrivacyDiag(privateDnsMode = dns, lockdownVpn = lock)
+        }
 }

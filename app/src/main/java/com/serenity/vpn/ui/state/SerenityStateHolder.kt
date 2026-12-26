@@ -514,6 +514,9 @@ class SerenityStateHolder(
                 for ((id, ms) in results) {
                     if (ms > 0) freshPositive[id] = ms else deadOrMissing.add(id)
                 }
+                if (activeSpeedVerdict?.second?.stabilityPassed == true) {
+                    deadOrMissing.remove(activeSpeedVerdict.first)
+                }
                 if (deadOrMissing.isNotEmpty()) latencyCache.removeKeys(deadOrMissing)
                 if (freshPositive.isNotEmpty()) latencyCache.updateAll(freshPositive)
                 store.update { snap ->

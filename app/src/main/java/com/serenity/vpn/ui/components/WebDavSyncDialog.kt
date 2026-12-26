@@ -133,11 +133,13 @@ fun WebDavSyncDialog(
                             scope.launch {
                                 val cfg = WebDavConfig(url, username, password)
                                 val plain = onExportJson()
-                                val payloadRes = runCatching {
-                                    if (encryptionPassword.isNotEmpty()) {
-                                        EncryptedBackupCrypto.encrypt(plain, encryptionPassword)
-                                    } else {
-                                        plain
+                                val payloadRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                    com.serenity.vpn.core.util.runCatchingNonCancelable {
+                                        if (encryptionPassword.isNotEmpty()) {
+                                            EncryptedBackupCrypto.encrypt(plain, encryptionPassword)
+                                        } else {
+                                            plain
+                                        }
                                     }
                                 }
                                 payloadRes.fold(
@@ -175,10 +177,12 @@ fun WebDavSyncDialog(
                                 val cfg = WebDavConfig(url, username, password)
                                 WebDavClient.downloadBackup(cfg).fold(
                                     onSuccess = { raw ->
-                                        val plainRes = if (raw.trimStart().startsWith("serenity-backup-v1:")) {
-                                            EncryptedBackupCrypto.decrypt(raw, encryptionPassword)
-                                        } else {
-                                            Result.success(raw)
+                                        val plainRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                            if (raw.trimStart().startsWith("serenity-backup-v1:")) {
+                                                EncryptedBackupCrypto.decrypt(raw, encryptionPassword)
+                                            } else {
+                                                Result.success(raw)
+                                            }
                                         }
                                         plainRes.fold(
                                             onSuccess = { plain ->

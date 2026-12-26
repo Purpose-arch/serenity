@@ -1,5 +1,6 @@
 package com.serenity.vpn.data
 
+import com.serenity.vpn.core.util.runCatchingNonCancelable
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -43,12 +44,13 @@ object WebDavClient {
     }
 
     suspend fun testConnection(config: WebDavConfig): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingNonCancelable {
             val url = normalizeAndValidateUrl(config.url).getOrThrow()
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "OPTIONS"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
+                instanceFollowRedirects = false
                 buildBasicAuthHeader(config.username, config.password)?.let {
                     setRequestProperty("Authorization", it)
                 }
@@ -66,7 +68,7 @@ object WebDavClient {
     }
 
     suspend fun uploadBackup(config: WebDavConfig, payload: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingNonCancelable {
             val url = normalizeAndValidateUrl(config.url).getOrThrow()
             val bytes = payload.toByteArray(Charsets.UTF_8)
             require(bytes.size <= MAX_BACKUP_BYTES) { "backup exceeds 10 mb limit" }
@@ -75,6 +77,7 @@ object WebDavClient {
                 doOutput = true
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
+                instanceFollowRedirects = false
                 setRequestProperty("Content-Type", "application/octet-stream")
                 buildBasicAuthHeader(config.username, config.password)?.let {
                     setRequestProperty("Authorization", it)
@@ -93,12 +96,13 @@ object WebDavClient {
     }
 
     suspend fun downloadBackup(config: WebDavConfig): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingNonCancelable {
             val url = normalizeAndValidateUrl(config.url).getOrThrow()
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
+                instanceFollowRedirects = false
                 buildBasicAuthHeader(config.username, config.password)?.let {
                     setRequestProperty("Authorization", it)
                 }

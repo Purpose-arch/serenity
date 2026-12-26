@@ -253,7 +253,6 @@
     <string name="custom_rules_value_hint">домен, cidr или пакет</string>
     <string name="custom_rules_invalid">ошибка правила или пустой буфер</string>
     <string name="custom_rules_empty">пока нет правил</string>
-    <string name="logs_diag_pipeline">устройство → dns → прокси → сайт</string>
     <string name="settings_lan_sharing">раздавать прокси в lan</string>
     <string name="settings_lan_sharing_hint">socks5 с паролем · выкл по умолчанию</string>
     <string name="settings_lan_regen">новый пароль</string>

@@ -2,8 +2,10 @@ package com.serenity.vpn.vpn
 
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import com.serenity.vpn.core.util.runCatchingNonCancelable
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -40,7 +42,7 @@ object ClashApiSocketClient {
 
     suspend fun fetchConnections(socketPath: String): Result<List<ActiveConnectionInfo>> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingNonCancelable {
                 val raw = sendRequest(socketPath, "GET", "/connections")
                 parseConnectionsJson(raw.body)
             }
@@ -48,9 +50,16 @@ object ClashApiSocketClient {
 
     suspend fun closeConnection(socketPath: String, id: String): Result<Unit> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingNonCancelable {
                 val safeId = id.trim()
-                require(safeId.isNotEmpty() && !safeId.contains('/') && !safeId.contains('\r') && !safeId.contains('\n')) {
+                require(
+                    safeId.isNotEmpty() &&
+                        !safeId.contains('/') &&
+                        !safeId.contains('?') &&
+                        !safeId.contains('#') &&
+                        !safeId.contains("..") &&
+                        safeId.none { it.isWhitespace() },
+                ) {
                     "invalid connection id"
                 }
                 val raw = sendRequest(socketPath, "DELETE", "/connections/$safeId")
@@ -94,9 +103,9 @@ object ClashApiSocketClient {
         val safe = bytes.coerceAtLeast(0L)
         return when {
             safe < 1024L -> "${safe}b"
-            safe < 1024L * 1024L -> String.format("%.1fk", safe / 1024.0)
-            safe < 1024L * 1024L * 1024L -> String.format("%.1fm", safe / (1024.0 * 1024.0))
-            else -> String.format("%.2fg", safe / (1024.0 * 1024.0 * 1024.0))
+            safe < 1024L * 1024L -> String.format(Locale.US, "%.1fk", safe / 1024.0)
+            safe < 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1fm", safe / (1024.0 * 1024.0))
+            else -> String.format(Locale.US, "%.2fg", safe / (1024.0 * 1024.0 * 1024.0))
         }
     }
 

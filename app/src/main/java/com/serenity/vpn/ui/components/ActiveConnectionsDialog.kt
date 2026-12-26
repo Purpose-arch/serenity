@@ -220,7 +220,9 @@ fun ActiveConnectionsDialog(
                                         onClick = {
                                             scope.launch {
                                                 ClashApiSocketClient.closeConnection(socketPath, conn.id)
-                                                connections = connections.filterNot { it.id == conn.id }
+                                                    .onSuccess {
+                                                        connections = connections.filterNot { it.id == conn.id }
+                                                    }
                                             }
                                         },
                                     )
