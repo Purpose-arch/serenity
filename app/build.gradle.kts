@@ -15,8 +15,8 @@ android {
         applicationId = "com.serenity.vpn"
         minSdk = 26
         targetSdk = 36
-        versionCode = 67
-        versionName = "0.3.0-beta.17"
+        versionCode = 68
+        versionName = "0.3.0-beta.18"
 
         val libboxLockFile = rootProject.file("libbox.lock.json")
         val libboxTag = if (libboxLockFile.exists()) {
