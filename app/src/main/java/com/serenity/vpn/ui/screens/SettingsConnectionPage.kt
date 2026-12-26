@@ -453,7 +453,7 @@ internal fun SettingsConnectionPage(
                                 active = true,
                                 onClick = {
                                     scope.launch {
-                                        com.serenity.vpn.vpn.privileged.ShizukuHelper.applyBackgroundProtection().fold(
+                                        com.serenity.vpn.vpn.privileged.ShizukuHelper.applyBackgroundProtection(context.packageName).fold(
                                             onSuccess = { shizukuNote = protectedOkMsg },
                                             onFailure = { e -> shizukuNote = e.message?.lowercase() },
                                         )

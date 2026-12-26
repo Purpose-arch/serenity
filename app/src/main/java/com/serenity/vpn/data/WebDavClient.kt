@@ -1,5 +1,6 @@
 package com.serenity.vpn.data
 
+import com.serenity.vpn.BuildConfig
 import com.serenity.vpn.core.util.runCatchingNonCancelable
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -8,6 +9,8 @@ import java.net.URI
 import java.net.URL
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -30,6 +33,7 @@ object WebDavClient {
     fun normalizeAndValidateUrl(rawUrl: String): Result<String> = runCatching {
         val trimmed = rawUrl.trim()
         require(trimmed.isNotEmpty()) { "webdav url is empty" }
+        require(trimmed.none { it == '\r' || it == '\n' || it == '\u0000' }) { "invalid webdav url" }
         val uri = URI(trimmed)
         val scheme = uri.scheme?.lowercase().orEmpty()
         require(scheme == "https") { "only https webdav urls are allowed" }
@@ -51,6 +55,8 @@ object WebDavClient {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "Serenity/${BuildConfig.VERSION_NAME} (Android)")
+                setRequestProperty("Accept-Encoding", "identity")
                 buildBasicAuthHeader(config.username, config.password)?.let {
                     setRequestProperty("Authorization", it)
                 }
@@ -78,6 +84,8 @@ object WebDavClient {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "Serenity/${BuildConfig.VERSION_NAME} (Android)")
+                setRequestProperty("Accept-Encoding", "identity")
                 setRequestProperty("Content-Type", "application/octet-stream")
                 buildBasicAuthHeader(config.username, config.password)?.let {
                     setRequestProperty("Authorization", it)
@@ -103,6 +111,8 @@ object WebDavClient {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "Serenity/${BuildConfig.VERSION_NAME} (Android)")
+                setRequestProperty("Accept-Encoding", "identity")
                 buildBasicAuthHeader(config.username, config.password)?.let {
                     setRequestProperty("Authorization", it)
                 }
@@ -112,6 +122,9 @@ object WebDavClient {
                 if (code !in 200..299) {
                     error("download failed: http $code")
                 }
+                if (conn.contentLengthLong > MAX_BACKUP_BYTES) {
+                    error("backup exceeds 10 mb limit")
+                }
                 conn.inputStream.use { readBounded(it) }
             } finally {
                 conn.disconnect()
@@ -119,11 +132,12 @@ object WebDavClient {
         }
     }
 
-    private fun readBounded(stream: InputStream): String {
+    private suspend fun readBounded(stream: InputStream): String {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(8192)
         var total = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
             val n = stream.read(buf)
             if (n < 0) break
             total += n

@@ -62,4 +62,10 @@ class ClashApiSocketClientTest {
         assertEquals("1.0m", ClashApiSocketClient.formatBytes(1024L * 1024L))
         assertEquals("1.50g", ClashApiSocketClient.formatBytes((1.5 * 1024 * 1024 * 1024).toLong()))
     }
+
+    @Test
+    fun decodesChunkedHttpBody() {
+        val chunked = "10\r\n{\"connections\":[\r\n2\r\n]}\r\n0\r\n\r\n"
+        assertEquals("{\"connections\":[]}", ClashApiSocketClient.decodeChunkedBody(chunked))
+    }
 }

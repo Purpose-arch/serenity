@@ -1,8 +1,9 @@
 package com.serenity.vpn.vpn.privileged
 
 import com.serenity.vpn.core.util.runCatchingNonCancelable
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -14,6 +15,8 @@ object RootTproxyController {
     const val CHAIN_NAME = "SERENITY_TPROXY"
     const val DEFAULT_TPROXY_PORT = 12345
     const val DEFAULT_FWMARK = 0x100
+    private const val COMMAND_TIMEOUT_SECONDS = 15L
+    private const val MAX_OUTPUT_BYTES = 64 * 1024
 
     private val RESERVED_CIDRS = listOf(
         "0.0.0.0/8",
@@ -71,8 +74,20 @@ object RootTproxyController {
                 .redirectErrorStream(true)
                 .start()
             try {
-                val out = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText() }
-                proc.waitFor() == 0 && out.contains("uid=0")
+                val outBuf = StringBuilder()
+                val reader = Thread {
+                    runCatching { outBuf.append(readBounded(proc.inputStream)) }
+                }.apply {
+                    isDaemon = true
+                    start()
+                }
+                val finished = proc.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                if (!finished) {
+                    proc.destroyForcibly()
+                    return@runCatchingNonCancelable false
+                }
+                reader.join(2_000L)
+                proc.exitValue() == 0 && outBuf.toString().contains("uid=0")
             } finally {
                 proc.destroy()
             }
@@ -86,14 +101,45 @@ object RootTproxyController {
                 .redirectErrorStream(true)
                 .start()
             try {
-                val out = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText().trim() }
-                val exitCode = proc.waitFor()
+                val outBuf = StringBuilder()
+                val reader = Thread {
+                    runCatching { outBuf.append(readBounded(proc.inputStream).trim()) }
+                }.apply {
+                    isDaemon = true
+                    start()
+                }
+                val finished = proc.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                if (!finished) {
+                    proc.destroyForcibly()
+                    error("su command timed out after ${COMMAND_TIMEOUT_SECONDS}s")
+                }
+                reader.join(2_000L)
+                val exitCode = proc.exitValue()
                 if (exitCode != 0) {
+                    val out = outBuf.toString().trim()
                     error(out.ifBlank { "su exited with code $exitCode" })
                 }
             } finally {
                 proc.destroy()
             }
         }
+    }
+
+    private fun readBounded(stream: InputStream): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        var total = 0
+        stream.use { s ->
+            while (true) {
+                val n = s.read(buf)
+                if (n < 0) break
+                val remaining = MAX_OUTPUT_BYTES - total
+                if (remaining <= 0) break
+                val toWrite = minOf(n, remaining)
+                out.write(buf, 0, toWrite)
+                total += toWrite
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
     }
 }

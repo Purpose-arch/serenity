@@ -116,7 +116,7 @@ object ClashApiSocketClient {
         return socket.use { s ->
             s.soTimeout = 2500
             s.connect(LocalSocketAddress(socketPath, LocalSocketAddress.Namespace.FILESYSTEM))
-            val request = "$method $path HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            val request = "$method $path HTTP/1.0\r\nHost: localhost\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
             s.outputStream.write(request.toByteArray(Charsets.UTF_8))
             s.outputStream.flush()
             val rawText = readBounded(s.inputStream)
@@ -125,9 +125,33 @@ object ClashApiSocketClient {
             val headers = rawText.substring(0, headerEnd)
             val statusLine = headers.lineSequence().firstOrNull().orEmpty()
             val statusCode = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: 500
-            val body = rawText.substring(headerEnd + 4)
+            val rawBody = rawText.substring(headerEnd + 4)
+            val isChunked = headers.lineSequence().any { line ->
+                val lower = line.lowercase(Locale.US)
+                lower.startsWith("transfer-encoding:") && lower.contains("chunked")
+            }
+            val body = if (isChunked) decodeChunkedBody(rawBody) else rawBody
             RawHttpResponse(statusCode, body)
         }
+    }
+
+    internal fun decodeChunkedBody(raw: String): String {
+        val out = StringBuilder(raw.length)
+        var pos = 0
+        while (pos < raw.length) {
+            val lineEnd = raw.indexOf("\r\n", pos)
+            if (lineEnd < 0) break
+            val sizeHex = raw.substring(pos, lineEnd).substringBefore(';').trim()
+            val chunkSize = sizeHex.toIntOrNull(16) ?: return raw
+            if (chunkSize == 0) break
+            val dataStart = lineEnd + 2
+            val dataEnd = dataStart + chunkSize
+            if (dataEnd > raw.length) return raw
+            out.append(raw, dataStart, dataEnd)
+            pos = dataEnd
+            if (raw.startsWith("\r\n", pos)) pos += 2
+        }
+        return out.toString()
     }
 
     private fun readBounded(stream: InputStream): String {

@@ -3,8 +3,9 @@ package com.serenity.vpn.vpn.privileged
 import android.content.Context
 import android.content.pm.PackageManager
 import com.serenity.vpn.core.util.runCatchingNonCancelable
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -29,6 +30,8 @@ data class SystemPrivacyDiag(
 object ShizukuHelper {
     const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
     const val APP_PACKAGE = "com.serenity.vpn"
+    private const val COMMAND_TIMEOUT_SECONDS = 15L
+    private const val MAX_OUTPUT_BYTES = 64 * 1024
     private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z0-9._]+$")
 
     private fun requireValidPackage(pkg: String): String {
@@ -89,26 +92,52 @@ object ShizukuHelper {
             ).apply { isAccessible = true }
             val process = newProcess.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
             try {
+                val outBuffer = StringBuilder()
                 val errBuffer = StringBuilder()
-                val errThread = Thread {
-                    runCatching {
-                        BufferedReader(InputStreamReader(process.errorStream)).use { reader ->
-                            errBuffer.append(reader.readText().trim())
-                        }
-                    }
+                val outThread = Thread {
+                    runCatching { outBuffer.append(readBounded(process.inputStream).trim()) }
                 }.apply {
                     isDaemon = true
                     start()
                 }
-                val output = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText().trim() }
-                errThread.join(5_000L)
-                val exit = process.waitFor()
+                val errThread = Thread {
+                    runCatching { errBuffer.append(readBounded(process.errorStream).trim()) }
+                }.apply {
+                    isDaemon = true
+                    start()
+                }
+                val finished = process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                if (!finished) {
+                    process.destroyForcibly()
+                    error("shizuku command timed out after ${COMMAND_TIMEOUT_SECONDS}s")
+                }
+                outThread.join(2_000L)
+                errThread.join(2_000L)
+                val exit = process.exitValue()
                 if (exit != 0) error(errBuffer.toString().ifBlank { "shizuku exited with $exit" })
-                output
+                outBuffer.toString().trim()
             } finally {
                 process.destroy()
             }
         }
+    }
+
+    private fun readBounded(stream: InputStream): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        var total = 0
+        stream.use { s ->
+            while (true) {
+                val n = s.read(buf)
+                if (n < 0) break
+                val remaining = MAX_OUTPUT_BYTES - total
+                if (remaining <= 0) break
+                val toWrite = minOf(n, remaining)
+                out.write(buf, 0, toWrite)
+                total += toWrite
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
     }
 
     suspend fun applyBackgroundProtection(pkg: String = APP_PACKAGE): Result<Unit> =

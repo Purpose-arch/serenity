@@ -7,6 +7,8 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 data class SubscriptionFetchResponse(
@@ -181,11 +183,12 @@ object SubscriptionFetcher {
         return lastResult
     }
 
-    private fun readLimited(stream: InputStream, maxBytes: Int): ByteArray {
+    private suspend fun readLimited(stream: InputStream, maxBytes: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(8192)
         var total = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
             val n = stream.read(buf)
             if (n < 0) break
             total += n

@@ -164,10 +164,18 @@ internal class SubscriptionController(
                     val retainedNodes = NodeOwnershipHelper.removeOwners(snap.nodes, setOf(sub.id))
                     val mergedNodes = NodeOwnershipHelper.mergeNodes(retainedNodes, parsed.nodes)
                     retainedIds = mergedNodes.mapTo(HashSet(mergedNodes.size)) { it.nodeId }
+                    val prunedGroups = snap.groups.map { group ->
+                        if (group.kind == GroupKind.DYNAMIC_TOP) {
+                            group.copy(dynamicNodeIds = group.dynamicNodeIds.filter { it in retainedIds })
+                        } else {
+                            group
+                        }
+                    }
                     val keepManual = snap.manualNodeId != null && mergedNodes.any { it.nodeId == snap.manualNodeId }
                     snap.copy(
                         subscriptions = snap.subscriptions.map { if (it.id == sub.id) updatedSub else it },
                         nodes = mergedNodes,
+                        groups = prunedGroups,
                         manualNodeId = if (keepManual) snap.manualNodeId else null,
                         globalSelectionMode = if (keepManual) snap.globalSelectionMode else SelectionMode.AUTO_URLTEST,
                     )
@@ -235,10 +243,18 @@ internal class SubscriptionController(
                         val incomingNodes = succeeded.flatMap { it.second.nodes }
                         val mergedNodes = NodeOwnershipHelper.mergeNodes(retainedNodes, incomingNodes)
                         retainedIds = mergedNodes.mapTo(HashSet(mergedNodes.size)) { it.nodeId }
+                        val prunedGroups = snap.groups.map { group ->
+                            if (group.kind == GroupKind.DYNAMIC_TOP) {
+                                group.copy(dynamicNodeIds = group.dynamicNodeIds.filter { it in retainedIds })
+                            } else {
+                                group
+                            }
+                        }
                         val keepManual = snap.manualNodeId != null && mergedNodes.any { it.nodeId == snap.manualNodeId }
                         snap.copy(
                             subscriptions = updatedSubs,
                             nodes = mergedNodes,
+                            groups = prunedGroups,
                             manualNodeId = if (keepManual) snap.manualNodeId else null,
                             globalSelectionMode = if (keepManual) snap.globalSelectionMode else SelectionMode.AUTO_URLTEST,
                         )
