@@ -44,17 +44,28 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
+import com.serenity.vpn.ui.components.sereneFocusable
 import com.serenity.vpn.ui.components.sereneGlass
 import kotlin.math.abs
 import kotlin.math.max
@@ -522,13 +533,38 @@ fun SereneBottomBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 tabs.forEach { tab ->
+                    val isCurrentTab = tab == selectedTab
                     NavDockItem(
                         tab = tab,
                         tint = palette.accent,
                         selected = true,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
+                            .sereneFocusable(shape = SereneShapes.Capsule)
+                            .onKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyUp &&
+                                    (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.Spacebar)
+                                ) {
+                                    if (tab != currentTab) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        currentOnSelect(tab)
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            .semantics {
+                                role = Role.Tab
+                                this.selected = isCurrentTab
+                                onClick {
+                                    if (tab != currentTab) {
+                                        currentOnSelect(tab)
+                                    }
+                                    true
+                                }
+                            },
                     )
                 }
             }

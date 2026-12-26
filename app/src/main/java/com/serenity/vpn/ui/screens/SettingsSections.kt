@@ -233,7 +233,8 @@ internal fun <T> AdaptiveSegmentedControl(
                 SereneGlassPillChip(
                     label = label,
                     selected = value == selected,
-                    onClick = { if (enabled) onSelect(value) },
+                    enabled = enabled,
+                    onClick = { onSelect(value) },
                 )
             }
         }
@@ -258,7 +259,7 @@ internal fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 36.dp)
+            .defaultMinSize(minHeight = 44.dp)
             .sereneTactileCapsule(
                 shape = SereneShapes.Small,
                 pressScale = 1.015f,

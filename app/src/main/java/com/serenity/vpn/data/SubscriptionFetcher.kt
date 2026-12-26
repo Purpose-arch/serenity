@@ -132,6 +132,9 @@ object SubscriptionFetcher {
                     if (code !in 200..299) {
                         error("HTTP $code")
                     }
+                    if (conn.contentLengthLong > MAX_BODY_BYTES) {
+                        error("subscription too large")
+                    }
                     val rawBytes = conn.inputStream.use { readLimited(it, MAX_BODY_BYTES) }
                     val body = rawBytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
                     val headers = LinkedHashMap<String, String>()
@@ -142,6 +145,7 @@ object SubscriptionFetcher {
                     }
                     return@runCatching SubscriptionFetchResponse(body = body, headers = headers)
                 } finally {
+                    runCatching { conn.errorStream?.close() }
                     conn.disconnect()
                 }
             }

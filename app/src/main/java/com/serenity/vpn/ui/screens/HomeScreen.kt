@@ -289,8 +289,14 @@ fun HomeScreen(
         }
 
         val context = LocalContext.current
-        var oemKillEvent by remember(context, isActiveTab) {
-            mutableStateOf(OemKillDiagnostics.findRecentAbnormalExit(context))
+        var oemKillEvent by remember {
+            mutableStateOf<OemKillDiagnostics.BgExitEvent?>(null)
+        }
+        LaunchedEffect(context, isActiveTab) {
+            if (!isActiveTab) return@LaunchedEffect
+            oemKillEvent = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                OemKillDiagnostics.findRecentAbnormalExit(context)
+            }
         }
         AnimatedVisibility(
             visible = oemKillEvent != null,

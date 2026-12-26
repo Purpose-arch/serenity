@@ -54,12 +54,22 @@ object SubscriptionParser {
         "hwid-required",
     )
 
+    private fun stripInvisible(raw: String): String {
+        for (i in raw.indices) {
+            val ch = raw[i]
+            if (ch == '\u200B' || ch == '\u200C' || ch == '\u200D' || ch == '\uFEFF' || ch == '\u00A0') {
+                return INVISIBLE_CHARS_REGEX.replace(raw, "")
+            }
+        }
+        return raw
+    }
+
     fun parse(
         rawBody: String,
         subscriptionId: String,
         headers: Map<String, String> = emptyMap(),
     ): ParsedSubscription {
-        val cleaned = INVISIBLE_CHARS_REGEX.replace(rawBody, "").trim()
+        val cleaned = stripInvisible(rawBody).trim()
         val decodedBody = if (looksLikeUriList(cleaned)) {
             cleaned
         } else {
@@ -90,7 +100,7 @@ object SubscriptionParser {
         val skipped = mutableListOf<SkippedNode>()
 
         for (rawLine in decodedBody.lines()) {
-            val line = INVISIBLE_CHARS_REGEX.replace(rawLine, "").trim()
+            val line = stripInvisible(rawLine).trim()
             if (line.isEmpty()) continue
             if (line.startsWith('#')) {
                 meta = mergeCommentMetadata(meta, line.removePrefix("#").trim())

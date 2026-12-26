@@ -1,6 +1,7 @@
 package com.serenity.vpn.data
 
 import com.serenity.vpn.core.rules.RuleSetValidator
+import com.serenity.vpn.core.util.AtomicFiles
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -8,6 +9,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -91,6 +94,7 @@ object RuleSetUpdater {
             }.toSet()
             val allowedHosts = ALLOWED_HOSTS + extraAllowedHosts
             for ((fileName, urls) in sources) {
+                currentCoroutineContext().ensureActive()
                 val target = File(dir, fileName)
                 if (!force && RuleSetValidator.isValidSrsFile(target) && (now - lastUpdate) < UPDATE_INTERVAL_MS) {
                     continue
@@ -102,7 +106,7 @@ object RuleSetUpdater {
                 }
             }
             if (failed == 0 && (updated > 0 || allPresent)) {
-                runCatching { stampFile.writeText(now.toString(), Charsets.UTF_8) }
+                AtomicFiles.writeTextSafe(now.toString(), stampFile)
             }
             updated
         } finally {
@@ -110,20 +114,27 @@ object RuleSetUpdater {
         }
     }
 
-    private fun downloadFirstValid(
+    private suspend fun downloadFirstValid(
         urls: List<String>,
         dir: File,
         target: File,
         allowedHosts: Set<String>,
     ): Boolean {
         for (url in urls) {
+            currentCoroutineContext().ensureActive()
             val temp = File(dir, "${target.name}.tmp")
-            val ok = runCatching {
+            val ok = try {
                 val bytes = fetchHttpsBytes(url, allowedHosts)
-                if (!RuleSetValidator.isValidSrsBytes(bytes)) return@runCatching false
-                temp.writeBytes(bytes)
-                RuleSetValidator.atomicReplace(temp, target)
-            }.getOrElse {
+                if (!RuleSetValidator.isValidSrsBytes(bytes)) {
+                    false
+                } else {
+                    temp.writeBytes(bytes)
+                    RuleSetValidator.atomicReplace(temp, target)
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                runCatching { temp.delete() }
+                throw ce
+            } catch (_: Throwable) {
                 runCatching { temp.delete() }
                 false
             }
@@ -132,10 +143,11 @@ object RuleSetUpdater {
         return false
     }
 
-    private fun fetchHttpsBytes(initialUrl: String, allowedHosts: Set<String>): ByteArray {
+    private suspend fun fetchHttpsBytes(initialUrl: String, allowedHosts: Set<String>): ByteArray {
         var currentUrl = URL(initialUrl)
         var redirects = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
             require(currentUrl.protocol.equals("https", ignoreCase = true)) {
                 "only HTTPS allowed for rule sets"
             }
@@ -152,7 +164,7 @@ object RuleSetUpdater {
             }
             try {
                 val code = conn.responseCode
-                if (code in setOf(301, 302, 303, 307, 308)) {
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     val location = conn.getHeaderField("Location") ?: error("missing redirect Location")
                     require(redirects < MAX_REDIRECTS) { "too many redirects" }
                     currentUrl = URL(currentUrl, location)
@@ -160,18 +172,23 @@ object RuleSetUpdater {
                     continue
                 }
                 if (code !in 200..299) error("HTTP $code")
+                if (conn.contentLengthLong > RuleSetValidator.MAX_VALID_BYTES) {
+                    error("rule set too large")
+                }
                 return conn.inputStream.use { readLimited(it, RuleSetValidator.MAX_VALID_BYTES.toInt()) }
             } finally {
+                runCatching { conn.errorStream?.close() }
                 conn.disconnect()
             }
         }
     }
 
-    private fun readLimited(stream: InputStream, maxBytes: Int): ByteArray {
+    private suspend fun readLimited(stream: InputStream, maxBytes: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(16 * 1024)
         var total = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
             val n = stream.read(buf)
             if (n < 0) break
             total += n

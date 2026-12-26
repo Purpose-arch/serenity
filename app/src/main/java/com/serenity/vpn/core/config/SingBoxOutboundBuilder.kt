@@ -344,7 +344,7 @@ internal object SingBoxOutboundBuilder {
             if (part.isEmpty()) return@mapNotNull null
             val range = part.split('-')
             when (range.size) {
-                1 -> range[0].toIntOrNull()?.takeIf { it in 1..65535 }?.toString()
+                1 -> range[0].toIntOrNull()?.takeIf { it in 1..65535 }?.let { "$it:$it" }
                 2 -> {
                     val start = range[0].toIntOrNull()?.takeIf { it in 1..65535 }
                     val end = range[1].toIntOrNull()?.takeIf { it in 1..65535 }

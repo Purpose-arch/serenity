@@ -54,6 +54,7 @@ import com.serenity.vpn.ui.components.CountryFlagBadge
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.sereneClickable
+import com.serenity.vpn.ui.components.sereneFocusable
 import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.sereneRowSurface
@@ -180,6 +181,7 @@ internal fun SubgroupPill(
                 borderColor = border,
                 borderWidth = 0.65.dp,
             )
+            .sereneFocusable(shape = SereneShapes.Capsule)
             .combinedClickable(
                 interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,

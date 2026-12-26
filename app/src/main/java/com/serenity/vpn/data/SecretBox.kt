@@ -36,11 +36,18 @@ object AndroidKeystoreCipher : CryptoCipher {
     private const val IV_LENGTH_BYTES = 12
     const val PREFIX = "ENC1:"
 
+    @Volatile
+    private var cachedKey: SecretKey? = null
+
     @Synchronized
     private fun getOrCreateKey(): SecretKey {
+        cachedKey?.let { return it }
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
         val existing = ks.getKey(KEY_ALIAS, null) as? SecretKey
-        if (existing != null) return existing
+        if (existing != null) {
+            cachedKey = existing
+            return existing
+        }
         val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
         val spec = KeyGenParameterSpec.Builder(
             KEY_ALIAS,
@@ -51,7 +58,7 @@ object AndroidKeystoreCipher : CryptoCipher {
             .setKeySize(256)
             .build()
         keyGen.init(spec)
-        return keyGen.generateKey()
+        return keyGen.generateKey().also { cachedKey = it }
     }
 
     override fun encryptToString(plaintext: String): String {

@@ -52,7 +52,7 @@ object DynamicTopValidator {
                     }
                     try {
                         val code = conn.responseCode
-                        if (code in setOf(301, 302, 303, 307, 308)) {
+                        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                             val location = conn.getHeaderField("Location") ?: return@withContext null
                             if (redirects >= MAX_REDIRECTS) return@withContext null
                             val nextUrl = URL(currentUrl, location)
@@ -116,6 +116,7 @@ object DynamicTopValidator {
                             dropDetected = dropDetected,
                         )
                     } finally {
+                        runCatching { conn.errorStream?.close() }
                         conn.disconnect()
                     }
                 }

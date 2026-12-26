@@ -57,9 +57,12 @@ class CompiledNodeGroupRule(val rule: NodeGroupRule) {
         if (excludeCountries.any { CountryDictionary.matchesCountry(node.countryCode, node.name, it) }) {
             return ExclusionReason.COUNTRY_EXCLUDED
         }
-        val lowerName = node.name.lowercase()
-        val lowerTransport = node.transport.lowercase()
-        if (excludeKeywords.any { lowerName.contains(it) || lowerTransport.contains(it) }) {
+        val needLower = excludeKeywords.isNotEmpty() || includeKeywords.isNotEmpty()
+        val lowerName = if (needLower) node.name.lowercase() else ""
+        val lowerTransport = if (needLower) node.transport.lowercase() else ""
+        if (excludeKeywords.isNotEmpty() &&
+            excludeKeywords.any { lowerName.contains(it) || lowerTransport.contains(it) }
+        ) {
             return ExclusionReason.KEYWORD_EXCLUDED
         }
         if (excludeRegex != null && excludeRegex.containsMatchIn(node.name)) {

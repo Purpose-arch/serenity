@@ -68,4 +68,12 @@ class ClashApiSocketClientTest {
         val chunked = "10\r\n{\"connections\":[\r\n2\r\n]}\r\n0\r\n\r\n"
         assertEquals("{\"connections\":[]}", ClashApiSocketClient.decodeChunkedBody(chunked))
     }
+
+    @Test
+    fun decodesChunkedHttpBodyWithMultibyteUtf8() {
+        val payload = "{\"chains\":[\"🇷🇺 Россия → авто\"]}"
+        val bytes = payload.toByteArray(Charsets.UTF_8)
+        val chunked = "${bytes.size.toString(16)}\r\n$payload\r\n0\r\n\r\n"
+        assertEquals(payload, ClashApiSocketClient.decodeChunkedBody(chunked))
+    }
 }

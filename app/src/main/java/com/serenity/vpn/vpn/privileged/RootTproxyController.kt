@@ -4,6 +4,7 @@ import com.serenity.vpn.core.util.runCatchingNonCancelable
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -74,9 +75,9 @@ object RootTproxyController {
                 .redirectErrorStream(true)
                 .start()
             try {
-                val outBuf = StringBuilder()
+                val outRef = AtomicReference("")
                 val reader = Thread {
-                    runCatching { outBuf.append(readBounded(proc.inputStream)) }
+                    runCatching { outRef.set(readBounded(proc.inputStream)) }
                 }.apply {
                     isDaemon = true
                     start()
@@ -87,7 +88,7 @@ object RootTproxyController {
                     return@runCatchingNonCancelable false
                 }
                 reader.join(2_000L)
-                proc.exitValue() == 0 && outBuf.toString().contains("uid=0")
+                proc.exitValue() == 0 && outRef.get().contains("uid=0")
             } finally {
                 proc.destroy()
             }
@@ -101,9 +102,9 @@ object RootTproxyController {
                 .redirectErrorStream(true)
                 .start()
             try {
-                val outBuf = StringBuilder()
+                val outRef = AtomicReference("")
                 val reader = Thread {
-                    runCatching { outBuf.append(readBounded(proc.inputStream).trim()) }
+                    runCatching { outRef.set(readBounded(proc.inputStream).trim()) }
                 }.apply {
                     isDaemon = true
                     start()
@@ -116,7 +117,7 @@ object RootTproxyController {
                 reader.join(2_000L)
                 val exitCode = proc.exitValue()
                 if (exitCode != 0) {
-                    val out = outBuf.toString().trim()
+                    val out = outRef.get().trim()
                     error(out.ifBlank { "su exited with code $exitCode" })
                 }
             } finally {

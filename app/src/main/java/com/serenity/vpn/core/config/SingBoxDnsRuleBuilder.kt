@@ -47,7 +47,9 @@ internal object SingBoxDnsRuleBuilder {
                         put("tag", "fakeip")
                         put("type", "fakeip")
                         put("inet4_range", "198.18.0.0/15")
-                        put("inet6_range", "2001:2::/48")
+                        if (settings.ipv6Mode != Ipv6Mode.OFF) {
+                            put("inet6_range", "2001:2::/48")
+                        }
                     }
                 }
             }
@@ -88,7 +90,9 @@ internal object SingBoxDnsRuleBuilder {
                     addJsonObject {
                         putJsonArray("query_type") {
                             add("A")
-                            add("AAAA")
+                            if (settings.ipv6Mode != Ipv6Mode.OFF) {
+                                add("AAAA")
+                            }
                         }
                         put("server", "fakeip")
                     }

@@ -68,6 +68,7 @@ object WebDavClient {
                 }
                 code
             } finally {
+                runCatching { conn.errorStream?.close() }
                 conn.disconnect()
             }
         }
@@ -81,6 +82,7 @@ object WebDavClient {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "PUT"
                 doOutput = true
+                setFixedLengthStreamingMode(bytes.size)
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 instanceFollowRedirects = false
@@ -98,6 +100,7 @@ object WebDavClient {
                     error("upload failed: http $code")
                 }
             } finally {
+                runCatching { conn.errorStream?.close() }
                 conn.disconnect()
             }
         }
@@ -127,6 +130,7 @@ object WebDavClient {
                 }
                 conn.inputStream.use { readBounded(it) }
             } finally {
+                runCatching { conn.errorStream?.close() }
                 conn.disconnect()
             }
         }

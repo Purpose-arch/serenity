@@ -1,9 +1,12 @@
 package com.serenity.vpn.ui.screens
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.PersistableBundle
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,11 +28,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -221,6 +229,7 @@ internal fun SettingsConnectionPage(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = 40.dp)
                         .sereneClickable {
                             runCatching {
                                 context.startActivity(
@@ -250,6 +259,7 @@ internal fun SettingsConnectionPage(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 40.dp)
                             .sereneClickable {
                                 com.serenity.vpn.vpn.TileRequestHelper.requestAddTile(context)
                             },
@@ -333,6 +343,7 @@ internal fun SettingsConnectionPage(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = 40.dp)
                         .sereneClickable { onOpenCustomRules() },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -397,7 +408,14 @@ internal fun SettingsConnectionPage(
                                 label = stringResource(R.string.action_copy).lowercase(),
                                 onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("serenity_lan_socks5", credsSummary))
+                                    val clip = ClipData.newPlainText("serenity_lan_socks5", credsSummary).apply {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            description.extras = PersistableBundle().apply {
+                                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                            }
+                                        }
+                                    }
+                                    cm?.setPrimaryClip(clip)
                                 },
                             )
                             DialogMiniActionPill(
@@ -414,8 +432,18 @@ internal fun SettingsConnectionPage(
 
         item(key = "shizuku_section") {
             val scope = rememberCoroutineScope()
+            val lifecycleOwner = LocalLifecycleOwner.current
             var shizukuStatus by remember(context) {
                 mutableStateOf(com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context))
+            }
+            DisposableEffect(lifecycleOwner, context) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        shizukuStatus = com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
             var shizukuNote by remember { mutableStateOf<String?>(null) }
             val protectedOkMsg = stringResource(R.string.settings_shizuku_protected_ok).lowercase()

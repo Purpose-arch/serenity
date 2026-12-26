@@ -63,6 +63,7 @@ import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SmoothOdometerText
 import com.serenity.vpn.ui.components.SmoothRollingText
 import com.serenity.vpn.ui.components.SereneGlassTokens
+import com.serenity.vpn.ui.components.sereneClickable
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.components.sereneTactileCapsule
@@ -171,11 +172,7 @@ fun SubscriptionsScreen(
                                 rimBottom = palette.rimBottom,
                                 specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
                             )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                enabled = !isBusy,
-                            ) { onRefreshAll() },
+                            .sereneClickable(enabled = !isBusy) { onRefreshAll() },
                         contentAlignment = Alignment.Center,
                     ) {
                         SpinningRefreshIcon(
@@ -205,10 +202,7 @@ fun SubscriptionsScreen(
                             rimBottom = palette.rimBottom,
                             specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
                         )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { showAddDialog = true },
+                        .sereneClickable { showAddDialog = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -452,13 +446,12 @@ fun SubscriptionsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (sub.url.isNotBlank()) {
-                                Box(modifier = Modifier.graphicsLayer { alpha = if (isBusy) 0.45f else 1f }) {
-                                    SereneGlassPillChip(
-                                        label = stringResource(R.string.action_refresh).lowercase(),
-                                        selected = false,
-                                        onClick = { if (!isBusy) onRefreshSubscription(sub) },
-                                    )
-                                }
+                                SereneGlassPillChip(
+                                    label = stringResource(R.string.action_refresh).lowercase(),
+                                    selected = false,
+                                    enabled = !isBusy,
+                                    onClick = { onRefreshSubscription(sub) },
+                                )
                             } else {
                                 Box(Modifier)
                             }
@@ -489,10 +482,7 @@ fun SubscriptionsScreen(
                                             shape = SereneShapes.Capsule,
                                             fillColor = palette.surfaceSubtle.copy(alpha = 0.65f),
                                         )
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                        ) { editingSub = sub }
+                                        .sereneClickable { editingSub = sub }
                                         .padding(horizontal = SereneTokens.BadgePaddingH, vertical = SereneTokens.Space8),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -516,10 +506,7 @@ fun SubscriptionsScreen(
                                         shape = SereneShapes.Capsule,
                                         fillColor = if (isArmed) palette.danger.copy(alpha = 0.14f) else palette.surfaceSubtle.copy(alpha = 0.65f),
                                     )
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                    ) {
+                                    .sereneClickable {
                                         if (isArmed) {
                                             armedDeleteId = null
                                             onDeleteSubscription(sub.id)

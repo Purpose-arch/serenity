@@ -61,7 +61,7 @@ internal object VpnNotificationBuilder {
         connectedSinceMs: Long,
         showStopAction: Boolean = true,
     ): Notification {
-        val reconnectIntent = PendingIntent.getService(
+        val reconnectIntent = PendingIntent.getForegroundService(
             context,
             3,
             Intent(context, SereneVpnService::class.java).apply {
@@ -88,7 +88,7 @@ internal object VpnNotificationBuilder {
             )
 
         if (showStopAction) {
-            val stopIntent = PendingIntent.getService(
+            val stopIntent = PendingIntent.getForegroundService(
                 context,
                 2,
                 Intent(context, SereneVpnService::class.java).apply {

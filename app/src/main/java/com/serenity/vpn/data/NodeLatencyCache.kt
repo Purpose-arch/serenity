@@ -110,8 +110,14 @@ class NodeLatencyCache(
     }
 
     fun clear() {
-        _latencies.value = emptyMap()
-        persistQueue.trySend(emptyMap())
+        var hadEntries = false
+        _latencies.update { current ->
+            hadEntries = current.isNotEmpty()
+            if (hadEntries) emptyMap() else current
+        }
+        if (hadEntries) {
+            persistQueue.trySend(emptyMap())
+        }
     }
 
     companion object {

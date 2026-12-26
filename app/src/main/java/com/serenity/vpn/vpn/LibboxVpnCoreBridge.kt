@@ -494,8 +494,13 @@ class LibboxVpnCoreBridge(
         network: Network?,
     ) {
         if (network == null) {
-            if (lastInterfaceName != "") {
-                lastInterfaceName = ""
+            val changed = synchronized(interfaceLock) {
+                if (lastInterfaceName == "") false else {
+                    lastInterfaceName = ""
+                    true
+                }
+            }
+            if (changed) {
                 runCatching { vpnService.setUnderlyingNetworks(null) }
                 listener.updateDefaultInterface("", -1, false, false)
             }
@@ -506,9 +511,12 @@ class LibboxVpnCoreBridge(
         val linkProps = runCatching { cm.getLinkProperties(network) }.getOrNull()
         val ifName = linkProps?.interfaceName.orEmpty()
         if (ifName.startsWith("tun")) return
-        val prevIfName = lastInterfaceName
-        if (ifName == prevIfName) return
-        lastInterfaceName = ifName
+        val prevIfName = synchronized(interfaceLock) {
+            val prev = lastInterfaceName
+            if (ifName == prev) return
+            lastInterfaceName = ifName
+            prev
+        }
         runCatching { vpnService.setUnderlyingNetworks(arrayOf(network)) }
         val ifIndex = if (ifName.isNotEmpty()) {
             runCatching { JavaNetworkInterface.getByName(ifName)?.index ?: -1 }.getOrDefault(-1)

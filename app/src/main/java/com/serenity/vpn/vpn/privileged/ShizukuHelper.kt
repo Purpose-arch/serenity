@@ -6,6 +6,7 @@ import com.serenity.vpn.core.util.runCatchingNonCancelable
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -92,16 +93,16 @@ object ShizukuHelper {
             ).apply { isAccessible = true }
             val process = newProcess.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
             try {
-                val outBuffer = StringBuilder()
-                val errBuffer = StringBuilder()
+                val outRef = AtomicReference("")
+                val errRef = AtomicReference("")
                 val outThread = Thread {
-                    runCatching { outBuffer.append(readBounded(process.inputStream).trim()) }
+                    runCatching { outRef.set(readBounded(process.inputStream).trim()) }
                 }.apply {
                     isDaemon = true
                     start()
                 }
                 val errThread = Thread {
-                    runCatching { errBuffer.append(readBounded(process.errorStream).trim()) }
+                    runCatching { errRef.set(readBounded(process.errorStream).trim()) }
                 }.apply {
                     isDaemon = true
                     start()
@@ -114,8 +115,8 @@ object ShizukuHelper {
                 outThread.join(2_000L)
                 errThread.join(2_000L)
                 val exit = process.exitValue()
-                if (exit != 0) error(errBuffer.toString().ifBlank { "shizuku exited with $exit" })
-                outBuffer.toString().trim()
+                if (exit != 0) error(errRef.get().ifBlank { "shizuku exited with $exit" })
+                outRef.get().trim()
             } finally {
                 process.destroy()
             }

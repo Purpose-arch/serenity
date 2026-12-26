@@ -25,6 +25,11 @@ internal class GroupController(
     private val setStatusBanner: (String) -> Unit,
     private val presetAddedMessage: () -> String,
 ) {
+    private val compiledRuleCache = object : LinkedHashMap<NodeGroupRule, CompiledNodeGroupRule>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<NodeGroupRule, CompiledNodeGroupRule>?): Boolean =
+            size > 32
+    }
+
     fun activeRule(snap: SerenitySnapshot): NodeGroupRule? =
         NodeGroupEngine.selectActiveRule(
             rules = snap.groups,
@@ -32,8 +37,12 @@ internal class GroupController(
             pinnedRuleId = snap.pinnedGroupId,
         )
 
-    fun evaluateRule(rule: NodeGroupRule, snap: SerenitySnapshot): GroupEvaluationResult =
-        NodeGroupEngine.evaluate(CompiledNodeGroupRule(rule), snap.nodes, enableFallback = true)
+    fun evaluateRule(rule: NodeGroupRule, snap: SerenitySnapshot): GroupEvaluationResult {
+        val compiled = synchronized(compiledRuleCache) {
+            compiledRuleCache.getOrPut(rule) { CompiledNodeGroupRule(rule) }
+        }
+        return NodeGroupEngine.evaluate(compiled, snap.nodes, enableFallback = true)
+    }
 
     fun activeGroupNodes(snap: SerenitySnapshot): List<Node> {
         val rule = activeRule(snap)

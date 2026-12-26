@@ -191,6 +191,11 @@ internal object StructuredConfigParser {
                     val pw = map["password"].orEmpty()
                     if (cipher.isNotBlank() && pw.isNotBlank()) "$cipher:$pw" else pw
                 }
+                NodeProtocol.TUIC -> {
+                    val uuid = map["uuid"].orEmpty()
+                    val pw = map["password"].orEmpty()
+                    if (uuid.isNotBlank() && pw.isNotBlank()) "$uuid:$pw" else uuid.ifBlank { pw }
+                }
                 else -> map["uuid"] ?: map["password"].orEmpty()
             }
             if (auth.isNotBlank()) params["auth"] = auth
@@ -209,6 +214,12 @@ internal object StructuredConfigParser {
                 params["security"] = "reality"
             }
             map["short-id"]?.takeIf { it.isNotBlank() }?.let { params["sid"] = it }
+            map["obfs"]?.takeIf { it.isNotBlank() }?.let { params["obfs"] = it }
+            map["obfs-password"]?.takeIf { it.isNotBlank() }?.let { params["obfs-password"] = it }
+            map["up"]?.takeIf { it.isNotBlank() }?.let { params["up"] = it }
+            map["down"]?.takeIf { it.isNotBlank() }?.let { params["down"] = it }
+            map["congestion-controller"]?.takeIf { it.isNotBlank() }?.let { params["congestion_control"] = it }
+            map["udp-relay-mode"]?.takeIf { it.isNotBlank() }?.let { params["udp_relay_mode"] = it }
             val name = map["name"]?.ifBlank { "$host:$port" } ?: "$host:$port"
             val id = Base64AndUrl.stableNodeId(protocol.name.lowercase(), host, port, auth, sni, transport, params["path"].orEmpty())
             nodes.add(

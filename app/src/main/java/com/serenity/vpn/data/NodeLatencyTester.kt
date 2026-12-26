@@ -78,7 +78,17 @@ object NodeLatencyTester {
         val alwaysVerifyTls: Boolean,
         val strictCertVerify: Boolean,
         val checkHttpOrigin: Boolean,
-    )
+    ) {
+        fun toProbeKey(): ProbeKey = ProbeKey(
+            ip = address.hostAddress.orEmpty(),
+            port = port,
+            sniHost = sniHost.lowercase(),
+            alwaysVerifyTls = alwaysVerifyTls,
+            strictCertVerify = strictCertVerify,
+            checkHttpOrigin = checkHttpOrigin,
+            httpPath = if (checkHttpOrigin) httpPath else "",
+        )
+    }
 
     private data class ProbeKey(
         val ip: String,
@@ -176,37 +186,27 @@ object NodeLatencyTester {
             }
         }
 
-        // Probe UDP-only protocols (Hysteria2 / TUIC) via lightweight DNS + UDP datagram check
-        // so groups containing only QUIC nodes don't return an empty latency map.
+        // Probe UDP-only protocols (Hysteria2 / TUIC) concurrently with TCP Phase 1
+        // so mixed subscriptions don't pay sequential UDP timeout latency.
         val udpNodes = uniqueNodes.filter { isUdpOnlyProtocol(it.protocol) }
         val tcpNodes = uniqueNodes.filter { !isUdpOnlyProtocol(it.protocol) }
-        if (udpNodes.isNotEmpty()) {
-            coroutineScope {
-                udpNodes.map { node ->
-                    async {
-                        semaphore.withPermit {
-                            currentCoroutineContext().ensureActive()
-                            val rtt = probeUdpReachability(node, physicalNetwork, timeoutMs, dnsCache, dnsMisses)
-                            if (rtt != null && rtt > 0) {
-                                results[node.nodeId] = rtt
-                                maybeEmit(force = false)
-                            }
-                        }
-                    }
-                }.awaitAll()
-            }
-        }
-        if (tcpNodes.isEmpty()) {
-            maybeEmit(force = true)
-            return@withContext HashMap(results)
-        }
-
-        // Phase 1: Parallel initial sweep with endpoint deduplication.
         val inflightProbes = ConcurrentHashMap<ProbeKey, Deferred<Int?>>()
         val specsByNodeId = ConcurrentHashMap<String, ProbeSpec>()
 
         coroutineScope {
-            tcpNodes.map { node ->
+            val udpJobs = udpNodes.map { node ->
+                async {
+                    semaphore.withPermit {
+                        currentCoroutineContext().ensureActive()
+                        val rtt = probeUdpReachability(node, physicalNetwork, timeoutMs, dnsCache, dnsMisses)
+                        if (rtt != null && rtt > 0) {
+                            results[node.nodeId] = rtt
+                            maybeEmit(force = false)
+                        }
+                    }
+                }
+            }
+            val tcpJobs = tcpNodes.map { node ->
                 async {
                     currentCoroutineContext().ensureActive()
                     val spec = buildProbeSpec(node, physicalNetwork, dnsCache, dnsMisses)
@@ -216,15 +216,7 @@ object NodeLatencyTester {
                         return@async
                     }
                     specsByNodeId[node.nodeId] = spec
-                    val key = ProbeKey(
-                        ip = spec.address.hostAddress.orEmpty(),
-                        port = spec.port,
-                        sniHost = spec.sniHost.lowercase(),
-                        alwaysVerifyTls = spec.alwaysVerifyTls,
-                        strictCertVerify = spec.strictCertVerify,
-                        checkHttpOrigin = spec.checkHttpOrigin,
-                        httpPath = if (spec.checkHttpOrigin) spec.httpPath else "",
-                    )
+                    val key = spec.toProbeKey()
                     val deferred = inflightProbes.computeIfAbsent(key) {
                         async {
                             semaphore.withPermit {
@@ -252,7 +244,12 @@ object NodeLatencyTester {
                     results[node.nodeId] = rtt
                     maybeEmit(force = false)
                 }
-            }.awaitAll()
+            }
+            (udpJobs + tcpJobs).awaitAll()
+        }
+        if (tcpNodes.isEmpty()) {
+            maybeEmit(force = true)
+            return@withContext HashMap(results)
         }
 
         // Phase 2: Stability & speed shootout among top contenders (including latency ties).
@@ -280,15 +277,7 @@ object NodeLatencyTester {
                 topCandidates.map { (node, firstMs) ->
                     async {
                         val spec = specsByNodeId[node.nodeId] ?: return@async
-                        val key = ProbeKey(
-                            ip = spec.address.hostAddress.orEmpty(),
-                            port = spec.port,
-                            sniHost = spec.sniHost.lowercase(),
-                            alwaysVerifyTls = spec.alwaysVerifyTls,
-                            strictCertVerify = spec.strictCertVerify,
-                            checkHttpOrigin = spec.checkHttpOrigin,
-                            httpPath = if (spec.checkHttpOrigin) spec.httpPath else "",
-                        )
+                        val key = spec.toProbeKey()
                         val scoreDeferred = verifyCache.computeIfAbsent(key) {
                             async {
                                 semaphore.withPermit {

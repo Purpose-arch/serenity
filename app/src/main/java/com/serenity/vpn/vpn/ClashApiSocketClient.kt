@@ -119,42 +119,74 @@ object ClashApiSocketClient {
             val request = "$method $path HTTP/1.0\r\nHost: localhost\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
             s.outputStream.write(request.toByteArray(Charsets.UTF_8))
             s.outputStream.flush()
-            val rawText = readBounded(s.inputStream)
-            val headerEnd = rawText.indexOf("\r\n\r\n")
+            val rawBytes = readBoundedBytes(s.inputStream)
+            val headerEnd = indexOfBytes(rawBytes, HEADER_DELIMITER)
             if (headerEnd < 0) return RawHttpResponse(500, "")
-            val headers = rawText.substring(0, headerEnd)
+            val headers = String(rawBytes, 0, headerEnd, Charsets.ISO_8859_1)
             val statusLine = headers.lineSequence().firstOrNull().orEmpty()
             val statusCode = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: 500
-            val rawBody = rawText.substring(headerEnd + 4)
+            val bodyBytes = rawBytes.copyOfRange(headerEnd + HEADER_DELIMITER.size, rawBytes.size)
             val isChunked = headers.lineSequence().any { line ->
                 val lower = line.lowercase(Locale.US)
                 lower.startsWith("transfer-encoding:") && lower.contains("chunked")
             }
-            val body = if (isChunked) decodeChunkedBody(rawBody) else rawBody
-            RawHttpResponse(statusCode, body)
+            val decodedBytes = if (isChunked) decodeChunkedBytes(bodyBytes) else bodyBytes
+            RawHttpResponse(statusCode, String(decodedBytes, Charsets.UTF_8))
         }
     }
 
-    internal fun decodeChunkedBody(raw: String): String {
-        val out = StringBuilder(raw.length)
+    internal fun decodeChunkedBody(raw: String): String =
+        String(decodeChunkedBytes(raw.toByteArray(Charsets.UTF_8)), Charsets.UTF_8)
+
+    internal fun decodeChunkedBytes(raw: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(raw.size)
         var pos = 0
-        while (pos < raw.length) {
-            val lineEnd = raw.indexOf("\r\n", pos)
+        while (pos < raw.size) {
+            val lineEnd = indexOfBytes(raw, CRLF, pos)
             if (lineEnd < 0) break
-            val sizeHex = raw.substring(pos, lineEnd).substringBefore(';').trim()
+            val sizeLine = String(raw, pos, lineEnd - pos, Charsets.ISO_8859_1)
+            val sizeHex = sizeLine.substringBefore(';').trim()
             val chunkSize = sizeHex.toIntOrNull(16) ?: return raw
+            if (chunkSize < 0) return raw
             if (chunkSize == 0) break
-            val dataStart = lineEnd + 2
+            val dataStart = lineEnd + CRLF.size
             val dataEnd = dataStart + chunkSize
-            if (dataEnd > raw.length) return raw
-            out.append(raw, dataStart, dataEnd)
+            if (dataEnd > raw.size) return raw
+            out.write(raw, dataStart, chunkSize)
             pos = dataEnd
-            if (raw.startsWith("\r\n", pos)) pos += 2
+            if (pos + CRLF.size <= raw.size && raw[pos] == '\r'.code.toByte() && raw[pos + 1] == '\n'.code.toByte()) {
+                pos += CRLF.size
+            }
         }
-        return out.toString()
+        return out.toByteArray()
     }
 
-    private fun readBounded(stream: InputStream): String {
+    private fun indexOfBytes(haystack: ByteArray, needle: ByteArray, start: Int = 0): Int {
+        val limit = haystack.size - needle.size
+        var i = start
+        while (i <= limit) {
+            var matched = true
+            for (j in needle.indices) {
+                if (haystack[i + j] != needle[j]) {
+                    matched = false
+                    break
+                }
+            }
+            if (matched) return i
+            i++
+        }
+        return -1
+    }
+
+    private val CRLF = byteArrayOf('\r'.code.toByte(), '\n'.code.toByte())
+    private val HEADER_DELIMITER = byteArrayOf(
+        '\r'.code.toByte(),
+        '\n'.code.toByte(),
+        '\r'.code.toByte(),
+        '\n'.code.toByte(),
+    )
+
+    private fun readBoundedBytes(stream: InputStream): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(4096)
         var total = 0
@@ -165,6 +197,6 @@ object ClashApiSocketClient {
             if (total > MAX_RESPONSE_BYTES) break
             out.write(buf, 0, n)
         }
-        return out.toString(Charsets.UTF_8.name())
+        return out.toByteArray()
     }
 }

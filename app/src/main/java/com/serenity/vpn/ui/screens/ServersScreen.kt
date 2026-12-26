@@ -68,6 +68,7 @@ import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SubgroupEditorDialog
 import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.SereneGlassTokens
+import com.serenity.vpn.ui.components.sereneClickable
 import com.serenity.vpn.ui.components.sereneGlass
 import com.serenity.vpn.ui.components.sereneRowSurface
 import com.serenity.vpn.ui.components.sereneTactileCapsule
@@ -367,10 +368,7 @@ fun ServersScreen(
                                 rimBottom = palette.rimBottom,
                                 specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
                             )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { showFilters = !showFilters },
+                            .sereneClickable { showFilters = !showFilters },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -397,11 +395,7 @@ fun ServersScreen(
                                 rimBottom = palette.rimBottom,
                                 specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
                             )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                enabled = !isTestingLatency,
-                            ) { onPingNodes(groupNodes) },
+                            .sereneClickable(enabled = !isTestingLatency) { onPingNodes(groupNodes) },
                         contentAlignment = Alignment.Center,
                     ) {
                         SpinningRefreshIcon(
@@ -431,10 +425,7 @@ fun ServersScreen(
                             rimBottom = palette.rimBottom,
                             specularTopAlpha = SereneGlassTokens.SPECULAR_TOP_BUTTON,
                         )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { editingGroup = null; showEditor = true },
+                        .sereneClickable { editingGroup = null; showEditor = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

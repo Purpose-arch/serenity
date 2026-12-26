@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -395,6 +396,7 @@ private fun SerenityRoot(
                             .then(
                                 if (!isSelected) {
                                     Modifier
+                                        .focusProperties { canFocus = false }
                                         .clearAndSetSemantics {}
                                         .pointerInput(tab) {
                                             awaitPointerEventScope {

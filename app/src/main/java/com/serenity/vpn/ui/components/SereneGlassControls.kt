@@ -48,11 +48,17 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -313,9 +319,33 @@ fun <T> SereneLiquidSegmentedControl(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .sereneFocusable(shape = SereneShapes.Capsule, enabled = enabled)
+                            .onKeyEvent { event ->
+                                if (enabled && event.type == KeyEventType.KeyUp &&
+                                    (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.Spacebar)
+                                ) {
+                                    val liveItems = currentItems
+                                    if (index < liveItems.size && liveItems[index].first != currentSelected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        currentOnSelect(liveItems[index].first)
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                             .semantics {
                                 role = Role.Tab
                                 this.selected = isActive
+                                if (enabled) {
+                                    onClick {
+                                        val liveItems = currentItems
+                                        if (index < liveItems.size && liveItems[index].first != currentSelected) {
+                                            currentOnSelect(liveItems[index].first)
+                                        }
+                                        true
+                                    }
+                                }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -378,9 +408,25 @@ fun SereneGlassSwitch(
     Box(
         modifier = modifier
             .size(width = 52.dp, height = 30.dp)
+            .sereneFocusable(shape = SereneShapes.Capsule)
+            .onKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp &&
+                    (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.Spacebar)
+                ) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    currentOnChange(!currentChecked)
+                    true
+                } else {
+                    false
+                }
+            }
             .semantics {
                 role = Role.Switch
                 toggleableState = ToggleableState(checked)
+                onClick {
+                    currentOnChange(!currentChecked)
+                    true
+                }
             }
             .clip(SereneShapes.Capsule)
             .background(trackColor, SereneShapes.Capsule)
@@ -487,6 +533,7 @@ fun SereneGlassCheckbox(
                 rimWidth = 1.2.dp,
                 specularTopAlpha = if (checked) 0.12f else 0f,
             )
+            .sereneFocusable(shape = SereneShapes.Capsule)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -547,6 +594,7 @@ fun SereneGlassPrimaryButton(
                 rimWidth = 0.65.dp,
                 specularTopAlpha = 0.12f,
             )
+            .sereneFocusable(shape = SereneShapes.Capsule, enabled = enabled)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -576,6 +624,7 @@ fun SereneGlassPillChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     accentColor: Color = LocalSerenePalette.current.accent,
 ) {
     val palette = LocalSerenePalette.current
@@ -596,7 +645,10 @@ fun SereneGlassPillChip(
     )
     Row(
         modifier = modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .semantics { role = Role.Button }
             .sereneTactileCapsule(
+                enabled = enabled,
                 shape = SereneShapes.Capsule,
                 pressScale = 1.06f,
                 glowColor = accentColor,
@@ -608,9 +660,11 @@ fun SereneGlassPillChip(
                 borderColor = border,
                 borderWidth = 0.75.dp,
             )
+            .sereneFocusable(shape = SereneShapes.Capsule, enabled = enabled)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                enabled = enabled,
                 onClick = onClick,
             )
             .padding(horizontal = SereneTokens.PillPaddingH, vertical = SereneTokens.PillPaddingV),

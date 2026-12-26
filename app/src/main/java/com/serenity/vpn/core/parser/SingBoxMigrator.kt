@@ -129,7 +129,8 @@ object SingBoxMigrator {
                             add(buildJsonObject {
                                 for ((sk, sv) in srv) put(sk, sv)
                                 val addr = srv["address"]?.jsonPrimitive?.content.orEmpty()
-                                if ((addr.startsWith("https://") || addr.startsWith("tls://")) &&
+                                if ((addr.startsWith("https://", ignoreCase = true) ||
+                                        addr.startsWith("tls://", ignoreCase = true)) &&
                                     !srv.containsKey("domain_resolver")
                                 ) {
                                     put("domain_resolver", "local-dns")

@@ -48,15 +48,19 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
         mtu: Int = 1400,
         ipv6Address: String? = null,
     ): Result<Unit> = runCatching {
+        filesDir.mkdirs()
         val cfgFile = File(filesDir, "hev-socks5-tunnel.yaml")
-        cfgFile.writeText(
-            buildYamlConfig(
-                socks5Port = socks5Port,
-                mtu = mtu,
-                ipv6Address = ipv6Address,
-            ),
-            Charsets.UTF_8,
+        val tmpFile = File(filesDir, "hev-socks5-tunnel.yaml.tmp")
+        val yaml = buildYamlConfig(
+            socks5Port = socks5Port,
+            mtu = mtu,
+            ipv6Address = ipv6Address,
         )
+        tmpFile.writeText(yaml, Charsets.UTF_8)
+        if (!tmpFile.renameTo(cfgFile)) {
+            cfgFile.writeText(yaml, Charsets.UTF_8)
+            tmpFile.delete()
+        }
         startWithFd(cfgFile.absolutePath, tunFd).getOrThrow()
     }
 
@@ -132,6 +136,15 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
             taskStackSize: Int = 81920,
         ): String {
             require(socks5Port in 1..65535) { "invalid socks5 port: $socks5Port" }
+            require(socks5Address.none { it == '\n' || it == '\r' || it == '\'' || it == '"' }) {
+                "invalid socks5 address"
+            }
+            require(logLevel.none { it == '\n' || it == '\r' || it == '\'' || it == '"' }) {
+                "invalid log level"
+            }
+            require(ipv6Address == null || ipv6Address.none { it == '\n' || it == '\r' || it == '\'' || it == '"' }) {
+                "invalid ipv6 address"
+            }
             val safeMtu = mtu.coerceIn(1280, 9000)
             return buildString {
                 appendLine("tunnel:")

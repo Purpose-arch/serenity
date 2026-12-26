@@ -19,6 +19,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Subscription import, refresh, edit, and deletion operations extracted from [SerenityStateHolder]
@@ -39,16 +40,26 @@ internal class SubscriptionController(
 ) {
     private fun loc() = context.localizedFor(store.snapshot.value.settings.language)
 
+    private val hwidLock = Any()
+
     /** Returns a random per-install UUID persisted locally (never reads `Settings.Secure.ANDROID_ID`). */
-    private fun getOrCreatePerInstallHwid(): String {
+    private fun getOrCreatePerInstallHwid(): String = synchronized(hwidLock) {
         val file = File(context.filesDir, "device_hwid.txt")
         val existing = runCatching {
             if (file.exists()) file.readText(Charsets.UTF_8).trim() else ""
         }.getOrDefault("")
-        if (existing.isNotBlank()) return existing
+        if (existing.isNotBlank()) return@synchronized existing
         val generated = UUID.randomUUID().toString()
-        runCatching { file.writeText(generated, Charsets.UTF_8) }
-        return generated
+        runCatching {
+            context.filesDir.mkdirs()
+            val tmp = File(context.filesDir, "device_hwid.txt.tmp")
+            tmp.writeText(generated, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(generated, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+        generated
     }
 
     fun importSubscription(titleInput: String, urlOrPayload: String) {
@@ -58,7 +69,8 @@ internal class SubscriptionController(
             beginBusy()
             try {
                 val subId = "sub_${UUID.randomUUID().toString().take(8)}"
-                val isHttp = trimmed.startsWith("http://") || trimmed.startsWith("https://")
+                val isHttp = trimmed.startsWith("http://", ignoreCase = true) ||
+                    trimmed.startsWith("https://", ignoreCase = true)
                 val (body, headers) = if (isHttp) {
                     val res = SubscriptionFetcher.fetchWithRetry(
                         url = trimmed,
@@ -74,7 +86,9 @@ internal class SubscriptionController(
                 } else {
                     trimmed to emptyMap()
                 }
-                val parsed = SubscriptionParser.parse(body, subId, headers)
+                val parsed = withContext(Dispatchers.Default) {
+                    SubscriptionParser.parse(body, subId, headers)
+                }
                 if (parsed.nodes.isEmpty()) {
                     setStatusBanner(loc().getString(R.string.banner_no_valid_nodes))
                     return@launch
@@ -126,7 +140,11 @@ internal class SubscriptionController(
         scope.launch {
             beginBusy()
             try {
-                val hwid = if (sub.sendHwidEnabled) getOrCreatePerInstallHwid() else null
+                val hwid = if (sub.sendHwidEnabled) {
+                    withContext(Dispatchers.IO) { getOrCreatePerInstallHwid() }
+                } else {
+                    null
+                }
                 val res = SubscriptionFetcher.fetchWithRetry(
                     url = sub.url,
                     sendHwid = sub.sendHwidEnabled,
@@ -143,7 +161,9 @@ internal class SubscriptionController(
                     return@launch
                 }
                 val ok = res.getOrThrow()
-                val parsed = SubscriptionParser.parse(ok.body, sub.id, ok.headers)
+                val parsed = withContext(Dispatchers.Default) {
+                    SubscriptionParser.parse(ok.body, sub.id, ok.headers)
+                }
                 if (parsed.nodes.isEmpty()) {
                     setStatusBanner(loc().getString(R.string.banner_refresh_empty))
                     return@launch
@@ -227,6 +247,9 @@ internal class SubscriptionController(
                     val refreshedIds = parsedById.keys
                     var retainedIds: Set<String> = emptySet()
                     store.update { snap ->
+                        val existingIds = snap.subscriptions.mapTo(HashSet(snap.subscriptions.size)) { it.id }
+                        val activeRefreshedIds = refreshedIds.intersect(existingIds)
+                        if (activeRefreshedIds.isEmpty()) return@update snap
                         val updatedSubs = snap.subscriptions.map { currentSub ->
                             val parsed = parsedById[currentSub.id] ?: return@map currentSub
                             currentSub.copy(
@@ -239,8 +262,10 @@ internal class SubscriptionController(
                                 hasProviderRouting = parsed.metadata.hasProviderRouting || currentSub.hasProviderRouting,
                             )
                         }
-                        val retainedNodes = NodeOwnershipHelper.removeOwners(snap.nodes, refreshedIds)
-                        val incomingNodes = succeeded.flatMap { it.second.nodes }
+                        val retainedNodes = NodeOwnershipHelper.removeOwners(snap.nodes, activeRefreshedIds)
+                        val incomingNodes = succeeded
+                            .filter { (sub, _) -> sub.id in activeRefreshedIds }
+                            .flatMap { it.second.nodes }
                         val mergedNodes = NodeOwnershipHelper.mergeNodes(retainedNodes, incomingNodes)
                         retainedIds = mergedNodes.mapTo(HashSet(mergedNodes.size)) { it.nodeId }
                         val prunedGroups = snap.groups.map { group ->

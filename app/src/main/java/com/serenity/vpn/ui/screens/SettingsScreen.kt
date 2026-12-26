@@ -138,6 +138,61 @@ fun SettingsScreen(
     var showWebDavDialog by remember { mutableStateOf(false) }
     var showCustomRulesDialog by remember { mutableStateOf(false) }
 
+    var backupStatus by remember { mutableStateOf<String?>(null) }
+    var pendingExportPassword by remember { mutableStateOf<String?>(null) }
+    var showExportPwdDialog by remember { mutableStateOf(false) }
+    var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
+    var decryptError by remember { mutableStateOf<String?>(null) }
+    val exportSavedMsg = stringResource(R.string.backup_exported).lowercase()
+    val backupErrMsg = stringResource(R.string.backup_error).lowercase()
+    val wrongPwdMsg = stringResource(R.string.backup_wrong_password).lowercase()
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            val ok = runCatching {
+                val rawJson = onExportFullBackup()
+                val pwd = pendingExportPassword
+                val payload = if (!pwd.isNullOrBlank()) {
+                    com.serenity.vpn.core.backup.EncryptedBackupCrypto.encrypt(rawJson, pwd)
+                } else {
+                    rawJson
+                }
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(payload.toByteArray(Charsets.UTF_8))
+                } ?: error("no output stream")
+            }.isSuccess
+            pendingExportPassword = null
+            backupStatus = if (ok) exportSavedMsg else backupErrMsg
+        }
+    }
+    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val rawRes = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { inp ->
+                    inp.readBytes().toString(Charsets.UTF_8)
+                } ?: error("no input stream")
+            }
+            rawRes.fold(
+                onSuccess = { raw ->
+                    if (raw.trimStart().startsWith("serenity-backup-v1:")) {
+                        decryptError = null
+                        pendingEncryptedImport = raw
+                    } else {
+                        val imp = onImportFullBackup(raw)
+                        backupStatus = imp.fold(
+                            onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
+                            onFailure = { backupErrMsg },
+                        )
+                    }
+                },
+                onFailure = { backupStatus = backupErrMsg },
+            )
+        }
+    }
+
     val predictiveBackProgress = remember { mutableFloatStateOf(0f) }
 
     androidx.activity.compose.PredictiveBackHandler(enabled = activePage != SettingsPage.HUB) { progress ->
@@ -416,102 +471,6 @@ fun SettingsScreen(
 
                     // Diagnostics & Full Backup section
                     item(key = "hub_diagnostics") {
-                        var backupStatus by remember { mutableStateOf<String?>(null) }
-                        var pendingExportPassword by remember { mutableStateOf<String?>(null) }
-                        var showExportPwdDialog by remember { mutableStateOf(false) }
-                        var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
-                        var decryptError by remember { mutableStateOf<String?>(null) }
-                        val exportSavedMsg = stringResource(R.string.backup_exported).lowercase()
-                        val backupErrMsg = stringResource(R.string.backup_error).lowercase()
-                        val wrongPwdMsg = stringResource(R.string.backup_wrong_password).lowercase()
-                        val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                            androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
-                        ) { uri ->
-                            if (uri != null) {
-                                val ok = runCatching {
-                                    val rawJson = onExportFullBackup()
-                                    val pwd = pendingExportPassword
-                                    val payload = if (!pwd.isNullOrBlank()) {
-                                        com.serenity.vpn.core.backup.EncryptedBackupCrypto.encrypt(rawJson, pwd)
-                                    } else {
-                                        rawJson
-                                    }
-                                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                                        out.write(payload.toByteArray(Charsets.UTF_8))
-                                    } ?: error("no output stream")
-                                }.isSuccess
-                                pendingExportPassword = null
-                                backupStatus = if (ok) exportSavedMsg else backupErrMsg
-                            }
-                        }
-                        val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                            androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-                        ) { uri ->
-                            if (uri != null) {
-                                val rawRes = runCatching {
-                                    context.contentResolver.openInputStream(uri)?.use { inp ->
-                                        inp.readBytes().toString(Charsets.UTF_8)
-                                    } ?: error("no input stream")
-                                }
-                                rawRes.fold(
-                                    onSuccess = { raw ->
-                                        if (raw.trimStart().startsWith("serenity-backup-v1:")) {
-                                            decryptError = null
-                                            pendingEncryptedImport = raw
-                                        } else {
-                                            val imp = onImportFullBackup(raw)
-                                            backupStatus = imp.fold(
-                                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
-                                                onFailure = { backupErrMsg },
-                                            )
-                                        }
-                                    },
-                                    onFailure = { backupStatus = backupErrMsg },
-                                )
-                            }
-                        }
-                        if (showExportPwdDialog) {
-                            com.serenity.vpn.ui.components.BackupPasswordDialog(
-                                isExport = true,
-                                onDismiss = { showExportPwdDialog = false },
-                                onConfirm = { pwd ->
-                                    pendingExportPassword = pwd
-                                    showExportPwdDialog = false
-                                    val stamp = java.time.LocalDate.now().toString()
-                                    val ext = if (!pwd.isNullOrBlank()) "serenity.bak" else "json"
-                                    exportLauncher.launch("serenity-backup-$stamp.$ext")
-                                },
-                            )
-                        }
-                        if (pendingEncryptedImport != null) {
-                            com.serenity.vpn.ui.components.BackupPasswordDialog(
-                                isExport = false,
-                                errorMessage = decryptError,
-                                onDismiss = {
-                                    pendingEncryptedImport = null
-                                    decryptError = null
-                                },
-                                onConfirm = { pwd ->
-                                    val envelope = pendingEncryptedImport ?: return@BackupPasswordDialog
-                                    val decrypted = com.serenity.vpn.core.backup.EncryptedBackupCrypto.decrypt(
-                                        envelope,
-                                        pwd.orEmpty(),
-                                    )
-                                    decrypted.fold(
-                                        onSuccess = { plain ->
-                                            val imp = onImportFullBackup(plain)
-                                            backupStatus = imp.fold(
-                                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
-                                                onFailure = { backupErrMsg },
-                                            )
-                                            pendingEncryptedImport = null
-                                            decryptError = null
-                                        },
-                                        onFailure = { decryptError = wrongPwdMsg },
-                                    )
-                                },
-                            )
-                        }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = stringResource(R.string.settings_section_diagnostics).lowercase(),
@@ -626,6 +585,50 @@ fun SettingsScreen(
             onExportJson = onExportFullBackup,
             onImportJson = onImportFullBackup,
             onDismiss = { showWebDavDialog = false },
+        )
+    }
+
+    if (showExportPwdDialog) {
+        com.serenity.vpn.ui.components.BackupPasswordDialog(
+            isExport = true,
+            onDismiss = { showExportPwdDialog = false },
+            onConfirm = { pwd ->
+                pendingExportPassword = pwd
+                showExportPwdDialog = false
+                val stamp = java.time.LocalDate.now().toString()
+                val ext = if (!pwd.isNullOrBlank()) "serenity.bak" else "json"
+                exportLauncher.launch("serenity-backup-$stamp.$ext")
+            },
+        )
+    }
+
+    if (pendingEncryptedImport != null) {
+        com.serenity.vpn.ui.components.BackupPasswordDialog(
+            isExport = false,
+            errorMessage = decryptError,
+            onDismiss = {
+                pendingEncryptedImport = null
+                decryptError = null
+            },
+            onConfirm = { pwd ->
+                val envelope = pendingEncryptedImport ?: return@BackupPasswordDialog
+                val decrypted = com.serenity.vpn.core.backup.EncryptedBackupCrypto.decrypt(
+                    envelope,
+                    pwd.orEmpty(),
+                )
+                decrypted.fold(
+                    onSuccess = { plain ->
+                        val imp = onImportFullBackup(plain)
+                        backupStatus = imp.fold(
+                            onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase() },
+                            onFailure = { backupErrMsg },
+                        )
+                        pendingEncryptedImport = null
+                        decryptError = null
+                    },
+                    onFailure = { decryptError = wrongPwdMsg },
+                )
+            },
         )
     }
 }
