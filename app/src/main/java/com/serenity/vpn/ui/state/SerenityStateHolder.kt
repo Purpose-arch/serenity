@@ -321,6 +321,7 @@ class SerenityStateHolder(
     fun toggleStrictRoute() = updateTunnelSetting { it.copy(strictRouteEnabled = !it.strictRouteEnabled) }
     fun toggleAutoCellularMtu() = updateTunnelSetting { it.copy(autoCellularMtuEnabled = !it.autoCellularMtuEnabled) }
     fun toggleDiagnosticsApi() = updateTunnelSetting { it.copy(diagnosticsApiEnabled = !it.diagnosticsApiEnabled) }
+    fun toggleHevTunnel() = updateTunnelSetting { it.copy(hevTunnelEnabled = !it.hevTunnelEnabled) }
     fun setPerAppMode(mode: com.serenity.vpn.core.model.PerAppMode) = updateTunnelSetting { it.copy(perAppMode = mode) }
     fun setCustomRouteRules(rules: List<com.serenity.vpn.core.model.CustomRouteRule>) =
         updateTunnelSetting { it.copy(customRouteRules = rules) }

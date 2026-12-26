@@ -286,6 +286,7 @@ data class AppSettings(
     val endpointIndependentNat: Boolean = false,
     val strictRouteEnabled: Boolean = false,
     val diagnosticsApiEnabled: Boolean = false,
+    val hevTunnelEnabled: Boolean = false,
     val perAppMode: PerAppMode = PerAppMode.BYPASS,
     val lanSharingEnabled: Boolean = false,
     val lanSharingPort: Int = 10808,

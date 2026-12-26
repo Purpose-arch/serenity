@@ -122,6 +122,7 @@ fun SettingsScreen(
     onImportFullBackup: (String) -> Result<Int> = { Result.success(0) },
     onToggleAutoCellularMtu: () -> Unit = {},
     onToggleDiagnosticsApi: () -> Unit = {},
+    onToggleHevTunnel: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
@@ -249,6 +250,7 @@ fun SettingsScreen(
                 onOpenCustomRules = { showCustomRulesDialog = true },
                 onToggleAutoCellularMtu = onToggleAutoCellularMtu,
                 onToggleDiagnosticsApi = onToggleDiagnosticsApi,
+                onToggleHevTunnel = onToggleHevTunnel,
                 onBack = { activePage = SettingsPage.HUB },
             )
             SettingsPage.HUB -> {

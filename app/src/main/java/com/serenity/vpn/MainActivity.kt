@@ -494,6 +494,7 @@ private fun SerenityRoot(
                                     onRegenerateLanSharingPassword = stateHolder::regenerateLanSharingPassword,
                                     onToggleAutoCellularMtu = stateHolder::toggleAutoCellularMtu,
                                     onToggleDiagnosticsApi = stateHolder::toggleDiagnosticsApi,
+                                    onToggleHevTunnel = stateHolder::toggleHevTunnel,
                                     onExportFullBackup = stateHolder::exportFullBackupJson,
                                     onImportFullBackup = { raw ->
                                         stateHolder.importFullBackupJson(raw).map { it.nodes.size }

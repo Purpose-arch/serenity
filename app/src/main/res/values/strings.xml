@@ -316,4 +316,12 @@
     <string name="settings_shizuku_protect">allow background</string>
     <string name="settings_shizuku_diag">check system dns</string>
     <string name="settings_shizuku_protected_ok">background limits cleared</string>
+    <string name="settings_hev_tunnel">hev-socks5-tunnel (lwip)</string>
+    <string name="settings_plugins_title">plugin cores</string>
+    <string name="settings_plugins_missing">not installed</string>
+    <string name="qr_title">qr code</string>
+    <string name="qr_scan">scan qr</string>
+    <string name="qr_share">share</string>
+    <string name="qr_copied">copied</string>
+    <string name="qr_invalid">could not generate qr</string>
 </resources>

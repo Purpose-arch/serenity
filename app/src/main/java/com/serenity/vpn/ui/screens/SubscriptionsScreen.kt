@@ -89,6 +89,15 @@ fun SubscriptionsScreen(
     var plusButtonBounds by remember { mutableStateOf<Rect?>(null) }
     var armedDeleteId by remember { mutableStateOf<String?>(null) }
     var editingSub by remember { mutableStateOf<Subscription?>(null) }
+    var qrSub by remember { mutableStateOf<Subscription?>(null) }
+    val qrScanLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = com.journeyapps.barcodescanner.ScanContract(),
+    ) { result ->
+        val contents = result.contents?.trim().orEmpty()
+        if (contents.isNotEmpty()) {
+            onAddSubscription("", contents)
+        }
+    }
     val editButtonBounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
     LaunchedEffect(subscriptions) {
         val validIds = subscriptions.mapTo(HashSet(subscriptions.size)) { it.id }
@@ -132,6 +141,18 @@ fun SubscriptionsScreen(
                 horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                SereneGlassPillChip(
+                    label = "qr",
+                    selected = false,
+                    onClick = {
+                        val opts = com.journeyapps.barcodescanner.ScanOptions()
+                            .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
+                            .setBeepEnabled(false)
+                            .setOrientationLocked(false)
+                            .setPrompt(context.getString(R.string.qr_scan).lowercase())
+                        qrScanLauncher.launch(opts)
+                    },
+                )
                 if (hasRefreshable) {
                     Box(
                         modifier = Modifier
@@ -445,6 +466,13 @@ fun SubscriptionsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                if (sub.url.isNotBlank()) {
+                                    SereneGlassPillChip(
+                                        label = "qr",
+                                        selected = false,
+                                        onClick = { qrSub = sub },
+                                    )
+                                }
                                 Box(
                                     modifier = Modifier
                                         .semantics(mergeDescendants = true) { role = Role.Button }
@@ -540,6 +568,14 @@ fun SubscriptionsScreen(
                 showAddDialog = false
             },
             onAdd = onAddSubscription,
+        )
+    }
+
+    qrSub?.let { sub ->
+        com.serenity.vpn.ui.components.QrShareDialog(
+            title = sub.title,
+            payload = sub.url,
+            onDismiss = { qrSub = null },
         )
     }
 

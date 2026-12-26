@@ -72,6 +72,7 @@ internal fun SettingsConnectionPage(
     onOpenCustomRules: () -> Unit = {},
     onToggleAutoCellularMtu: () -> Unit = {},
     onToggleDiagnosticsApi: () -> Unit = {},
+    onToggleHevTunnel: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
@@ -310,6 +311,10 @@ internal fun SettingsConnectionPage(
                 ToggleRow(stringResource(R.string.settings_diagnostics_api), settings.diagnosticsApiEnabled) {
                     onToggleDiagnosticsApi()
                 }
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_hev_tunnel), settings.hevTunnelEnabled) {
+                    onToggleHevTunnel()
+                }
                 Text(
                     text = stringResource(R.string.settings_diagnostics_api_hint).lowercase(),
                     style = MaterialTheme.typography.labelMedium,
@@ -479,6 +484,31 @@ internal fun SettingsConnectionPage(
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.accent,
                     )
+                }
+            }
+        }
+
+        item(key = "plugins_section") {
+            val missingLabel = stringResource(R.string.settings_plugins_missing).lowercase()
+            SettingsCard(title = stringResource(R.string.settings_plugins_title)) {
+                com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.all.forEachIndexed { idx, plugin ->
+                    if (idx > 0) SettingsHairlineDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = plugin.displayName.lowercase(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            text = missingLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textSecondary,
+                        )
+                    }
                 }
             }
         }

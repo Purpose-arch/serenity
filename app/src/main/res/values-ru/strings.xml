@@ -320,4 +320,12 @@
     <string name="settings_shizuku_protect">защита фона</string>
     <string name="settings_shizuku_diag">проверить dns системы</string>
     <string name="settings_shizuku_protected_ok">ограничения фона сняты</string>
+    <string name="settings_hev_tunnel">hev-socks5-tunnel (lwip)</string>
+    <string name="settings_plugins_title">плагин-ядра</string>
+    <string name="settings_plugins_missing">не установлен</string>
+    <string name="qr_title">qr-код</string>
+    <string name="qr_scan">сканировать qr</string>
+    <string name="qr_share">поделиться</string>
+    <string name="qr_copied">скопировано</string>
+    <string name="qr_invalid">не удалось создать qr</string>
 </resources>

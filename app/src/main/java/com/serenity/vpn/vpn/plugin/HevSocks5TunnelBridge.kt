@@ -40,6 +40,26 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
         )
     }
 
+    /** Writes `hev-socks5-tunnel.yaml` into [filesDir] and starts the native tunnel with [tunFd]. */
+    fun startForVpn(
+        filesDir: File,
+        tunFd: Int,
+        socks5Port: Int,
+        mtu: Int = 1400,
+        ipv6Address: String? = null,
+    ): Result<Unit> = runCatching {
+        val cfgFile = File(filesDir, "hev-socks5-tunnel.yaml")
+        cfgFile.writeText(
+            buildYamlConfig(
+                socks5Port = socks5Port,
+                mtu = mtu,
+                ipv6Address = ipv6Address,
+            ),
+            Charsets.UTF_8,
+        )
+        startWithFd(cfgFile.absolutePath, tunFd).getOrThrow()
+    }
+
     /** Starts `libhev-socks5-tunnel.so` using a YAML config file path and an open TUN [fd]. */
     fun startWithFd(configPath: String, fd: Int): Result<Unit> {
         if (!isAvailable) {
