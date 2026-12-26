@@ -404,7 +404,7 @@ class SingBoxConfigGeneratorTest {
                 rawParams = mapOf(
                     "auth" to "secret-any",
                     "sni" to "any.invalid",
-                    "pcs" to "AA:BB:CC",
+                    "pcs" to "00:01:02:03:04:05:06:07:08:09:0a:0b:0c:0d:0e:0f:10:11:12:13:14:15:16:17:18:19:1a:1b:1c:1d:1e:1f",
                     "insecure" to "1",
                     "ech" to "test-ech-config",
                 ),
@@ -449,7 +449,7 @@ class SingBoxConfigGeneratorTest {
         assertTrue(json.contains("\"type\":\"anytls\""))
         assertTrue(json.contains("\"type\":\"shadowtls\""))
         assertTrue(json.contains("\"version\":3"))
-        assertTrue(json.contains("\"certificate_public_key_sha256\":[\"AA:BB:CC\"]"))
+        assertTrue(json.contains("\"certificate_public_key_sha256\":[\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\"]"))
         assertFalse(json.contains("\"insecure\":true"))
         assertTrue(json.contains("\"ech\":{\"enabled\":true,\"config\":[\"test-ech-config\"]}"))
         assertTrue(json.contains("\"xmux\":{\"maxConcurrency\":\"16-32\"}"))

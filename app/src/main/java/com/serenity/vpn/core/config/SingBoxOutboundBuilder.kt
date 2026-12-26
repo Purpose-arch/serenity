@@ -237,13 +237,15 @@ internal object SingBoxOutboundBuilder {
         if (!forceTls && security != "tls" && security != "reality") return
         val pinRaw = p["pcs"]?.takeIf { it.isNotBlank() }
             ?: p["pinnedPeerCertSha256"]?.takeIf { it.isNotBlank() }
-        val pinList = pinRaw.orEmpty()
+        val rawPins = pinRaw.orEmpty()
             .split(",")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-        // Never silently disable TLS certificate verification when a pin (`pcs`) is present.
+        val pinList = rawPins.mapNotNull(::normalizeCertPinToBase64)
+        // Never silently disable TLS certificate verification when a pin (`pcs`) was supplied.
         val hasPin = pinList.isNotEmpty()
-        val insecure = !hasPin && (
+        val hadPinParam = rawPins.isNotEmpty()
+        val insecure = !hadPinParam && (
             p["insecure"] == "1" || p["insecure"].equals("true", true) ||
                 p["allowInsecure"] == "1" || p["allowInsecure"].equals("true", true)
             )
@@ -311,6 +313,28 @@ internal object SingBoxOutboundBuilder {
         val clean = raw.trim().lowercase()
         if (clean.isEmpty() || clean.length > 16) return ""
         return if (clean.all { it in '0'..'9' || it in 'a'..'f' }) clean else ""
+    }
+
+    /**
+     * Converts a 32-byte SHA-256 pin from hex (with or without colons) or Base64/Base64URL
+     * into standard Base64 as required by `sing-box` `tls.certificate_public_key_sha256`.
+     * Returns `null` for malformed pins so one bad URI cannot break config decoding.
+     */
+    internal fun normalizeCertPinToBase64(raw: String): String? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        val hexCandidate = clean.replace(":", "").replace("-", "").replace(" ", "")
+        if (hexCandidate.length == 64 && hexCandidate.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            val bytes = ByteArray(32) { i ->
+                hexCandidate.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+            }
+            return java.util.Base64.getEncoder().encodeToString(bytes)
+        }
+        val decoded = runCatching { java.util.Base64.getDecoder().decode(clean) }.getOrNull()
+            ?: runCatching { java.util.Base64.getUrlDecoder().decode(clean) }.getOrNull()
+            ?: return null
+        if (decoded.size != 32) return null
+        return java.util.Base64.getEncoder().encodeToString(decoded)
     }
 
     private fun parseHysteria2ServerPorts(mport: String): List<String> {
