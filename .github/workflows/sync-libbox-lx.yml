@@ -148,19 +148,39 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           NDK_DIR=""
           if [ -d "${SDK_ROOT}/ndk" ]; then
-            NDK_DIR="$(find "${SDK_ROOT}/ndk" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)"
+            echo "Existing NDK directories in ${SDK_ROOT}/ndk:"
+            ls -la "${SDK_ROOT}/ndk"
+            for candidate in $(find "${SDK_ROOT}/ndk" -maxdepth 1 -mindepth 1 -type d | sort -Vr); do
+              MAJOR="$(basename "$candidate" | cut -d. -f1)"
+              if [ "${MAJOR:-0}" -ge 28 ] && [ -f "${candidate}/meta/platforms.json" ]; then
+                NDK_DIR="$candidate"
+                break
+              fi
+            done
           fi
-          MAJOR=""
-          if [ -n "$NDK_DIR" ]; then
-            MAJOR="$(basename "$NDK_DIR" | cut -d. -f1)"
+          if [ -z "$NDK_DIR" ]; then
+            TARGET_NDK="28.0.13004108"
+            echo "No valid NDK >= 28 with meta/platforms.json found. Installing ndk;${TARGET_NDK} via sdkmanager..."
+            if [ -d "${SDK_ROOT}/ndk/${TARGET_NDK}" ] && [ ! -f "${SDK_ROOT}/ndk/${TARGET_NDK}/meta/platforms.json" ]; then
+              echo "Removing incomplete NDK directory ${SDK_ROOT}/ndk/${TARGET_NDK}"
+              rm -rf "${SDK_ROOT}/ndk/${TARGET_NDK}"
+            fi
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" --install "ndk;${TARGET_NDK}"
+            NDK_DIR="${SDK_ROOT}/ndk/${TARGET_NDK}"
           fi
-          if [ -z "$NDK_DIR" ] || [ "${MAJOR:-0}" -lt 28 ]; then
-            echo "Installing NDK 28.0.13004108 via sdkmanager..."
-            yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "ndk;28.0.13004108" >/dev/null
-            NDK_DIR="${SDK_ROOT}/ndk/28.0.13004108"
+          if [ ! -f "${NDK_DIR}/meta/platforms.json" ]; then
+            echo "ERROR: ${NDK_DIR}/meta/platforms.json is still missing!"
+            ls -la "$NDK_DIR" || true
+            ls -la "${NDK_DIR}/meta" || true
+            exit 1
           fi
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
-          echo "Using ANDROID_NDK_HOME=${NDK_DIR}"
+          echo "ANDROID_NDK_ROOT=${NDK_DIR}" >> "$GITHUB_ENV"
+          echo "Using verified ANDROID_NDK_HOME=${NDK_DIR}"
 
       - name: Build slim arm64-v8a libbox.aar (16 KB ELF aligned)
         id: build_aar
