@@ -1,8 +1,13 @@
 {
   "repo": "Leadaxe/sing-box-lx",
-  "tag": "v1.14.9-lx.56",
-  "release_tag": "libbox-v1.14.9-lx.56-slim-16kb",
-  "asset_name": "libbox-1.14.9-lx.56-slim-16kb.aar",
-  "sha256": "f5eda3e832048ee614adf8b24282f129089c19c8eca62130f699a6cae765f407",
-  "previous": null
+  "tag": "v1.14.11-lx.61",
+  "release_tag": "libbox-v1.14.11-lx.61-slim-16kb",
+  "asset_name": "libbox-1.14.11-lx.61-slim-16kb.aar",
+  "sha256": "3357402dc98a96315a7837a790234cc2cfc9296f8d7193f52d3523ac3c9a2291",
+  "previous": {
+    "tag": "v1.14.9-lx.56",
+    "release_tag": "libbox-v1.14.9-lx.56-slim-16kb",
+    "asset_name": "libbox-1.14.9-lx.56-slim-16kb.aar",
+    "sha256": "f5eda3e832048ee614adf8b24282f129089c19c8eca62130f699a6cae765f407"
+  }
 }
