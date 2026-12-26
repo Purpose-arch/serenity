@@ -289,4 +289,26 @@
     <string name="logs_diag_step_proxy">прокси</string>
     <string name="logs_diag_step_site">сайт</string>
     <string name="logs_open_connections">соединения</string>
+    <string name="settings_auto_cellular_mtu">авто mtu для мобильной (1360)</string>
+    <string name="settings_diagnostics_api">api диагностики (unix-сокет)</string>
+    <string name="settings_diagnostics_api_hint">для экрана активных соединений · без tcp-портов</string>
+    <string name="backup_encrypt_title">шифровать бэкап</string>
+    <string name="backup_decrypt_title">расшифровать бэкап</string>
+    <string name="backup_encrypt_hint">оставь пустым для обычного json или введи пароль (aes-256-gcm)</string>
+    <string name="backup_decrypt_hint">введи пароль, которым был зашифрован этот бэкап</string>
+    <string name="backup_password_placeholder">пароль (мин. 6 символов)</string>
+    <string name="backup_password_min_len">минимум 6 символов</string>
+    <string name="backup_wrong_password">неверный пароль или повреждённый бэкап</string>
+    <string name="settings_backup_webdav">синхронизация webdav</string>
+    <string name="webdav_title">синхронизация бэкапа (webdav)</string>
+    <string name="webdav_url_hint">https://server/path/serenity.bak</string>
+    <string name="webdav_user_hint">логин</string>
+    <string name="webdav_pass_hint">пароль / пароль приложения</string>
+    <string name="webdav_encrypt_hint">пароль шифрования бэкапа (необязательно)</string>
+    <string name="webdav_test">проверить</string>
+    <string name="webdav_upload">загрузить</string>
+    <string name="webdav_download">скачать</string>
+    <string name="webdav_test_ok">соединение ок</string>
+    <string name="webdav_upload_ok">бэкап загружен</string>
+    <string name="webdav_download_ok">восстановлено нод</string>
 </resources>

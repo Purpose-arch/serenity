@@ -65,6 +65,8 @@ internal fun SettingsConnectionPage(
     onToggleLanSharing: () -> Unit = {},
     onRegenerateLanSharingPassword: () -> Unit = {},
     onOpenCustomRules: () -> Unit = {},
+    onToggleAutoCellularMtu: () -> Unit = {},
+    onToggleDiagnosticsApi: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
@@ -294,6 +296,19 @@ internal fun SettingsConnectionPage(
                     selected = settings.tunMtu,
                     onSelect = onSelectMtu,
                     height = SereneTokens.SegmentedCompactHeight,
+                )
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_auto_cellular_mtu), settings.autoCellularMtuEnabled) {
+                    onToggleAutoCellularMtu()
+                }
+                SettingsHairlineDivider()
+                ToggleRow(stringResource(R.string.settings_diagnostics_api), settings.diagnosticsApiEnabled) {
+                    onToggleDiagnosticsApi()
+                }
+                Text(
+                    text = stringResource(R.string.settings_diagnostics_api_hint).lowercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
                 )
                 Text(
                     text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(),

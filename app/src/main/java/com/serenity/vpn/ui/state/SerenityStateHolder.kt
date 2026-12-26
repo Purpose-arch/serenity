@@ -93,6 +93,24 @@ class SerenityStateHolder(
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
+    private val backupController = BackupController(
+        store = store,
+        lifecycleLog = lifecycleLog,
+        isConnected = { _vpnState.value == VpnState.CONNECTED },
+        restartTunnel = ::startVpnService,
+    )
+
+    private val groupController = GroupController(
+        scope = scope,
+        store = store,
+        networkKind = { _networkKind.value },
+        isConnected = { _vpnState.value == VpnState.CONNECTED },
+        restartTunnel = ::startVpnService,
+        scheduleTunnelRestart = ::scheduleDebouncedTunnelRestart,
+        setStatusBanner = { _statusBanner.value = it },
+        presetAddedMessage = { loc().getString(R.string.banner_preset_added) },
+    )
+
     private val subscriptionController = SubscriptionController(
         context = context,
         scope = scope,
@@ -151,12 +169,19 @@ class SerenityStateHolder(
         if (prev != kind && _vpnState.value == VpnState.CONNECTED) {
             lifecycleLog.record("net_kind", "${prev.name}->${kind.name}")
             val nextRuleId = activeRule(snapshot.value)?.id
-            if (prevRuleId != nextRuleId && snapshot.value.pinnedGroupId == null) {
+            val s = snapshot.value.settings
+            val mtuChanged = com.serenity.vpn.core.network.AutoMtuPolicy.shouldRestartTunnel(
+                previousNetwork = prev,
+                newNetwork = kind,
+                baseMtu = s.tunMtu,
+                autoCellularMtuEnabled = s.autoCellularMtuEnabled,
+            )
+            if ((prevRuleId != nextRuleId && snapshot.value.pinnedGroupId == null) || mtuChanged) {
                 networkRuleSwitchJob?.cancel()
                 networkRuleSwitchJob = scope.launch {
                     delay(2_500L)
-                    if (_vpnState.value == VpnState.CONNECTED && activeRule(snapshot.value)?.id == nextRuleId) {
-                        lifecycleLog.record("rule_auto_switch", "${prevRuleId ?: "all"}->${nextRuleId ?: "all"}")
+                    if (_vpnState.value == VpnState.CONNECTED && (activeRule(snapshot.value)?.id == nextRuleId || mtuChanged)) {
+                        lifecycleLog.record("rule_auto_switch", "${prevRuleId ?: "all"}->${nextRuleId ?: "all"} mtu=$mtuChanged")
                         startVpnService()
                     }
                 }
@@ -241,19 +266,13 @@ class SerenityStateHolder(
     }
 
     fun activeRule(snap: SerenitySnapshot = snapshot.value): NodeGroupRule? =
-        NodeGroupEngine.selectActiveRule(
-            rules = snap.groups,
-            networkKind = _networkKind.value,
-            pinnedRuleId = snap.pinnedGroupId,
-        )
+        groupController.activeRule(snap)
 
     fun evaluateRule(rule: NodeGroupRule, snap: SerenitySnapshot = snapshot.value): GroupEvaluationResult =
-        NodeGroupEngine.evaluate(CompiledNodeGroupRule(rule), snap.nodes, enableFallback = true)
+        groupController.evaluateRule(rule, snap)
 
-    fun activeGroupNodes(snap: SerenitySnapshot = snapshot.value): List<Node> {
-        val rule = activeRule(snap)
-        return if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
-    }
+    fun activeGroupNodes(snap: SerenitySnapshot = snapshot.value): List<Node> =
+        groupController.activeGroupNodes(snap)
 
     fun effectiveLatency(node: Node, live: Map<String, Int> = _liveLatencies.value): Int? =
         live[node.nodeId] ?: latencyCache.latencies.value[node.nodeId] ?: node.latencyMs
@@ -300,6 +319,8 @@ class SerenityStateHolder(
     fun setTunStack(stack: com.serenity.vpn.core.model.TunStack) = updateTunnelSetting { it.copy(tunStack = stack) }
     fun toggleEndpointIndependentNat() = updateTunnelSetting { it.copy(endpointIndependentNat = !it.endpointIndependentNat) }
     fun toggleStrictRoute() = updateTunnelSetting { it.copy(strictRouteEnabled = !it.strictRouteEnabled) }
+    fun toggleAutoCellularMtu() = updateTunnelSetting { it.copy(autoCellularMtuEnabled = !it.autoCellularMtuEnabled) }
+    fun toggleDiagnosticsApi() = updateTunnelSetting { it.copy(diagnosticsApiEnabled = !it.diagnosticsApiEnabled) }
     fun setPerAppMode(mode: com.serenity.vpn.core.model.PerAppMode) = updateTunnelSetting { it.copy(perAppMode = mode) }
     fun setCustomRouteRules(rules: List<com.serenity.vpn.core.model.CustomRouteRule>) =
         updateTunnelSetting { it.copy(customRouteRules = rules) }
@@ -321,41 +342,29 @@ class SerenityStateHolder(
             lanSharingPassword = com.serenity.vpn.core.config.LanSharingHelper.generatePassword(),
         )
     }
-    fun importBypassPackages(packages: Set<String>) {
-        if (packages.isEmpty()) return
-        scope.launch {
-            store.update { snap -> snap.copy(bypassPackages = snap.bypassPackages + packages) }
-            if (_vpnState.value == VpnState.CONNECTED) startVpnService()
-        }
-    }
-    fun exportFullBackupJson(): String = store.exportSnapshotJson()
-    fun importFullBackupJson(rawJson: String): Result<SerenitySnapshot> {
-        val res = store.importSnapshotJson(rawJson)
-        res.onSuccess { restored ->
-            lifecycleLog.record("backup_import", "subs=${restored.subscriptions.size} groups=${restored.groups.size}")
-            if (_vpnState.value == VpnState.CONNECTED && restored.nodes.isNotEmpty()) {
-                startVpnService()
-            }
-        }
-        return res
-    }
+    fun importBypassPackages(packages: Set<String>) = groupController.importBypassPackages(packages)
+    fun exportFullBackupJson(): String = backupController.exportFullBackupJson()
+    fun importFullBackupJson(rawJson: String): Result<SerenitySnapshot> = backupController.importFullBackupJson(rawJson)
     fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnLaunch = !it.autoConnectOnLaunch) }
     fun setAutoLatencyCheckMinutes(minutes: Int) = updateSettings { it.copy(autoLatencyCheckMinutes = minutes.coerceAtLeast(0)) }
     fun updateDisplaySettings(display: com.serenity.vpn.core.model.NodeDisplaySettings) =
         updateSettings { it.copy(display = display) }
 
+    private fun scheduleDebouncedTunnelRestart() {
+        tunnelRestartJob?.cancel()
+        tunnelRestartJob = scope.launch {
+            delay(TUNNEL_SETTING_DEBOUNCE_MS)
+            if (_vpnState.value == VpnState.CONNECTED) {
+                startVpnService()
+            }
+        }
+    }
+
     private fun updateTunnelSetting(transform: (AppSettings) -> AppSettings) {
         scope.launch {
             store.update { it.copy(settings = transform(it.settings)) }
             if (_vpnState.value == VpnState.CONNECTED) {
-                // Debounce rapid tunnel toggle flips so we don't spam restarts or trip CrashLoopBreaker.
-                tunnelRestartJob?.cancel()
-                tunnelRestartJob = scope.launch {
-                    delay(TUNNEL_SETTING_DEBOUNCE_MS)
-                    if (_vpnState.value == VpnState.CONNECTED) {
-                        startVpnService()
-                    }
-                }
+                scheduleDebouncedTunnelRestart()
             }
         }
     }
@@ -423,71 +432,11 @@ class SerenityStateHolder(
         }
     }
 
-    fun pinGroup(groupId: String?) {
-        scope.launch {
-            store.update { it.copy(pinnedGroupId = groupId) }
-            if (_vpnState.value == VpnState.CONNECTED) {
-                startVpnService()
-            }
-        }
-    }
-
-    fun saveGroup(rule: NodeGroupRule) {
-        scope.launch {
-            store.update { snap ->
-                val resolved = DynamicGroupRefresher.rebuildRule(rule, snap.nodes)
-                val exists = snap.groups.any { it.id == resolved.id }
-                val updated = if (exists) {
-                    snap.groups.map { if (it.id == resolved.id) resolved else it }
-                } else {
-                    snap.groups + resolved.copy(sortOrder = snap.groups.size)
-                }
-                snap.copy(groups = updated)
-            }
-        }
-    }
-
-    fun deleteGroup(groupId: String) {
-        scope.launch {
-            store.update { snap ->
-                snap.copy(
-                    groups = snap.groups.filterNot { it.id == groupId },
-                    pinnedGroupId = snap.pinnedGroupId?.takeIf { it != groupId },
-                )
-            }
-        }
-    }
-
-    fun toggleBypassPackage(pkg: String) {
-        scope.launch {
-            store.update { snap ->
-                val next = snap.bypassPackages.toMutableSet()
-                if (!next.add(pkg)) next.remove(pkg)
-                snap.copy(bypassPackages = next)
-            }
-            if (_vpnState.value == VpnState.CONNECTED) {
-                tunnelRestartJob?.cancel()
-                tunnelRestartJob = scope.launch {
-                    delay(TUNNEL_SETTING_DEBOUNCE_MS)
-                    if (_vpnState.value == VpnState.CONNECTED) {
-                        startVpnService()
-                    }
-                }
-            }
-        }
-    }
-
-    fun applyRussianBypassPreset() {
-        scope.launch {
-            store.update { snap ->
-                snap.copy(bypassPackages = snap.bypassPackages + RussianBypassPresets.DEFAULT_PACKAGES)
-            }
-            _statusBanner.value = loc().getString(R.string.banner_preset_added)
-            if (_vpnState.value == VpnState.CONNECTED) {
-                startVpnService()
-            }
-        }
-    }
+    fun pinGroup(groupId: String?) = groupController.pinGroup(groupId)
+    fun saveGroup(rule: NodeGroupRule) = groupController.saveGroup(rule)
+    fun deleteGroup(groupId: String) = groupController.deleteGroup(groupId)
+    fun toggleBypassPackage(pkg: String) = groupController.toggleBypassPackage(pkg)
+    fun applyRussianBypassPreset() = groupController.applyRussianBypassPreset()
 
     fun importSubscription(titleInput: String, urlOrPayload: String) =
         subscriptionController.importSubscription(titleInput, urlOrPayload)
@@ -694,6 +643,7 @@ class SerenityStateHolder(
                 rule = rule,
                 evalNodes = evalNodes,
                 label = activeNodeLabel(currentSnap),
+                networkKind = _networkKind.value,
             )
             if (started.isFailure) {
                 _vpnState.value = VpnState.ERROR

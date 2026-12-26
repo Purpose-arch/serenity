@@ -481,7 +481,9 @@ private fun SerenityRoot(
                                     onSaveCustomRouteRules = stateHolder::setCustomRouteRules,
                                     onToggleLanSharing = stateHolder::toggleLanSharing,
                                     onRegenerateLanSharingPassword = stateHolder::regenerateLanSharingPassword,
-                                    onExportFullBackup = stateHolder::exportFullBackupJson,
+                                    onToggleAutoCellularMtu = stateHolder::toggleAutoCellularMtu,
+                                onToggleDiagnosticsApi = stateHolder::toggleDiagnosticsApi,
+                                onExportFullBackup = stateHolder::exportFullBackupJson,
                                     onImportFullBackup = { raw ->
                                         stateHolder.importFullBackupJson(raw).map { it.nodes.size }
                                     },
