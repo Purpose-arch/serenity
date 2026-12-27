@@ -14,34 +14,14 @@ data class HevTunnelStats(
 
 /**
  * Lightweight C + lwIP TUN bridge wrapper for `libhev-socks5-tunnel.so` (`P1-02`).
- * Used when routing through an external plugin core to minimize RAM/CPU overhead.
+ * Provides an optional low-overhead lwIP TUN frontend in front of libbox.
  */
-class HevSocks5TunnelBridge : VpnCoreBackend {
+class HevSocks5TunnelBridge {
     private val stateLock = Any()
     private val running = AtomicBoolean(false)
 
-    override val descriptor: CorePluginDescriptor = CorePluginDescriptor(
-        id = BACKEND_ID,
-        displayName = "hev-socks5-tunnel",
-        supportedProtocols = setOf("socks", "socks5"),
-        isBuiltIn = true,
-        nativeLibName = "libhev-socks5-tunnel.so",
-    )
-
-    override val isAvailable: Boolean
+    val isAvailable: Boolean
         get() = isNativeLibraryLoaded()
-
-    override fun start(configJson: String): Result<Unit> {
-        if (!isAvailable) {
-            return Result.failure(IllegalStateException("libhev-socks5-tunnel.so not loaded"))
-        }
-        if (configJson.isBlank()) {
-            return Result.failure(IllegalArgumentException("hev-socks5-tunnel config is empty"))
-        }
-        return Result.failure(
-            IllegalStateException("hev-socks5-tunnel requires a TUN file descriptor; use startWithFd()"),
-        )
-    }
 
     /** Writes `hev-socks5-tunnel.yaml` atomically into [filesDir] and starts the native tunnel with [tunFd]. */
     fun startForVpn(
@@ -91,7 +71,7 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
         }
     }
 
-    override fun stop(): Result<Unit> = synchronized(stateLock) {
+    fun stop(): Result<Unit> = synchronized(stateLock) {
         if (!isAvailable) {
             running.set(false)
             return@synchronized Result.success(Unit)

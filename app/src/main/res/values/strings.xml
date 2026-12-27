@@ -309,15 +309,6 @@
     <string name="settings_shizuku_diag">check system dns</string>
     <string name="settings_shizuku_protected_ok">background limits cleared</string>
     <string name="settings_hev_tunnel">hev-socks5-tunnel (lwip)</string>
-    <string name="settings_plugins_title">plugin cores</string>
-    <string name="settings_plugins_builtin">built-in</string>
-    <string name="settings_plugins_installed">installed</string>
-    <string name="settings_plugins_missing">not installed</string>
-    <string name="settings_plugins_get">get</string>
-    <string name="settings_plugins_open">open</string>
-    <string name="settings_plugins_source_provider">plugin</string>
-    <string name="settings_plugins_source_app">app</string>
-    <string name="settings_plugins_refresh">refresh</string>
     <string name="qr_title">qr code</string>
     <string name="qr_scan">scan qr</string>
     <string name="qr_share">share</string>

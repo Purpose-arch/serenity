@@ -204,8 +204,47 @@ jobs:
           if count == 0:
               sys.exit("ERROR: Could not inject with_clash_api into cmd/internal/build_libbox/main.go")
 
+          # 2. Surgically strip unused heavy tags from Serenity's slim libbox build.
+          # Kept: with_clash_api, with_gvisor, with_quic, with_wireguard, with_utls,
+          #       with_naive_outbound, with_xhttp, with_awg, http2legacy, badlinkname,
+          #       tfogo_checklinkname0, with_lx_command, with_lx_chain, with_lx_idle_suspend.
+          # Stripped: with_tailscale (+ ts_omit_*), with_openvpn, with_openconnect,
+          #           with_trusttunnel, with_lx_impair.
+          STRIP_TAGS = [
+              "with_tailscale",
+              "with_openvpn",
+              "with_openconnect",
+              "with_trusttunnel",
+              "with_lx_impair",
+          ]
+          removed = []
+          for tag in STRIP_TAGS:
+              new_patched, n1 = re.subn(rf'"{re.escape(tag)}"\s*,\s*', "", patched)
+              new_patched, n2 = re.subn(rf',\s*"{re.escape(tag)}"', "", new_patched)
+              if n1 or n2:
+                  removed.append(f"{tag} ({n1 + n2})")
+                  patched = new_patched
+
+          filter_snippet = (
+              'func(tags []string) []string { '
+              'omit := map[string]bool{'
+              '"with_tailscale": true, "with_openvpn": true, '
+              '"with_openconnect": true, "with_trusttunnel": true, '
+              '"with_lx_impair": true'
+              '}; '
+              'out := make([]string, 0, len(tags)); '
+              'for _, t := range tags { if !omit[t] { out = append(out, t) } }; '
+              'return out '
+              '}'
+          )
+          patched, fcount = re.subn(
+              r'strings\.Join\(\s*(sharedTags|config\.Tags)\s*,\s*","\s*\)',
+              rf'strings.Join({filter_snippet}(\1), ",")',
+              patched,
+          )
+
           main_go.write_text(patched, encoding="utf-8")
-          print(f"[OK] Injected with_clash_api into {main_go} ({count} place)")
+          print(f"[OK] Injected with_clash_api ({count} place), stripped literals: {removed}, runtime filter applied: {fcount}")
           PY
           git diff cmd/internal/build_libbox || true
           if [ -d "./cmd/internal/build_libbox" ]; then
