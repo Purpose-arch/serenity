@@ -16,8 +16,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -57,7 +55,6 @@ private enum class DisplayRulesTab { CLEANUP, SUBTITLE, BADGES }
  *   replacing the long vertical stack so every option is readable in a single glance.
  * - Sticky footer with `cancel` and `save`.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NodeDisplayRulesDialog(
     initial: NodeDisplaySettings,
@@ -262,25 +259,28 @@ fun NodeDisplayRulesDialog(
                                 style = MaterialTheme.typography.titleSmall,
                                 color = palette.textPrimary,
                             )
-                            FlowRow(
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 SereneGlassPillChip(
                                     label = stringResource(R.string.display_show_protocol).lowercase(Locale.ROOT),
                                     selected = draft.showProtocol,
                                     onClick = { draft = draft.copy(showProtocol = !draft.showProtocol) },
+                                    modifier = Modifier.weight(1f),
                                 )
                                 SereneGlassPillChip(
                                     label = stringResource(R.string.display_show_transport).lowercase(Locale.ROOT),
                                     selected = draft.showTransport,
                                     onClick = { draft = draft.copy(showTransport = !draft.showTransport) },
+                                    modifier = Modifier.weight(1f),
                                 )
                                 SereneGlassPillChip(
                                     label = stringResource(R.string.display_show_security).lowercase(Locale.ROOT),
                                     selected = draft.showSecurity,
                                     onClick = { draft = draft.copy(showSecurity = !draft.showSecurity) },
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }

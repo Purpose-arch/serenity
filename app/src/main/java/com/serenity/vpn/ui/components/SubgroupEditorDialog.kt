@@ -314,7 +314,7 @@ fun SubgroupEditorDialog(
                 ),
                 selected = groupKind,
                 onSelect = { groupKind = it },
-                height = 38.dp,
+                height = 40.dp,
             )
 
             Column(
@@ -416,7 +416,7 @@ fun SubgroupEditorDialog(
                                     items = listOf(CountryRuleMode.EXCLUDE to excludeWord, CountryRuleMode.INCLUDE to includeWord),
                                     selected = countryMode,
                                     onSelect = { countryMode = it },
-                                    height = 36.dp,
+                                    height = 40.dp,
                                 )
                                 if (availableCountries.size > 8) {
                                     DialogInsetTextField(

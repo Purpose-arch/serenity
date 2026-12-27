@@ -199,10 +199,20 @@ class MainActivity : ComponentActivity() {
                     themePreset = appearance.themePreset,
                     liquidGlassEnabled = appearance.liquidGlassEnabled,
                 ) {
-                    SerenityRoot(
-                        stateHolder = stateHolder,
-                        onToggleConnection = ::toggleConnection,
-                    )
+                    val overlayController = remember { com.serenity.vpn.ui.components.SereneOverlayController() }
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.serenity.vpn.ui.components.LocalSereneOverlayController provides overlayController,
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            SerenityRoot(
+                                stateHolder = stateHolder,
+                                onToggleConnection = ::toggleConnection,
+                            )
+                            com.serenity.vpn.ui.components.SereneOverlayLayer(
+                                controller = overlayController,
+                            )
+                        }
+                    }
                     pendingDeepLink?.let { action ->
                         val (title, url) = when (action) {
                             is com.serenity.vpn.core.backup.DeepLinkAction.InstallSubscription ->

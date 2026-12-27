@@ -192,7 +192,7 @@ fun AppBypassDialog(
                 items = perAppModeItems,
                 selected = perAppMode,
                 onSelect = onSelectPerAppMode,
-                height = 34.dp,
+                height = 40.dp,
             )
 
             // Show system apps switch card + equal 50/50 export/import actions

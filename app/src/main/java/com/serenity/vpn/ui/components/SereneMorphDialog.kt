@@ -26,9 +26,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -55,7 +59,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -65,9 +68,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import com.serenity.vpn.theme.LocalSerenePalette
 import com.serenity.vpn.theme.SereneMonoFontFamily
 import com.serenity.vpn.theme.SereneShapes
@@ -80,6 +80,47 @@ import kotlin.math.roundToInt
  * Scope provided to [SereneMorphDialog] and [SereneMorphMenu] content so action buttons
  * (cancel/save/delete/import/menu items) can trigger the reverse droplet morph before invoking callbacks.
  */
+/**
+ * In-window edge-to-edge overlay host rendered in MainActivity above the status bar,
+ * top bar, content, and floating bottom dock. Eliminates separate Android Dialog window
+ * coordinate shifts and guarantees the scrim dims 100% of the physical screen.
+ */
+class SereneOverlayController {
+    internal data class Entry(val id: Any, val content: @Composable () -> Unit)
+    internal val entries = mutableStateListOf<Entry>()
+
+    fun put(id: Any, content: @Composable () -> Unit) {
+        val idx = entries.indexOfFirst { it.id === id }
+        if (idx >= 0) {
+            entries[idx] = Entry(id, content)
+        } else {
+            entries.add(Entry(id, content))
+        }
+    }
+
+    fun remove(id: Any) {
+        entries.removeAll { it.id === id }
+    }
+}
+
+val LocalSereneOverlayController = staticCompositionLocalOf<SereneOverlayController?> { null }
+
+@Composable
+fun SereneOverlayLayer(
+    controller: SereneOverlayController,
+    modifier: Modifier = Modifier,
+) {
+    if (controller.entries.isNotEmpty()) {
+        Box(modifier = modifier.fillMaxSize().zIndex(100f)) {
+            controller.entries.forEach { entry ->
+                androidx.compose.runtime.key(entry.id) {
+                    entry.content()
+                }
+            }
+        }
+    }
+}
+
 interface SereneMorphDialogScope {
     fun dismissWithMorph(afterClose: (() -> Unit)? = null)
 }
@@ -180,16 +221,13 @@ private fun SereneMorphSurface(
     val rimWidthPx = with(density) { 0.75.dp.toPx() }
     val menuGapPx = with(density) { 6.dp.toPx() }
     val screenEdgeMarginPx = with(density) { 16.dp.toPx() }
-    val anchorShift = remember { mutableStateOf(Offset.Zero) }
-    val safeAnchor = remember(anchorBoundsInRoot, anchorShift.value, screenW, screenH) {
+    val safeAnchor = remember(anchorBoundsInRoot, screenW, screenH) {
         if (anchorBoundsInRoot != null && anchorBoundsInRoot.width > 0f && anchorBoundsInRoot.height > 0f) {
-            val dx = anchorShift.value.x
-            val dy = anchorShift.value.y
             Rect(
-                left = (anchorBoundsInRoot.left + dx).coerceIn(0f, screenW),
-                top = (anchorBoundsInRoot.top + dy).coerceIn(0f, screenH),
-                right = (anchorBoundsInRoot.right + dx).coerceIn(0f, screenW),
-                bottom = (anchorBoundsInRoot.bottom + dy).coerceIn(0f, screenH),
+                left = anchorBoundsInRoot.left.coerceIn(0f, screenW),
+                top = anchorBoundsInRoot.top.coerceIn(0f, screenH),
+                right = anchorBoundsInRoot.right.coerceIn(0f, screenW),
+                bottom = anchorBoundsInRoot.bottom.coerceIn(0f, screenH),
             )
         } else {
             null
@@ -321,34 +359,14 @@ private fun SereneMorphSurface(
         }
     }
 
-    Dialog(
-        onDismissRequest = { morphScope.dismissWithMorph() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        // Strip Android's default dialog window animation and dim so our morph controls 100% of open & close
-        val dialogView = LocalView.current
-        val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
-        SideEffect {
-            dialogWindow?.let { w ->
-                w.setDimAmount(0f)
-                w.setWindowAnimations(0)
-                w.setLayout(
-                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
-                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
-                )
-                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                    val attrs = w.attributes
-                    attrs.layoutInDisplayCutoutMode =
-                        android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    w.attributes = attrs
-                }
-            }
-        }
+    val overlayController = LocalSereneOverlayController.current
+    val entryId = remember { Any() }
 
+    BackHandler(enabled = !isClosing.value) {
+        morphScope.dismissWithMorph()
+    }
+
+    val overlayContent: @Composable () -> Unit = {
         CompositionLocalProvider(
             LocalContext provides parentContext,
             LocalConfiguration provides config,
@@ -357,22 +375,6 @@ private fun SereneMorphSurface(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .onGloballyPositioned {
-                        val hostDecor = (parentContext as? android.app.Activity)?.window?.decorView
-                        if (hostDecor != null) {
-                            val dlgLoc = IntArray(2)
-                            val hostLoc = IntArray(2)
-                            dialogView.getLocationOnScreen(dlgLoc)
-                            hostDecor.getLocationOnScreen(hostLoc)
-                            val next = Offset(
-                                (hostLoc[0] - dlgLoc[0]).toFloat(),
-                                (hostLoc[1] - dlgLoc[1]).toFloat(),
-                            )
-                            if (next != anchorShift.value) {
-                                anchorShift.value = next
-                            }
-                        }
-                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -466,6 +468,20 @@ private fun SereneMorphSurface(
                 }
             }
         }
+    }
+
+    if (overlayController != null) {
+        DisposableEffect(overlayController, entryId) {
+            overlayController.put(entryId, overlayContent)
+            onDispose {
+                overlayController.remove(entryId)
+            }
+        }
+        LaunchedEffect(overlayController, entryId, safeAnchor, cardModifier, padding) {
+            overlayController.put(entryId, overlayContent)
+        }
+    } else {
+        overlayContent()
     }
 }
 
@@ -572,7 +588,7 @@ internal fun SereneMorphMenuItem(
                 if (trailingActionIcon != null && onTrailingAction != null) {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(30.dp)
                             .clip(SereneShapes.Capsule)
                             .background(palette.surfaceSubtle.copy(alpha = 0.6f), SereneShapes.Capsule)
                             .sereneClickable(onClick = onTrailingAction),

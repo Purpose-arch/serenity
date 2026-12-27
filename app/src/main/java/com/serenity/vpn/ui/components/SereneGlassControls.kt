@@ -613,6 +613,7 @@ fun SereneGlassPillChip(
     )
     Row(
         modifier = modifier
+            .heightIn(min = 36.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .semantics { role = Role.Button }
             .sereneTactileCapsule(
@@ -637,7 +638,7 @@ fun SereneGlassPillChip(
             )
             .padding(horizontal = SereneTokens.PillPaddingH, vertical = SereneTokens.PillPaddingV),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.Center,
     ) {
         SereneFadingText(
             text = label,

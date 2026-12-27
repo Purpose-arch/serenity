@@ -132,13 +132,13 @@ fun CustomRulesDialog(
                             draftType = it
                             errorText = null
                         },
-                        height = 32.dp,
+                        height = 40.dp,
                     )
                     SereneLiquidSegmentedControl(
                         items = actionItems,
                         selected = draftAction,
                         onSelect = { draftAction = it },
-                        height = 32.dp,
+                        height = 40.dp,
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),

@@ -80,7 +80,7 @@ internal fun SubgroupAdvancedRoutingSection(
             ),
             selected = selectionMode,
             onSelect = onSelectionModeChange,
-            height = 36.dp,
+            height = 40.dp,
         )
     }
 
