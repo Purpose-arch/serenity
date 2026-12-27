@@ -423,6 +423,7 @@ fun ServersScreen(
                     SereneMorphMenu(
                         onDismiss = { showGroupMenu = false },
                         anchorBoundsInRoot = groupTriggerBounds,
+                        width = 216.dp,
                     ) {
                         val allSelected = pinnedGroupId == null
                         SereneMorphMenuItem(

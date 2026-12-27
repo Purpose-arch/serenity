@@ -124,8 +124,9 @@ internal fun SereneMorphMenu(
     onDismiss: () -> Unit,
     anchorBoundsInRoot: Rect?,
     onDismissStart: (() -> Unit)? = null,
-    minWidth: Dp = 0.dp,
-    maxWidth: Dp = 256.dp,
+    width: Dp? = null,
+    minWidth: Dp = 176.dp,
+    maxWidth: Dp = 248.dp,
     content: @Composable SereneMorphDialogScope.() -> Unit,
 ) {
     SereneMorphSurface(
@@ -135,9 +136,11 @@ internal fun SereneMorphMenu(
         cardRadius = 18.dp,
         scrimMaxAlpha = 0.30f,
         anchoredMenuMode = true,
-        cardModifier = Modifier
-            .widthIn(min = minWidth, max = maxWidth)
-            .width(IntrinsicSize.Max),
+        cardModifier = if (width != null) {
+            Modifier.width(width)
+        } else {
+            Modifier.widthIn(min = minWidth, max = maxWidth).width(IntrinsicSize.Max)
+        },
         padding = 6.dp,
     ) {
         content()
@@ -175,15 +178,18 @@ private fun SereneMorphSurface(
     val screenH = with(density) { config.screenHeightDp.dp.toPx() }.coerceAtLeast(1f)
     val cardRadiusPx = with(density) { cardRadius.toPx() }
     val rimWidthPx = with(density) { 0.75.dp.toPx() }
-    val menuGapPx = 0f
+    val menuGapPx = with(density) { 6.dp.toPx() }
     val screenEdgeMarginPx = with(density) { 16.dp.toPx() }
-    val safeAnchor = remember(anchorBoundsInRoot, screenW, screenH) {
+    val anchorShift = remember { mutableStateOf(Offset.Zero) }
+    val safeAnchor = remember(anchorBoundsInRoot, anchorShift.value, screenW, screenH) {
         if (anchorBoundsInRoot != null && anchorBoundsInRoot.width > 0f && anchorBoundsInRoot.height > 0f) {
+            val dx = anchorShift.value.x
+            val dy = anchorShift.value.y
             Rect(
-                left = anchorBoundsInRoot.left.coerceIn(0f, screenW),
-                top = anchorBoundsInRoot.top.coerceIn(0f, screenH),
-                right = anchorBoundsInRoot.right.coerceIn(0f, screenW),
-                bottom = anchorBoundsInRoot.bottom.coerceIn(0f, screenH),
+                left = (anchorBoundsInRoot.left + dx).coerceIn(0f, screenW),
+                top = (anchorBoundsInRoot.top + dy).coerceIn(0f, screenH),
+                right = (anchorBoundsInRoot.right + dx).coerceIn(0f, screenW),
+                bottom = (anchorBoundsInRoot.bottom + dy).coerceIn(0f, screenH),
             )
         } else {
             null
@@ -323,10 +329,24 @@ private fun SereneMorphSurface(
         ),
     ) {
         // Strip Android's default dialog window animation and dim so our morph controls 100% of open & close
-        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val dialogView = LocalView.current
+        val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
         SideEffect {
-            dialogWindow?.setDimAmount(0f)
-            dialogWindow?.setWindowAnimations(0)
+            dialogWindow?.let { w ->
+                w.setDimAmount(0f)
+                w.setWindowAnimations(0)
+                w.setLayout(
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                )
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    val attrs = w.attributes
+                    attrs.layoutInDisplayCutoutMode =
+                        android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    w.attributes = attrs
+                }
+            }
         }
 
         CompositionLocalProvider(
@@ -337,6 +357,22 @@ private fun SereneMorphSurface(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onGloballyPositioned {
+                        val hostDecor = (parentContext as? android.app.Activity)?.window?.decorView
+                        if (hostDecor != null) {
+                            val dlgLoc = IntArray(2)
+                            val hostLoc = IntArray(2)
+                            dialogView.getLocationOnScreen(dlgLoc)
+                            hostDecor.getLocationOnScreen(hostLoc)
+                            val next = Offset(
+                                (hostLoc[0] - dlgLoc[0]).toFloat(),
+                                (hostLoc[1] - dlgLoc[1]).toFloat(),
+                            )
+                            if (next != anchorShift.value) {
+                                anchorShift.value = next
+                            }
+                        }
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -488,7 +524,7 @@ internal fun SereneMorphMenuItem(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -560,6 +596,6 @@ internal fun SereneMorphMenuDivider(
     modifier: Modifier = Modifier,
 ) {
     SereneHairlineDivider(
-        modifier = modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        modifier = modifier.padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }

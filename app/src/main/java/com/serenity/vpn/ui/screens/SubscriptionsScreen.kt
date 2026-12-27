@@ -505,6 +505,7 @@ fun SubscriptionsScreen(
                                         SereneMorphMenu(
                                             onDismiss = { openMenuSubId = null },
                                             anchorBoundsInRoot = editButtonBounds[sub.id],
+                                            width = 176.dp,
                                         ) {
                                             if (sub.url.isNotBlank()) {
                                                 SereneMorphMenuItem(
