@@ -622,20 +622,14 @@ internal fun SettingsConnectionPage(
             var hevReady by remember {
                 mutableStateOf(com.serenity.vpn.vpn.plugin.HevSocks5TunnelBridge.isNativeLibraryLoaded())
             }
-            var pluginStatuses by remember(context) {
-                mutableStateOf(
-                    com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.all.associate { plugin ->
-                        plugin.id to com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.isInstalled(context, plugin)
-                    },
-                )
+            var resolvedPlugins by remember(context) {
+                mutableStateOf(com.serenity.vpn.vpn.plugin.ExternalPluginResolver.resolveAll(context))
             }
             DisposableEffect(lifecycleOwner, context) {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         hevReady = com.serenity.vpn.vpn.plugin.HevSocks5TunnelBridge.isNativeLibraryLoaded()
-                        pluginStatuses = com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.all.associate { plugin ->
-                            plugin.id to com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.isInstalled(context, plugin)
-                        }
+                        resolvedPlugins = com.serenity.vpn.vpn.plugin.ExternalPluginResolver.resolveAll(context)
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -644,17 +638,28 @@ internal fun SettingsConnectionPage(
             val builtInLabel = stringResource(R.string.settings_plugins_builtin).lowercase(Locale.ROOT)
             val installedLabel = stringResource(R.string.settings_plugins_installed).lowercase(Locale.ROOT)
             val missingLabel = stringResource(R.string.settings_plugins_missing).lowercase(Locale.ROOT)
+            val getLabel = stringResource(R.string.settings_plugins_get).lowercase(Locale.ROOT)
+            val openLabel = stringResource(R.string.settings_plugins_open).lowercase(Locale.ROOT)
+            val sourceProviderLabel = stringResource(R.string.settings_plugins_source_provider).lowercase(Locale.ROOT)
+            val sourceAppLabel = stringResource(R.string.settings_plugins_source_app).lowercase(Locale.ROOT)
             SettingsCard(title = stringResource(R.string.settings_plugins_title)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "hev-socks5-tunnel",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.textPrimary,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "hev-socks5-tunnel",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            text = "socks5 · lwip",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textSecondary,
+                        )
+                    }
                     Text(
                         text = if (hevReady) builtInLabel else missingLabel,
                         style = MaterialTheme.typography.labelMedium,
@@ -663,22 +668,53 @@ internal fun SettingsConnectionPage(
                 }
                 com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.all.forEach { plugin ->
                     SettingsHairlineDivider()
-                    val isInstalled = pluginStatuses[plugin.id] == true
+                    val resolved = resolvedPlugins[plugin.id]
+                    val isInstalled = resolved?.isInstalled == true
+                    val statusText = when (resolved?.source) {
+                        com.serenity.vpn.vpn.plugin.PluginInstallSource.BUNDLED_NATIVE -> builtInLabel
+                        com.serenity.vpn.vpn.plugin.PluginInstallSource.EXTERNAL_PROVIDER ->
+                            listOfNotNull(sourceProviderLabel, resolved.version).joinToString(" · ")
+                        com.serenity.vpn.vpn.plugin.PluginInstallSource.COMPANION_APP ->
+                            listOfNotNull(sourceAppLabel, resolved.version ?: installedLabel).joinToString(" · ")
+                        else -> missingLabel
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = plugin.displayName.lowercase(Locale.ROOT),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = palette.textPrimary,
-                        )
-                        Text(
-                            text = if (isInstalled) installedLabel else missingLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isInstalled) palette.connected else palette.textSecondary,
-                        )
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = plugin.displayName.lowercase(Locale.ROOT),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = palette.textPrimary,
+                            )
+                            Text(
+                                text = "${plugin.supportedProtocols.joinToString(", ")} · $statusText",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isInstalled) palette.connected else palette.textSecondary,
+                            )
+                        }
+                        if (isInstalled && !resolved?.packageName.isNullOrBlank()) {
+                            DialogMiniActionPill(
+                                label = openLabel,
+                                onClick = {
+                                    com.serenity.vpn.vpn.plugin.ExternalPluginResolver.openPluginSource(context, plugin)
+                                },
+                            )
+                        } else if (!isInstalled && !plugin.downloadUrl.isNullOrBlank()) {
+                            DialogMiniActionPill(
+                                label = getLabel,
+                                accent = palette.accent,
+                                active = true,
+                                onClick = {
+                                    com.serenity.vpn.vpn.plugin.ExternalPluginResolver.openPluginSource(context, plugin)
+                                },
+                            )
+                        }
                     }
                 }
             }

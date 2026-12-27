@@ -11,6 +11,8 @@ data class CorePluginDescriptor(
     val isBuiltIn: Boolean = false,
     val nativeLibName: String? = null,
     val packageCandidates: Set<String> = emptySet(),
+    val providerIds: Set<String> = emptySet(),
+    val downloadUrl: String? = null,
 )
 
 interface VpnCoreBackend {

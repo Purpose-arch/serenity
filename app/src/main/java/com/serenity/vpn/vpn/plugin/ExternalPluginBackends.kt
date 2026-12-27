@@ -1,10 +1,8 @@
 package com.serenity.vpn.vpn.plugin
 
 import android.content.Context
-import android.os.Build
 import java.io.File
 import java.util.Locale
-import java.util.zip.ZipFile
 
 /**
  * External plugin-core descriptors following the strict single-active-core `PluginContract` (`P2-02`).
@@ -17,7 +15,12 @@ object ExternalPluginCatalog {
         supportedProtocols = setOf("awg", "amneziawg"),
         isBuiltIn = false,
         nativeLibName = "libamneziawg.so",
-        packageCandidates = setOf("com.serenity.vpn.plugin.amneziawg"),
+        packageCandidates = setOf(
+            "com.serenity.vpn.plugin.amneziawg",
+            "org.amnezia.awg",
+        ),
+        providerIds = setOf("amneziawg", "awg"),
+        downloadUrl = "https://github.com/amnezia-vpn/amneziawg-android/releases",
     )
 
     val naiveProxy = CorePluginDescriptor(
@@ -31,6 +34,8 @@ object ExternalPluginCatalog {
             "moe.matsuri.plugin.naive",
             "io.nekohasekai.sfa.plugin.naive",
         ),
+        providerIds = setOf("naive", "naiveproxy"),
+        downloadUrl = "https://github.com/klzgrad/naiveproxy/releases",
     )
 
     val mieru = CorePluginDescriptor(
@@ -44,6 +49,8 @@ object ExternalPluginCatalog {
             "moe.matsuri.plugin.mieru",
             "io.nekohasekai.sfa.plugin.mieru",
         ),
+        providerIds = setOf("mieru"),
+        downloadUrl = "https://github.com/enfein/mieru/releases",
     )
 
     val finalMask = CorePluginDescriptor(
@@ -52,6 +59,12 @@ object ExternalPluginCatalog {
         supportedProtocols = setOf("finalmask"),
         isBuiltIn = false,
         nativeLibName = "libfinalmask.so",
+        packageCandidates = setOf(
+            "com.serenity.vpn.plugin.finalmask",
+            "com.serenity.vpn.plugin.xray",
+        ),
+        providerIds = setOf("finalmask", "xray"),
+        downloadUrl = "https://github.com/XTLS/Xray-core/releases",
     )
 
     val all: List<CorePluginDescriptor> = listOf(
@@ -66,59 +79,55 @@ object ExternalPluginCatalog {
         return all.firstOrNull { normalized in it.supportedProtocols }
     }
 
-    /**
-     * Checks whether [descriptor]'s native library is bundled in `nativeLibraryDir`
-     * or inside the APK splits (for `extractNativeLibs=false`), or any candidate
-     * Android plugin package is installed.
-     */
-    fun isInstalled(context: Context, descriptor: CorePluginDescriptor): Boolean {
-        val libName = descriptor.nativeLibName
-        if (!libName.isNullOrBlank()) {
-            val appInfo = context.applicationInfo
-            val nativeDir = appInfo?.nativeLibraryDir
-            if (!nativeDir.isNullOrBlank() && File(nativeDir, libName).isFile) {
-                return true
-            }
-            if (appInfo != null && hasNativeLibInApks(appInfo.sourceDir, appInfo.splitSourceDirs, libName)) {
-                return true
-            }
-        }
-        return findInstalledVersion(context, descriptor) != null
+    fun findByProviderId(providerId: String): CorePluginDescriptor? {
+        val normalized = providerId.trim().lowercase(Locale.ROOT)
+        return all.firstOrNull { normalized in it.providerIds }
     }
 
-    private fun hasNativeLibInApks(
-        sourceDir: String?,
-        splitDirs: Array<String>?,
-        libName: String,
-    ): Boolean {
-        val apkPaths = buildList {
-            if (!sourceDir.isNullOrBlank()) add(sourceDir)
-            splitDirs?.forEach { if (!it.isNullOrBlank()) add(it) }
-        }
-        val abis = Build.SUPPORTED_ABIS.orEmpty()
-        for (apk in apkPaths) {
-            val file = File(apk)
-            if (!file.isFile) continue
-            val found = runCatching {
-                ZipFile(file).use { zip ->
-                    abis.any { abi -> zip.getEntry("lib/$abi/$libName") != null }
-                }
-            }.getOrDefault(false)
-            if (found) return true
-        }
-        return false
-    }
+    /**
+     * Checks whether [descriptor] is bundled as a native library, exposed via
+     * `ACTION_NATIVE_PLUGIN` provider, or installed as a companion APK.
+     */
+    fun isInstalled(context: Context, descriptor: CorePluginDescriptor): Boolean =
+        ExternalPluginResolver.resolve(context, descriptor).isInstalled
 
     /** Returns the installed companion plugin APK `versionName`, or `null` if not installed. */
-    fun findInstalledVersion(context: Context, descriptor: CorePluginDescriptor): String? {
-        val pm = context.packageManager
-        for (pkg in descriptor.packageCandidates) {
-            val ver = runCatching {
-                pm.getPackageInfo(pkg, 0).versionName.orEmpty().ifBlank { "installed" }
-            }.getOrNull()
-            if (ver != null) return ver
+    fun findInstalledVersion(context: Context, descriptor: CorePluginDescriptor): String? =
+        ExternalPluginResolver.resolve(context, descriptor).version
+
+    /** Creates a [CoreBackendRegistry] wired to real plugin resolvers and process runners. */
+    fun createDefaultRegistry(context: Context, filesDir: File): CoreBackendRegistry {
+        val appContext = context.applicationContext ?: context
+        val workDir = File(filesDir, "plugins")
+        val backends = buildList<VpnCoreBackend> {
+            add(HevSocks5TunnelBridge())
+            all.forEach { descriptor ->
+                val runner = ExternalPluginProcessRunner(descriptor.id)
+                add(
+                    ExternalPluginBackend(
+                        descriptor = descriptor,
+                        availabilityCheck = {
+                            ExternalPluginResolver.resolve(appContext, descriptor).isExecutableReady
+                        },
+                        starter = { configJson ->
+                            val resolved = ExternalPluginResolver.resolve(appContext, descriptor)
+                            val execPath = resolved.executablePath
+                                ?: return@ExternalPluginBackend Result.failure(
+                                    IllegalStateException("no executable resolved for ${descriptor.displayName}"),
+                                )
+                            runner.writeConfigAndStart(
+                                executable = File(execPath),
+                                workDir = workDir,
+                                configJson = configJson,
+                                argsBuilder = { cfg -> ExternalPluginProcessRunner.defaultArgs(descriptor.id, cfg) },
+                            )
+                        },
+                        stopper = { runner.stopProcess() },
+                    ),
+                )
+            }
         }
-        return null
+        return CoreBackendRegistry(backends)
     }
 }
 
