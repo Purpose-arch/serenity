@@ -179,37 +179,109 @@ jobs:
           fi
           python3 - << 'PY'
           import pathlib, re, sys
-          main_go = pathlib.Path("cmd/internal/build_libbox/main.go")
-          if main_go.exists():
-              src = main_go.read_text(encoding="utf-8")
-              if "with_clash_api" in src:
-                  print("with_clash_api already present in cmd/internal/build_libbox/main.go")
-              else:
-                  # Handle comma-separated tag strings: "with_gvisor,...,with_utls" -> "...,with_clash_api"
-                  def add_to_csv_tag(m):
-                      val = m.group(1)
-                      if "with_clash_api" in val:
-                          return m.group(0)
-                      return f'"{val},with_clash_api"'
 
-                  patched, count = re.subn(
-                      r'"([^"]*(?:with_gvisor|with_utls)[^"]*)"',
-                      lambda m: (
-                          add_to_csv_tag(m)
-                          if "," in m.group(1)
-                          else f'{m.group(0)}, "with_clash_api"'
-                      ),
-                      src,
-                  )
-                  if count == 0:
-                      print("ERROR: Could not inject with_clash_api into cmd/internal/build_libbox/main.go")
-                      for i, line in enumerate(src.splitlines(), 1):
-                          if any(k in line for k in ("with_gvisor", "with_utls", "with_quic", "-tags", "sharedTags", "Tags")):
-                              print(f"  {i}: {line}")
-                      sys.exit(1)
-                  main_go.write_text(patched, encoding="utf-8")
-                  print(f"Injected with_clash_api ({count} place(s)) into cmd/internal/build_libbox/main.go")
+          def strip_go_comments(text: str) -> str:
+              text = re.sub(r'/\*.*?\*/', '', text, flags=re.S)
+              text = re.sub(r'//.*', '', text)
+              return text
+
+          def append_csv_tag(m: re.Match) -> str:
+              val = m.group(1)
+              if "with_clash_api" in val.split(","):
+                  return m.group(0)
+              return f'"{val},with_clash_api"'
+
+          build_dir = pathlib.Path("cmd/internal/build_libbox")
+          if not build_dir.is_dir():
+              print("No cmd/internal/build_libbox directory; will rely on Makefile TAGS.")
+              sys.exit(0)
+
+          go_files = sorted(build_dir.glob("*.go"))
+          if not go_files:
+              sys.exit("ERROR: No .go files found in cmd/internal/build_libbox")
+
+          print("==> Inspecting build tags in cmd/internal/build_libbox/*.go:")
+          for p in go_files:
+              for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+                  if re.search(r'with_gvisor|with_utls|with_clash_api|with_lx_command|-tags|sharedTags|androidTags|buildTags|strings\.Join', line):
+                      print(f"  {p}:{i}: {line}")
+
+          total_patches = 0
+          for p in go_files:
+              src = p.read_text(encoding="utf-8")
+              patched = src
+              file_patches = 0
+
+              # 1) Directly force with_clash_api in any strings.Join(<*tag*>, ",") passed to -tags
+              def patch_join(m: re.Match) -> str:
+                  expr = m.group(0)
+                  if "with_clash_api" in expr:
+                      return expr
+                  var = m.group(1)
+                  return f'strings.Join(append({var}, "with_clash_api"), ",")'
+
+              new_patched, n_join = re.subn(
+                  r'strings\.Join\(\s*([A-Za-z0-9_]*[Tt]ags?[A-Za-z0-9_]*)\s*,\s*","\s*\)',
+                  patch_join,
+                  patched,
+              )
+              if new_patched != patched:
+                  patched = new_patched
+                  print(f"Patched {n_join} strings.Join(..., \",\") call(s) in {p}")
+                  file_patches += n_join
+
+              # 2) Also patch any CSV tag string literal containing with_gvisor or with_utls
+              def patch_csv_only(m: re.Match) -> str:
+                  val = m.group(1)
+                  if "," in val:
+                      return append_csv_tag(m)
+                  return m.group(0)
+
+              new_patched, n_csv = re.subn(
+                  r'"([^"]*(?:with_gvisor|with_utls)[^"]*)"',
+                  patch_csv_only,
+                  patched,
+              )
+              if new_patched != patched:
+                  patched = new_patched
+                  print(f"Patched CSV build tag literal(s) in {p}")
+                  file_patches += n_csv
+
+              # 3) Fallback for slice literals when no strings.Join or CSV literal was patched
+              if file_patches == 0:
+                  code_only = strip_go_comments(patched)
+                  if "with_clash_api" not in code_only:
+                      new_patched, n_slice = re.subn(
+                          r'"with_gvisor"(\s*,)',
+                          r'"with_gvisor", "with_clash_api"\1',
+                          patched,
+                          count=1,
+                      )
+                      if n_slice == 0:
+                          new_patched, n_slice = re.subn(
+                              r'"with_utls"(\s*,)',
+                              r'"with_utls", "with_clash_api"\1',
+                              patched,
+                              count=1,
+                          )
+                      if n_slice:
+                          patched = new_patched
+                          print(f"Injected with_clash_api into tag slice in {p}")
+                          file_patches += n_slice
+
+              if patched != src:
+                  p.write_text(patched, encoding="utf-8")
+                  total_patches += file_patches
+
+          print(f"==> Total with_clash_api patches applied: {total_patches}")
+          if total_patches == 0:
+              combined_code = "\n".join(
+                  strip_go_comments(p.read_text(encoding="utf-8")) for p in go_files
+              )
+              if "with_clash_api" not in combined_code:
+                  sys.exit("ERROR: Could not inject with_clash_api into cmd/internal/build_libbox/*.go")
           PY
+          git diff cmd/internal/build_libbox || true
           if [ -d "./cmd/internal/build_libbox" ]; then
             echo "==> Building via cmd/internal/build_libbox"
             go run ./cmd/internal/build_libbox -target android -platform android/arm64
