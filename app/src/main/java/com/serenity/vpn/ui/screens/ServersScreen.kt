@@ -4,6 +4,8 @@ import java.util.Locale
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -13,6 +15,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -32,6 +36,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -157,6 +165,7 @@ fun ServersScreen(
         label = "ServersPlusRotation",
     )
 
+    var showGroupMenu by remember { mutableStateOf(false) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var sortMode by rememberSaveable { mutableStateOf(ServerSortMode.PING) }
@@ -285,6 +294,11 @@ fun ServersScreen(
 
     // Always return to the top when entering the Servers tab without fighting the
     // horizontal carousel spring: jump silently if far down, glide smoothly if nearby.
+    LaunchedEffect(isActiveTab, groups.isEmpty()) {
+        if (!isActiveTab || groups.isEmpty()) {
+            showGroupMenu = false
+        }
+    }
     LaunchedEffect(isActiveTab) {
         if (isActiveTab && visibleNodes.isNotEmpty()) {
             val idx = listState.firstVisibleItemIndex
@@ -344,6 +358,12 @@ fun ServersScreen(
             .padding(vertical = SereneTokens.ScreenPaddingTop),
         verticalArrangement = Arrangement.spacedBy(SereneTokens.ItemGap),
     ) {
+        val activeGroupLabel = (activeRule?.name ?: stringResource(R.string.net_all)).lowercase(Locale.ROOT)
+        val caretRotation by animateFloatAsState(
+            targetValue = if (showGroupMenu) 270f else 90f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+            label = "ServersGroupCaret",
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -352,13 +372,138 @@ fun ServersScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SereneFadingText(
-                text = stringResource(R.string.tab_servers).lowercase(Locale.ROOT),
-                style = MaterialTheme.typography.headlineSmall,
-                color = palette.textPrimary,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
+            Box(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier
+                        .sereneClickable(enabled = groups.isNotEmpty()) {
+                            showGroupMenu = !showGroupMenu
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AnimatedContent(
+                        targetState = activeGroupLabel,
+                        transitionSpec = {
+                            (slideInVertically(tween(220, easing = SereneMotion.ButterEase)) { it / 2 } +
+                                fadeIn(tween(200, easing = SereneMotion.ButterEase))) togetherWith
+                                (slideOutVertically(tween(150, easing = SereneMotion.FluidSheetEase)) { -it / 2 } +
+                                    fadeOut(tween(130))) using
+                                SizeTransform(clip = false) { _, _ ->
+                                    spring(dampingRatio = 0.86f, stiffness = 360f)
+                                }
+                        },
+                        label = "ServersGroupTitleAnim",
+                    ) { label ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (groups.isNotEmpty()) {
+                        Icon(
+                            imageVector = SereneIcons.ChevronRight,
+                            contentDescription = stringResource(R.string.servers_groups_label),
+                            tint = palette.textSecondary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer { rotationZ = caretRotation },
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = showGroupMenu,
+                    onDismissRequest = { showGroupMenu = false },
+                    shape = SereneShapes.Inner,
+                    containerColor = palette.surfaceElevated,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 10.dp,
+                    border = BorderStroke(0.65.dp, palette.rimTop),
+                    modifier = Modifier.widthIn(min = 210.dp),
+                ) {
+                    val allSelected = pinnedGroupId == null
+                    DropdownMenuItem(
+                        text = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.net_all).lowercase(Locale.ROOT),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (allSelected) palette.accent else palette.textPrimary,
+                                )
+                                Text(
+                                    text = "${uniqueNodes.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (allSelected) palette.accent else palette.textSecondary,
+                                )
+                            }
+                        },
+                        onClick = {
+                            onPinGroup(null)
+                            showGroupMenu = false
+                        },
+                    )
+                    groups.forEach { group ->
+                        val isGroupSelected = pinnedGroupId == group.id
+                        val count = groupCounts[group.id] ?: 0
+                        DropdownMenuItem(
+                            text = {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = group.name.lowercase(Locale.ROOT),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (isGroupSelected) palette.accent else palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "$count",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isGroupSelected) palette.accent else palette.textSecondary,
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .sereneClickable {
+                                                    showGroupMenu = false
+                                                    editingGroup = group
+                                                    showEditor = true
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = SereneIcons.Edit,
+                                                contentDescription = stringResource(R.string.action_edit),
+                                                tint = palette.textSecondary.copy(alpha = 0.72f),
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            onClick = {
+                                onPinGroup(group.id)
+                                showGroupMenu = false
+                            },
+                        )
+                    }
+                }
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
                 verticalAlignment = Alignment.CenterVertically,
@@ -408,37 +553,6 @@ fun ServersScreen(
                 )
             }
 
-            if (ui.pinServerGroups && uniqueNodes.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = SereneTokens.Space8),
-                    contentPadding = PaddingValues(horizontal = SereneTokens.ScreenPaddingH),
-                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                ) {
-                    item(key = "__all__") {
-                        SubgroupPill(
-                            label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(Locale.ROOT),
-                            selected = pinnedGroupId == null,
-                            onClick = { onPinGroup(null) },
-                            onLongClick = {},
-                        )
-                    }
-                    items(groups, key = { it.id }) { group ->
-                        val count = groupCounts[group.id] ?: 0
-                        SubgroupPill(
-                            label = "${group.name.lowercase(Locale.ROOT)} ($count)",
-                            selected = pinnedGroupId == group.id,
-                            onClick = { onPinGroup(group.id) },
-                            onLongClick = { editingGroup = group; showEditor = true },
-                            modifier = Modifier.onGloballyPositioned { coords ->
-                                groupPillBounds[group.id] = coords.boundsInRoot()
-                            },
-                        )
-                    }
-                }
-            }
-
             AnimatedVisibility(
                 visible = showFilters && uniqueNodes.isNotEmpty(),
                 enter = expandVertically(
@@ -454,38 +568,7 @@ fun ServersScreen(
                     selectedSort = sortMode,
                     onSelectSort = { sortMode = it },
                     modifier = Modifier.padding(top = SereneTokens.ItemGap),
-                    groupContent = if (ui.pinServerGroups) {
-                        null
-                    } else {
-                        {
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = SereneTokens.CardPadding),
-                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                            ) {
-                                item(key = "__all__") {
-                                    SubgroupPill(
-                                        label = stringResource(R.string.servers_all_count, uniqueNodes.size).lowercase(Locale.ROOT),
-                                        selected = pinnedGroupId == null,
-                                        onClick = { onPinGroup(null) },
-                                        onLongClick = {},
-                                    )
-                                }
-                                items(groups, key = { it.id }) { group ->
-                                    val count = groupCounts[group.id] ?: 0
-                                    SubgroupPill(
-                                        label = "${group.name.lowercase(Locale.ROOT)} ($count)",
-                                        selected = pinnedGroupId == group.id,
-                                        onClick = { onPinGroup(group.id) },
-                                        onLongClick = { editingGroup = group; showEditor = true },
-                                        modifier = Modifier.onGloballyPositioned { coords ->
-                                            groupPillBounds[group.id] = coords.boundsInRoot()
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    },
+                    groupContent = null,
                 )
             }
 

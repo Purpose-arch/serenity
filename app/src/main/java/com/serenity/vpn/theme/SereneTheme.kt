@@ -23,8 +23,11 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import com.serenity.vpn.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.serenity.vpn.core.model.ThemeMode
@@ -49,7 +52,7 @@ object SereneTokens {
     // Screen layout law (identical on every tab)
     val ScreenPaddingH = 16.dp
     val ScreenPaddingTop = 16.dp
-    val HeaderHeight = 44.dp
+    val HeaderHeight = 50.dp
     val HeaderTitleInset = 4.dp
     val SectionGap = 16.dp
     val ItemGap = 12.dp
@@ -68,7 +71,7 @@ object SereneTokens {
     val RowPaddingH = 16.dp
     val RowPaddingV = 14.dp
     val RowMinHeight = 52.dp
-    val ProgressBarHeight = 4.dp
+    val ProgressBarHeight = 7.dp
 
     // Modal / dialog law — Apple iOS HIG spacing (16pt screen margin, 20pt inner padding, 16pt section gap)
     val DialogMarginH = 16.dp
@@ -198,13 +201,13 @@ private fun iosClassicPalette(dark: Boolean): SerenePalette = if (dark) {
         surfaceRow = Color(0xFF2C2C2E),
         surfaceSubtle = Color(0xFF3A3A3C),
         surfaceElevated = Color(0xFF2C2C2E),
-        rimTop = Color(0x1AFFFFFF),
-        rimBottom = Color(0x05FFFFFF),
+        rimTop = Color(0x21FFFFFF),
+        rimBottom = Color(0x08FFFFFF),
         specularLine = Color(0x28FFFFFF),
-        textPrimary = Color(0xFFFFFFFF),
+        textPrimary = Color(0xFFE5E7EB),
         textSecondary = Color(0xFFEBEBF5).copy(alpha = 0.65f),
-        accent = Color(0xFF0A84FF),
-        accentSoft = Color(0x280A84FF),
+        accent = Color(0xFF409CFF),
+        accentSoft = Color(0x28409CFF),
         connected = Color(0xFF30D158),
         warning = Color(0xFFFFD60A),
         danger = Color(0xFFFF453A),
@@ -240,13 +243,13 @@ private fun ios26GlassPalette(dark: Boolean): SerenePalette = if (dark) {
         surfaceRow = Color(0xFF1C1E24),
         surfaceSubtle = Color(0xFF282B33),
         surfaceElevated = Color(0xEB22242B),
-        rimTop = Color(0x18FFFFFF),
+        rimTop = Color(0x21FFFFFF),
         rimBottom = Color(0x08FFFFFF),
         specularLine = Color(0x3CD7F0FF),
-        textPrimary = Color(0xFFFFFFFF),
-        textSecondary = Color(0xFFEBEBF5).copy(alpha = 0.60f),
-        accent = Color(0xFF0A84FF),
-        accentSoft = Color(0x2C0A84FF),
+        textPrimary = Color(0xFFE5E7EB),
+        textSecondary = Color(0xFFEBEBF5).copy(alpha = 0.62f),
+        accent = Color(0xFF409CFF),
+        accentSoft = Color(0x2C409CFF),
         connected = Color(0xFF32D74B),
         warning = Color(0xFFFFB454),
         danger = Color(0xFFFF453A),
@@ -281,13 +284,13 @@ private fun graphitePalette(): SerenePalette = SerenePalette(
     surfaceRow = Color(0xFF262629),
     surfaceSubtle = Color(0xFF343438),
     surfaceElevated = Color(0xFF2C2C2E),
-    rimTop = Color(0x29FFFFFF),
-    rimBottom = Color(0x0AFFFFFF),
+    rimTop = Color(0x21FFFFFF),
+    rimBottom = Color(0x08FFFFFF),
     specularLine = Color(0x33FFFFFF),
-    textPrimary = Color(0xFFFFFFFF),
+    textPrimary = Color(0xFFE5E7EB),
     textSecondary = Color(0xFFD1D1D6).copy(alpha = 0.74f),
-    accent = Color(0xFF0A84FF),
-    accentSoft = Color(0x280A84FF),
+    accent = Color(0xFF409CFF),
+    accentSoft = Color(0x28409CFF),
     connected = Color(0xFF30D158),
     warning = Color(0xFFFFD60A),
     danger = Color(0xFFFF453A),
@@ -304,10 +307,10 @@ private fun oledPurePalette(): SerenePalette = SerenePalette(
     rimTop = Color(0xFF34343A),
     rimBottom = Color(0xFF232328),
     specularLine = Color(0xFF3F3F46),
-    textPrimary = Color(0xFFF4F4F5),
+    textPrimary = Color(0xFFE5E7EB),
     textSecondary = Color(0xFFA1A1AA),
-    accent = Color(0xFF0A84FF),
-    accentSoft = Color(0x280A84FF),
+    accent = Color(0xFF409CFF),
+    accentSoft = Color(0x28409CFF),
     connected = Color(0xFF30D158),
     warning = Color(0xFFFFD60A),
     danger = Color(0xFFFF453A),
@@ -355,54 +358,97 @@ private fun materialYouPalette(context: Context, dark: Boolean): SerenePalette {
 
 val LocalSerenePalette = staticCompositionLocalOf { ios26GlassPalette(dark = true) }
 
+val SereneUiFontFamily: FontFamily = FontFamily(
+    Font(R.font.geologica_regular, FontWeight.Normal),
+    Font(R.font.geologica_medium, FontWeight.Medium),
+    Font(R.font.geologica_semibold, FontWeight.SemiBold),
+)
+
+val SereneMonoFontFamily: FontFamily = FontFamily(
+    Font(R.font.geist_mono_regular, FontWeight.Normal),
+    Font(R.font.geist_mono_medium, FontWeight.Medium),
+)
+
 private val SereneTypography = Typography(
     displaySmall = TextStyle(
+        fontFamily = SereneUiFontFamily,
         fontSize = 28.sp,
         lineHeight = 34.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.6).sp,
     ),
     headlineSmall = TextStyle(
-        fontSize = 22.sp,
-        lineHeight = 27.sp,
+        fontFamily = SereneUiFontFamily,
+        fontSize = 27.sp,
+        lineHeight = 32.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.45).sp,
+        letterSpacing = (-0.55).sp,
+    ),
+    titleLarge = TextStyle(
+        fontFamily = SereneUiFontFamily,
+        fontSize = 20.sp,
+        lineHeight = 25.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.3).sp,
     ),
     titleMedium = TextStyle(
+        fontFamily = SereneUiFontFamily,
         fontSize = 16.sp,
         lineHeight = 21.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = (-0.25).sp,
+        letterSpacing = 0.sp,
     ),
     titleSmall = TextStyle(
+        fontFamily = SereneUiFontFamily,
         fontSize = 13.5.sp,
         lineHeight = 18.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.12).sp,
+        letterSpacing = 0.sp,
     ),
     bodyLarge = TextStyle(
+        fontFamily = SereneUiFontFamily,
         fontSize = 15.sp,
         lineHeight = 20.sp,
         fontWeight = FontWeight.Normal,
-        letterSpacing = (-0.2).sp,
+        letterSpacing = 0.sp,
     ),
     bodyMedium = TextStyle(
+        fontFamily = SereneUiFontFamily,
         fontSize = 14.sp,
         lineHeight = 19.sp,
         fontWeight = FontWeight.Normal,
-        letterSpacing = (-0.18).sp,
+        letterSpacing = 0.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = SereneUiFontFamily,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = 0.sp,
     ),
     labelLarge = TextStyle(
+        fontFamily = SereneUiFontFamily,
         fontSize = 13.5.sp,
         lineHeight = 17.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = (-0.24).sp,
+        letterSpacing = 0.14.sp,
+        fontFeatureSettings = "tnum",
     ),
     labelMedium = TextStyle(
+        fontFamily = SereneUiFontFamily,
         fontSize = 12.sp,
         lineHeight = 15.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = (-0.15).sp,
+        letterSpacing = 0.14.sp,
+        fontFeatureSettings = "tnum",
+    ),
+    labelSmall = TextStyle(
+        fontFamily = SereneUiFontFamily,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.16.sp,
+        fontFeatureSettings = "tnum",
     ),
 )
 

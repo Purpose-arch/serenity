@@ -195,22 +195,17 @@
     <string name="subs_edit_title">подписка</string>
     <string name="subs_expires">до %1$s</string>
     <string name="settings_logs">логи</string>
-    <string name="settings_version">версия</string>
     <string name="logs_title">логи</string>
     <string name="logs_empty">пока нет событий</string>
 
     <string name="settings_section_appearance">внешний вид</string>
     <string name="settings_section_connection">подключение</string>
     <string name="settings_section_rules">правила и приложения</string>
-    <string name="settings_section_diagnostics">диагностика</string>
-    <string name="settings_section_backup">резервное копирование</string>
     <string name="settings_liquid_glass">liquid glass</string>
     <string name="settings_liquid_glass_desc">стеклянные блики и полупрозрачность</string>
     <string name="settings_back">назад</string>
     <string name="settings_section_automation">автоматизация</string>
     <string name="settings_section_tunnel">туннель и dns</string>
-    <string name="settings_glass_on">стекло вкл</string>
-    <string name="settings_glass_off">стекло выкл</string>
     <string name="servers_sort_ping">пинг</string>
     <string name="servers_sort_country">страна</string>
     <string name="servers_sort_protocol">протокол</string>
@@ -358,4 +353,6 @@
     <string name="subs_sync_day">%1$d д назад</string>
     <string name="home_speed_kbps">%1$d кб/с</string>
     <string name="home_speed_mbps">%.1f мб/с</string>
+    <string name="subs_remaining_format">%1$s осталось / %2$s</string>
+    <string name="settings_version_footer">serenity %1$s · build %2$d</string>
 </resources>

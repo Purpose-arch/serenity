@@ -4,6 +4,14 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -37,6 +45,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +64,7 @@ import com.serenity.vpn.core.subgroup.NodeDisplayFormatter
 import com.serenity.vpn.core.model.VpnState
 import com.serenity.vpn.data.NodeLatencyTester
 import com.serenity.vpn.theme.LocalSerenePalette
+import com.serenity.vpn.theme.SereneMonoFontFamily
 import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.CountryFlagBadge
@@ -146,15 +157,14 @@ fun HomeScreen(
         activeLatencyMs > 0 &&
         activeLatencyMs != NodeLatencyTester.TIMEOUT_MS
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = SereneTokens.ScreenPaddingH),
     ) {
-        // Top header anchored independently so the toggle stays locked to exact screen center
+        // Top header
         Row(
             modifier = Modifier
-                .align(Alignment.TopCenter)
                 .padding(top = SereneTokens.ScreenPaddingTop)
                 .fillMaxWidth()
                 .height(SereneTokens.HeaderHeight)
@@ -289,39 +299,84 @@ fun HomeScreen(
             }
         }
 
-        // Optical center: HomeScreen starts below the status bar, so its raw geometric
-        // center sits ~0.5cm below the physical screen midpoint. Compensate upward
-        // depending on which bottom dock elements are visible.
-        val hasNodePill = ui.showHomeNodePill && activeNode != null
-        val toggleBottomPadding = when {
-            hasNodePill && ui.showHomeRouteCapsule -> 96.dp
-            hasNodePill -> 64.dp
-            ui.showHomeRouteCapsule -> 56.dp
-            else -> 24.dp
+        // Soft zero-blur ambient radial aura behind the hero toggle
+        val targetAuraAlpha = when {
+            isConnected -> 0.16f
+            isConnecting -> 0.16f
+            else -> 0f
         }
-        SereneMacOsVpnToggle(
-            vpnState = vpnState,
-            accentColor = accentColor,
-            statusText = statusText,
-            isActiveTab = isActiveTab,
-            onToggleConnection = onToggleConnection,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(bottom = toggleBottomPadding),
+        val auraAlpha by animateFloatAsState(
+            targetValue = targetAuraAlpha,
+            animationSpec = tween(420, easing = SereneMotion.ButterEase),
+            label = "HomeAuraAlpha",
         )
+        val connectingWeight by animateFloatAsState(
+            targetValue = if (isConnecting && isActiveTab) 1f else 0f,
+            animationSpec = tween(320, easing = SereneMotion.ButterEase),
+            label = "HomeAuraConnectingWeight",
+        )
+        val rawPulse = if (isConnecting && isActiveTab) {
+            val inf = rememberInfiniteTransition(label = "HomeAuraPulse")
+            inf.animateFloat(
+                initialValue = 0.72f,
+                targetValue = 1.15f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(950, easing = SereneMotion.ButterEase),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "HomeAuraPulseFactor",
+            ).value
+        } else {
+            1f
+        }
+        val connectingPulse = 1f + (rawPulse - 1f) * connectingWeight
+        val auraColor = if (isConnected) palette.connected else palette.accent
 
-        // Optional status banner positioned underneath without ever displacing the toggle
-        if (!statusBanner.isNullOrBlank()) {
-            SereneFadingText(
-                text = statusBanner.lowercase(Locale.ROOT),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (vpnState == VpnState.ERROR) palette.warning else palette.textSecondary,
-                maxLines = 2,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth(0.92f)
-                    .padding(bottom = toggleBottomPadding, top = 176.dp),
+        // Honest optical centering in the free vertical space between header and bottom dock
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .drawBehind {
+                    val effectiveAlpha = (auraAlpha * connectingPulse).coerceIn(0f, 0.24f)
+                    if (effectiveAlpha > 0.004f) {
+                        val radius = size.minDimension * 0.56f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0f to auraColor.copy(alpha = effectiveAlpha),
+                                0.55f to auraColor.copy(alpha = effectiveAlpha * 0.35f),
+                                1f to Color.Transparent,
+                                center = center,
+                                radius = radius,
+                            ),
+                            radius = radius,
+                            center = center,
+                        )
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            SereneMacOsVpnToggle(
+                vpnState = vpnState,
+                accentColor = accentColor,
+                statusText = statusText,
+                isActiveTab = isActiveTab,
+                onToggleConnection = onToggleConnection,
             )
+
+            // Optional status banner positioned underneath without ever displacing the toggle
+            if (!statusBanner.isNullOrBlank()) {
+                SereneFadingText(
+                    text = statusBanner.lowercase(Locale.ROOT),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (vpnState == VpnState.ERROR) palette.warning else palette.textSecondary,
+                    maxLines = 2,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth(0.92f)
+                        .padding(top = 176.dp),
+                )
+            }
         }
 
         val context = LocalContext.current
@@ -339,7 +394,6 @@ fun HomeScreen(
             enter = fadeIn(tween(240, easing = SereneMotion.ButterEase)),
             exit = fadeOut(tween(180, easing = SereneMotion.ButterEase)),
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .padding(bottom = SereneTokens.BottomBarClearance + SereneTokens.Space12)
                 .fillMaxWidth(),
         ) {
@@ -418,7 +472,11 @@ fun HomeScreen(
         }
         val showNodePill = ui.showHomeNodePill && pillNodeTitle.isNotBlank()
         val showRouteCapsule = ui.showHomeRouteCapsule
-        if (oemKillEvent == null && (showNodePill || showRouteCapsule)) {
+        AnimatedVisibility(
+            visible = oemKillEvent == null && (showNodePill || showRouteCapsule),
+            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(220, easing = SereneMotion.ButterEase)),
+            exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
+        ) {
             val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase(Locale.ROOT)
             val routeGlobalLabel = stringResource(R.string.settings_route_global).lowercase(Locale.ROOT)
             val routeDirectLabel = stringResource(R.string.settings_route_direct).lowercase(Locale.ROOT)
@@ -462,88 +520,131 @@ fun HomeScreen(
                 }
             }
 
-            Column(
+            val unifiedBorderColor by animateColorAsState(
+                targetValue = if (isConnected) palette.connected.copy(alpha = 0.22f) else palette.rimTop,
+                animationSpec = tween(320, easing = SereneMotion.ButterEase),
+                label = "HomeUnifiedIslandBorder",
+            )
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .padding(bottom = SereneTokens.BottomBarClearance + SereneTokens.Space8)
                     .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
             ) {
-                if (showRouteCapsule) {
+                if (showNodePill) {
+                    // Unified bottom island: routing pills stay pills, merged with node card under one shared rim
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
+                            .sereneRowSurface(
+                                shape = SereneShapes.Outer,
+                                fillColor = palette.surfaceRow.copy(alpha = 0.94f),
+                                borderColor = unifiedBorderColor,
+                                borderWidth = 0.8.dp,
+                            ),
+                    ) {
+                        if (showRouteCapsule) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = 6.dp,
+                                        end = 6.dp,
+                                        top = 6.dp,
+                                        bottom = 6.dp,
+                                    ),
+                            ) {
+                                SereneLiquidSegmentedControl(
+                                    items = routeItems,
+                                    selected = routeMode,
+                                    onSelect = onSelectRouteMode,
+                                    height = SereneTokens.SegmentedCompactHeight,
+                                )
+                            }
+                            SereneHairlineDivider()
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .sereneClickable(onClick = onCardClick)
+                                .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
+                            verticalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
+                                    horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (!stableCountryCode.isNullOrBlank()) {
+                                        CountryFlagBadge(
+                                            countryCode = stableCountryCode,
+                                            height = 14.dp,
+                                            cornerRadius = 3.dp,
+                                        )
+                                    }
+                                    Text(
+                                        text = pillNodeTitle.lowercase(Locale.ROOT),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = SereneIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(SereneTokens.IconInline),
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = ui.showHomeSpeedStrip && isConnected,
+                                enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(200, easing = SereneMotion.ButterEase)),
+                                exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.Space8)) {
+                                    SereneHairlineDivider()
+                                    val kbpsFmt = stringResource(R.string.home_speed_kbps)
+                                    val mbpsFmt = stringResource(R.string.home_speed_mbps)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "↓ ${formatSpeedCompact(downBps, kbpsFmt, mbpsFmt)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = SereneMonoFontFamily,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = palette.connected,
+                                        )
+                                        Text(
+                                            text = "↑ ${formatSpeedCompact(upBps, kbpsFmt, mbpsFmt)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = SereneMonoFontFamily,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = palette.textSecondary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (showRouteCapsule) {
+                    // Routing pills alone: no outer container, no green border
                     SereneLiquidSegmentedControl(
                         items = routeItems,
                         selected = routeMode,
                         onSelect = onSelectRouteMode,
                         height = SereneTokens.SegmentedCompactHeight,
                     )
-                }
-                if (showNodePill) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .sereneRowSurface(
-                                shape = SereneShapes.Outer,
-                                fillColor = palette.surfaceRow.copy(alpha = 0.94f),
-                                borderColor = palette.rimTop,
-                            )
-                            .sereneClickable(onClick = onCardClick)
-                            .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.Space12),
-                        verticalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
-                                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (!stableCountryCode.isNullOrBlank()) {
-                                    CountryFlagBadge(
-                                        countryCode = stableCountryCode,
-                                        height = 14.dp,
-                                        cornerRadius = 3.dp,
-                                    )
-                                }
-                                Text(
-                                    text = pillNodeTitle.lowercase(Locale.ROOT),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Icon(
-                                imageVector = SereneIcons.ChevronRight,
-                                contentDescription = null,
-                                tint = palette.textSecondary,
-                                modifier = Modifier.size(SereneTokens.IconInline),
-                            )
-                        }
-                        if (ui.showHomeSpeedStrip && isConnected) {
-                            SereneHairlineDivider()
-                            val kbpsFmt = stringResource(R.string.home_speed_kbps)
-                            val mbpsFmt = stringResource(R.string.home_speed_mbps)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "↓ ${formatSpeedCompact(downBps, kbpsFmt, mbpsFmt)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = palette.connected,
-                                )
-                                Text(
-                                    text = "↑ ${formatSpeedCompact(upBps, kbpsFmt, mbpsFmt)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = palette.textSecondary,
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }

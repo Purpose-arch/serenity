@@ -78,7 +78,6 @@ import com.serenity.vpn.ui.components.AppBypassDialog
 import com.serenity.vpn.ui.components.LogsDialog
 import com.serenity.vpn.ui.components.NodeDisplayRulesDialog
 import com.serenity.vpn.ui.components.SereneMotion
-import com.serenity.vpn.ui.components.SereneSectionLabel
 import com.serenity.vpn.ui.components.sereneClickable
 import com.serenity.vpn.ui.icons.SereneIcons
 import java.io.File
@@ -355,13 +354,6 @@ fun SettingsScreen(
                 onBack = { activePage = SettingsPage.HUB },
             )
             SettingsPage.HUB -> {
-                val presetName = when (settings.themePreset) {
-                    ThemePreset.IOS_CLASSIC -> stringResource(R.string.theme_ios_classic)
-                    ThemePreset.IOS_26_GLASS -> stringResource(R.string.theme_ios_26)
-                    ThemePreset.GRAPHITE -> stringResource(R.string.theme_graphite)
-                    ThemePreset.MATERIAL_YOU -> stringResource(R.string.theme_material_you)
-                    ThemePreset.OLED_PURE -> stringResource(R.string.theme_oled_pure)
-                }.lowercase(Locale.ROOT)
                 val routeName = when (settings.routeMode) {
                     RouteMode.RULE -> stringResource(R.string.settings_route_rule)
                     RouteMode.GLOBAL -> stringResource(R.string.settings_route_global)
@@ -395,13 +387,9 @@ fun SettingsScreen(
                     // Primary navigation hub: Appearance, Connection & Customize Interface
                     item(key = "hub_main") {
                         Column(verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap)) {
-                            val glassStateLabel = stringResource(
-                                if (settings.liquidGlassEnabled) R.string.settings_glass_on else R.string.settings_glass_off,
-                            ).lowercase(Locale.ROOT)
                             SettingsNavRow(
                                 icon = SereneIcons.Settings,
                                 label = stringResource(R.string.settings_section_appearance),
-                                subtitle = "$presetName · $glassStateLabel",
                                 shape = SereneShapes.expressiveGroupShape(0, 3),
                                 trailingContent = {
                                     Row(horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
@@ -423,7 +411,7 @@ fun SettingsScreen(
                                 label = stringResource(R.string.settings_section_connection),
                                 subtitle = "$routeName · mtu ${settings.tunMtu}",
                                 shape = SereneShapes.expressiveGroupShape(1, 3),
-                                iconTint = if (privateDnsConflict) palette.danger else palette.accent,
+                                iconTint = if (privateDnsConflict) palette.danger else null,
                                 onClick = { activePage = SettingsPage.CONNECTION },
                             )
                             SettingsNavRow(
@@ -442,9 +430,7 @@ fun SettingsScreen(
 
                     // Rules & Apps section
                     item(key = "hub_rules") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SereneSectionLabel(text = stringResource(R.string.settings_section_rules))
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                                 val groupCount = if (isBatteryUnrestricted) 2 else 3
                                 SettingsNavRow(
                                     icon = SereneIcons.Servers,
@@ -492,13 +478,11 @@ fun SettingsScreen(
                                     )
                                 }
                             }
-                        }
                     }
 
                     // Backup & Sync section
                     item(key = "hub_backup") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SereneSectionLabel(text = stringResource(R.string.settings_section_backup))
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 SettingsNavRow(
                                     icon = SereneIcons.Document,
@@ -551,15 +535,12 @@ fun SettingsScreen(
 
                     // Diagnostics section
                     item(key = "hub_diagnostics") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SereneSectionLabel(text = stringResource(R.string.settings_section_diagnostics))
-                            SettingsDiagnosticsSection(
-                                versionName = BuildConfig.VERSION_NAME,
-                                versionCode = BuildConfig.VERSION_CODE,
-                                onLogsBoundsChanged = { logsRowBounds = it },
-                                onOpenLogs = { showLogsDialog = true },
-                            )
-                        }
+                        SettingsDiagnosticsSection(
+                            versionName = BuildConfig.VERSION_NAME,
+                            versionCode = BuildConfig.VERSION_CODE,
+                            onLogsBoundsChanged = { logsRowBounds = it },
+                            onOpenLogs = { showLogsDialog = true },
+                        )
                     }
 
                     item(key = "hub_bottom_spacer") {

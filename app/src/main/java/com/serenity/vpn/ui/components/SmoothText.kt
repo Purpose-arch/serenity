@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.serenity.vpn.theme.SereneMonoFontFamily
 import kotlinx.coroutines.delay
 
 /**
@@ -128,7 +129,10 @@ fun SmoothOdometerText(
     }
 
     val numericStyle = remember(style) {
-        style.copy(fontFeatureSettings = "tnum")
+        style.copy(
+            fontFamily = SereneMonoFontFamily,
+            fontFeatureSettings = "tnum",
+        )
     }
 
     Row(

@@ -553,13 +553,13 @@ private fun SerenityRoot(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(com.serenity.vpn.theme.SereneTokens.BottomBarClearance + 24.dp)
+                    .height(com.serenity.vpn.theme.SereneTokens.BottomBarClearance)
                     .zIndex(9f)
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Transparent,
-                            0.45f to bgColor.copy(alpha = 0.55f),
-                            1f to bgColor.copy(alpha = 0.92f),
+                            0.55f to bgColor.copy(alpha = 0.72f),
+                            1f to bgColor,
                         ),
                     ),
             )

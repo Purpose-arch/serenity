@@ -325,7 +325,7 @@ internal fun SettingsNavRow(
     onClick: () -> Unit,
 ) {
     val palette = LocalSerenePalette.current
-    val resolvedTint = iconTint ?: palette.accent
+    val resolvedTint = iconTint ?: palette.textPrimary.copy(alpha = 0.70f)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -405,52 +405,24 @@ internal fun SettingsDiagnosticsSection(
 ) {
     val palette = LocalSerenePalette.current
     Column(
-        verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         SettingsNavRow(
             icon = SereneIcons.Document,
             label = stringResource(R.string.settings_logs),
-            shape = SereneShapes.expressiveGroupShape(0, 2),
+            shape = SereneShapes.Outer,
             modifier = Modifier.onGloballyPositioned { coords ->
                 onLogsBoundsChanged(coords.boundsInRoot())
             },
             onClick = onOpenLogs,
         )
-
-        val versionShape = SereneShapes.expressiveGroupShape(1, 2)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
-                .sereneRowSurface(
-                    shape = versionShape,
-                    fillColor = palette.surfaceRow,
-                )
-                .padding(horizontal = SereneTokens.RowPaddingH, vertical = SereneTokens.RowPaddingV),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space12),
-            ) {
-                Icon(
-                    imageVector = SereneIcons.Info,
-                    contentDescription = null,
-                    tint = palette.textSecondary,
-                    modifier = Modifier.size(SereneTokens.IconRow),
-                )
-                Text(
-                    text = stringResource(R.string.settings_version).lowercase(Locale.ROOT),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = palette.textPrimary,
-                )
-            }
-            Text(
-                text = "$versionName ($versionCode)",
-                style = MaterialTheme.typography.labelLarge,
-                color = palette.textSecondary,
-            )
-        }
+        Text(
+            text = stringResource(R.string.settings_version_footer, versionName, versionCode).lowercase(Locale.ROOT),
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.textSecondary.copy(alpha = 0.72f),
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }

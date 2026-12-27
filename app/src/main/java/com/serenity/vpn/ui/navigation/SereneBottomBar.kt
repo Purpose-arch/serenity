@@ -481,7 +481,7 @@ fun SereneBottomBar(
                 tabs.forEach { tab ->
                     NavDockItem(
                         tab = tab,
-                        tint = palette.textSecondary,
+                        tint = palette.textPrimary.copy(alpha = 0.42f),
                         selected = false,
                         modifier = Modifier
                             .weight(1f)

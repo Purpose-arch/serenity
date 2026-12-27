@@ -35,8 +35,8 @@ object SereneGlassTokens {
     const val SPECULAR_TOP_BUTTON: Float = 0.12f
     const val SPECULAR_TOP_CONTROL: Float = 0.14f
 
-    const val RIM_TOP_ALPHA_DARK: Float = 0.16f
-    const val RIM_BOTTOM_ALPHA_DARK: Float = 0.06f
+    const val RIM_TOP_ALPHA_DARK: Float = 0.13f
+    const val RIM_BOTTOM_ALPHA_DARK: Float = 0.03f
     const val RIM_TOP_ALPHA_LIGHT: Float = 0.72f
     const val RIM_BOTTOM_ALPHA_LIGHT: Float = 0.36f
 

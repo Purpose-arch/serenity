@@ -6,12 +6,16 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,8 +31,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.Subscription
@@ -96,7 +106,9 @@ fun SubscriptionsScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var addDialogClosing by remember { mutableStateOf(false) }
     var plusButtonBounds by remember { mutableStateOf<Rect?>(null) }
-    var armedDeleteId by remember { mutableStateOf<String?>(null) }
+    var showSummaryLabels by remember { mutableStateOf(false) }
+    var summaryTapToken by remember { mutableStateOf(0) }
+    var openMenuSubId by remember { mutableStateOf<String?>(null) }
     var editingSub by remember { mutableStateOf<Subscription?>(null) }
     var qrSub by remember { mutableStateOf<Subscription?>(null) }
     val qrScanLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -113,6 +125,9 @@ fun SubscriptionsScreen(
         val validIds = subscriptions.mapTo(HashSet(subscriptions.size)) { it.id }
         editButtonBounds.keys.retainAll(validIds)
         qrButtonBounds.keys.retainAll(validIds)
+        if (openMenuSubId != null && openMenuSubId !in validIds) {
+            openMenuSubId = null
+        }
     }
     val hasRefreshable = remember(subscriptions) { subscriptions.any { it.url.isNotBlank() } }
 
@@ -122,10 +137,11 @@ fun SubscriptionsScreen(
         label = "SubsPlusRotation",
     )
 
-    LaunchedEffect(armedDeleteId) {
-        if (armedDeleteId != null) {
-            delay(3000L)
-            armedDeleteId = null
+    LaunchedEffect(summaryTapToken) {
+        if (summaryTapToken > 0) {
+            showSummaryLabels = true
+            delay(2600L)
+            showSummaryLabels = false
         }
     }
 
@@ -287,26 +303,18 @@ fun SubscriptionsScreen(
                             .minOrNull()
                             ?.let { ((it - nowSec) / 86_400L).toInt().coerceAtLeast(0) }
                         val dash = stringResource(R.string.subs_summary_dash)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                        ) {
-                            SummaryStatTile(
-                                label = stringResource(R.string.subs_summary_nodes),
-                                value = "$totalNodes",
-                                modifier = Modifier.weight(1f),
-                            )
-                            SummaryStatTile(
-                                label = stringResource(R.string.subs_summary_left),
-                                value = remainingBytes?.let { formatBytesCompact(it, gbFormat, mbFormat) } ?: dash,
-                                modifier = Modifier.weight(1f),
-                            )
-                            SummaryStatTile(
-                                label = stringResource(R.string.subs_summary_nearest),
-                                value = nearestExpireDays?.let { stringResource(R.string.subs_summary_days, it) } ?: dash,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                        val nearestUrgent = nearestExpireDays != null && nearestExpireDays <= 3
+                        SummaryHairlineStrip(
+                            nodesLabel = stringResource(R.string.subs_summary_nodes),
+                            nodesValue = "$totalNodes",
+                            leftLabel = stringResource(R.string.subs_summary_left),
+                            leftValue = remainingBytes?.let { formatBytesCompact(it, gbFormat, mbFormat) } ?: dash,
+                            nearestLabel = stringResource(R.string.subs_summary_nearest),
+                            nearestValue = nearestExpireDays?.let { stringResource(R.string.subs_summary_days, it) } ?: dash,
+                            nearestUrgent = nearestUrgent,
+                            showLabels = showSummaryLabels,
+                            onPeek = { summaryTapToken++ },
+                        )
                     }
                 }
                 items(subscriptions, key = { it.id }) { sub ->
@@ -318,13 +326,6 @@ fun SubscriptionsScreen(
                         animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 260f),
                         label = "SubTrafficBar",
                     )
-                    val isArmed = armedDeleteId == sub.id
-                    val trashTint by animateColorAsState(
-                        targetValue = if (isArmed) palette.danger else palette.textSecondary,
-                        animationSpec = SereneMotion.ColorTween,
-                        label = "TrashTint",
-                    )
-
                     Column(
                         modifier = Modifier
                             .animateItem(
@@ -394,6 +395,50 @@ fun SubscriptionsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                if (sub.requestsHwid) {
+                                    val hwidBg by animateColorAsState(
+                                        targetValue = if (sub.sendHwidEnabled) palette.accentSoft else palette.surfaceSubtle.copy(alpha = 0.72f),
+                                        animationSpec = SereneMotion.ColorTween,
+                                        label = "SubHwidBg",
+                                    )
+                                    val hwidFg by animateColorAsState(
+                                        targetValue = if (sub.sendHwidEnabled) palette.accent else palette.textSecondary,
+                                        animationSpec = SereneMotion.ColorTween,
+                                        label = "SubHwidFg",
+                                    )
+                                    val hwidStateDesc = stringResource(
+                                        if (sub.sendHwidEnabled) R.string.subs_hwid_on else R.string.subs_hwid_off,
+                                    ).lowercase(Locale.ROOT)
+                                    Box(
+                                        modifier = Modifier
+                                            .height(30.dp)
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Switch
+                                                stateDescription = hwidStateDesc
+                                            }
+                                            .sereneTactileCapsule(
+                                                shape = SereneShapes.Capsule,
+                                                pressScale = 1.05f,
+                                                glowColor = palette.accent,
+                                                glowAlpha = 0.14f,
+                                            )
+                                            .sereneRowSurface(
+                                                shape = SereneShapes.Capsule,
+                                                fillColor = hwidBg,
+                                                borderColor = if (sub.sendHwidEnabled) palette.accent.copy(alpha = 0.32f) else palette.rimTop,
+                                            )
+                                            .sereneClickable { onToggleHwid(sub.id) }
+                                            .padding(horizontal = 10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "hwid",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = hwidFg,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
                                 if (sub.url.isNotBlank()) {
                                     Box(
                                         modifier = Modifier
@@ -418,11 +463,14 @@ fun SubscriptionsScreen(
                                             tint = if (isBusy) palette.accent else palette.textSecondary,
                                         )
                                     }
+                                }
+                                Box {
                                     Box(
                                         modifier = Modifier
                                             .size(34.dp)
                                             .semantics(mergeDescendants = true) { role = Role.Button }
                                             .onGloballyPositioned { coords ->
+                                                editButtonBounds[sub.id] = coords.boundsInRoot()
                                                 qrButtonBounds[sub.id] = coords.boundsInRoot()
                                             }
                                             .sereneTactileCapsule(
@@ -435,93 +483,124 @@ fun SubscriptionsScreen(
                                                 shape = SereneShapes.Capsule,
                                                 fillColor = palette.surfaceSubtle.copy(alpha = 0.72f),
                                             )
-                                            .sereneClickable { qrSub = sub },
+                                            .sereneClickable { openMenuSubId = sub.id },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(
-                                            imageVector = SereneIcons.QrCode,
-                                            contentDescription = stringResource(R.string.qr_title),
-                                            tint = palette.textSecondary,
-                                            modifier = Modifier.size(16.dp),
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(2.5.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            repeat(3) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(3.dp)
+                                                        .clip(CircleShape)
+                                                        .background(palette.textSecondary),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = openMenuSubId == sub.id,
+                                        onDismissRequest = { openMenuSubId = null },
+                                        shape = SereneShapes.Inner,
+                                        containerColor = palette.surfaceElevated,
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 10.dp,
+                                        border = BorderStroke(0.65.dp, palette.rimTop),
+                                        modifier = Modifier.widthIn(min = 168.dp),
+                                    ) {
+                                        if (sub.url.isNotBlank()) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = stringResource(R.string.qr_title).lowercase(Locale.ROOT),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = palette.textPrimary,
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = SereneIcons.QrCode,
+                                                        contentDescription = null,
+                                                        tint = palette.textSecondary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                },
+                                                onClick = {
+                                                    openMenuSubId = null
+                                                    qrSub = sub
+                                                },
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = stringResource(R.string.action_edit).lowercase(Locale.ROOT),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = palette.textPrimary,
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = SereneIcons.Edit,
+                                                    contentDescription = null,
+                                                    tint = palette.textSecondary,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                openMenuSubId = null
+                                                editingSub = sub
+                                            },
+                                        )
+                                        SereneHairlineDivider()
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = stringResource(R.string.action_delete).lowercase(Locale.ROOT),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = palette.danger,
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = SereneIcons.Trash,
+                                                    contentDescription = null,
+                                                    tint = palette.danger,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                openMenuSubId = null
+                                                onDeleteSubscription(sub.id)
+                                            },
                                         )
                                     }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .semantics(mergeDescendants = true) { role = Role.Button }
-                                        .onGloballyPositioned { coords ->
-                                            editButtonBounds[sub.id] = coords.boundsInRoot()
-                                        }
-                                        .sereneTactileCapsule(
-                                            shape = SereneShapes.Capsule,
-                                            pressScale = 1.06f,
-                                            glowColor = palette.glow,
-                                            glowAlpha = 0.14f,
-                                        )
-                                        .sereneRowSurface(
-                                            shape = SereneShapes.Capsule,
-                                            fillColor = palette.surfaceSubtle.copy(alpha = 0.72f),
-                                        )
-                                        .sereneClickable { editingSub = sub },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = SereneIcons.Edit,
-                                        contentDescription = stringResource(R.string.action_edit),
-                                        tint = palette.textSecondary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .semantics(mergeDescendants = true) { role = Role.Button }
-                                        .sereneTactileCapsule(
-                                            shape = SereneShapes.Capsule,
-                                            pressScale = 1.06f,
-                                            glowColor = if (isArmed) palette.danger else palette.glow,
-                                            glowAlpha = 0.14f,
-                                        )
-                                        .sereneRowSurface(
-                                            shape = SereneShapes.Capsule,
-                                            fillColor = if (isArmed) palette.danger.copy(alpha = 0.16f) else palette.surfaceSubtle.copy(alpha = 0.72f),
-                                        )
-                                        .sereneClickable {
-                                            if (isArmed) {
-                                                armedDeleteId = null
-                                                onDeleteSubscription(sub.id)
-                                            } else {
-                                                armedDeleteId = sub.id
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = SereneIcons.Trash,
-                                        contentDescription = stringResource(R.string.action_delete),
-                                        tint = trashTint,
-                                        modifier = Modifier.size(16.dp),
-                                    )
                                 }
                             }
                         }
 
                         if (sub.usedBytes != null && sub.totalBytes != null && sub.totalBytes > 0L) {
-                            val trafficWarn = (targetRatio ?: 0f) >= 0.90f
-                            val trafficDanger = (targetRatio ?: 0f) >= 0.98f
+                            val trafficWarn = (targetRatio ?: 0f) >= 0.75f
+                            val trafficDanger = (targetRatio ?: 0f) >= 0.90f
                             val barColor = when {
                                 trafficDanger -> palette.danger
                                 trafficWarn -> palette.warning
                                 else -> palette.accent
                             }
+                            val remainingSubBytes = (sub.totalBytes - sub.usedBytes).coerceAtLeast(0L)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 SmoothOdometerText(
-                                    text = "${formatBytesCompact(sub.usedBytes, gbFormat, mbFormat)} / ${formatBytesCompact(sub.totalBytes, gbFormat, mbFormat)}",
+                                    text = stringResource(
+                                        R.string.subs_remaining_format,
+                                        formatBytesCompact(remainingSubBytes, gbFormat, mbFormat),
+                                        formatBytesCompact(sub.totalBytes, gbFormat, mbFormat),
+                                    ).lowercase(Locale.ROOT),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (trafficWarn) barColor else palette.textSecondary,
                                 )
@@ -553,17 +632,6 @@ fun SubscriptionsScreen(
                             }
                         }
 
-                        if (sub.requestsHwid) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8)) {
-                                SereneGlassPillChip(
-                                    label = stringResource(
-                                        if (sub.sendHwidEnabled) R.string.subs_hwid_on else R.string.subs_hwid_off,
-                                    ).lowercase(Locale.ROOT),
-                                    selected = sub.sendHwidEnabled,
-                                    onClick = { onToggleHwid(sub.id) },
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -606,33 +674,109 @@ fun SubscriptionsScreen(
 }
 
 @Composable
-private fun SummaryStatTile(
+private fun SummaryHairlineStrip(
+    nodesLabel: String,
+    nodesValue: String,
+    leftLabel: String,
+    leftValue: String,
+    nearestLabel: String,
+    nearestValue: String,
+    nearestUrgent: Boolean,
+    showLabels: Boolean,
+    onPeek: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalSerenePalette.current
+    val dividerHeight by animateDpAsState(
+        targetValue = if (showLabels) 34.dp else 20.dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+        label = "SummaryDividerHeight",
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = SereneMotion.ResizeSpring)
+            .sereneRowSurface(
+                shape = SereneShapes.Outer,
+                fillColor = palette.surfaceRow,
+                borderColor = palette.rimTop,
+            )
+            .sereneClickable(onClick = onPeek)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SummaryStripCell(
+            label = nodesLabel,
+            value = nodesValue,
+            valueColor = palette.textPrimary,
+            showLabel = showLabels,
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            modifier = Modifier
+                .width(0.65.dp)
+                .height(dividerHeight)
+                .background(palette.rimTop),
+        )
+        SummaryStripCell(
+            label = leftLabel,
+            value = leftValue,
+            valueColor = palette.textPrimary,
+            showLabel = showLabels,
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            modifier = Modifier
+                .width(0.65.dp)
+                .height(dividerHeight)
+                .background(palette.rimTop),
+        )
+        SummaryStripCell(
+            label = nearestLabel,
+            value = nearestValue,
+            valueColor = if (nearestUrgent) palette.warning else palette.textPrimary,
+            showLabel = showLabels,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun SummaryStripCell(
     label: String,
     value: String,
+    valueColor: androidx.compose.ui.graphics.Color,
+    showLabel: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSerenePalette.current
     Column(
-        modifier = modifier
-            .sereneRowSurface(
-                shape = SereneShapes.Inner,
-                fillColor = palette.surfaceRow,
-                borderColor = palette.rimTop,
-            )
-            .padding(horizontal = SereneTokens.Space12, vertical = SereneTokens.Space8 + 2.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier.padding(horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            text = label.lowercase(Locale.ROOT),
-            style = MaterialTheme.typography.labelSmall,
-            color = palette.textSecondary,
-            maxLines = 1,
-        )
         SmoothOdometerText(
             text = value.lowercase(Locale.ROOT),
             style = MaterialTheme.typography.titleSmall,
-            color = palette.textPrimary,
+            color = valueColor,
         )
+        AnimatedVisibility(
+            visible = showLabel,
+            enter = expandVertically(
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+            ) + fadeIn(tween(180, easing = SereneMotion.ButterEase)),
+            exit = shrinkVertically(
+                animationSpec = tween(220, easing = SereneMotion.FluidSheetEase),
+            ) + fadeOut(tween(160, easing = SereneMotion.ButterEase)),
+        ) {
+            Text(
+                text = label.lowercase(Locale.ROOT),
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textSecondary,
+                maxLines = 1,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
     }
 }
 
