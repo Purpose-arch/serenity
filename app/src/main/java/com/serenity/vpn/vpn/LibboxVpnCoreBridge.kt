@@ -45,7 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Clean `libbox` (`sing-box-lx 1.14.9-lx.56`) bridge wired directly against the
+ * Clean `libbox` (`sing-box-lx 1.14.11-lx.61`) bridge wired directly against the
  * verified `io.nekohasekai.libbox.*` API inside `app/libs/libbox.aar`.
  */
 class LibboxVpnCoreBridge(

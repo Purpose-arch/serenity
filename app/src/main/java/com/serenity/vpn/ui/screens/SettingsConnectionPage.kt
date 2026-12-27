@@ -416,10 +416,29 @@ internal fun SettingsConnectionPage(
                     exit = shrinkVertically(SereneMotion.CollapseVerticalTween) +
                         fadeOut(SereneMotion.ExitFadeTween),
                 ) {
-                    val localIp = remember(settings.lanSharingEnabled) {
-                        LanSharingHelper.getLocalIpv4Address() ?: "0.0.0.0"
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    var localIp by remember { mutableStateOf("0.0.0.0") }
+                    DisposableEffect(lifecycleOwner, settings.lanSharingEnabled) {
+                        val refreshIp = {
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                val resolved = LanSharingHelper.getLocalIpv4Address() ?: "0.0.0.0"
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    localIp = resolved
+                                }
+                            }
+                        }
+                        refreshIp()
+                        val observer = LifecycleEventObserver { _, event ->
+                            if (event == Lifecycle.Event.ON_RESUME) refreshIp()
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                     }
-                    val credsSummary = "$localIp:${settings.lanSharingPort} · ${settings.lanSharingUser}:${settings.lanSharingPassword}"
+                    val effectivePort = LanSharingHelper.resolveEffectivePort(
+                        requestedPort = settings.lanSharingPort,
+                        hevTunnelEnabled = settings.hevTunnelEnabled,
+                    )
+                    val credsSummary = "$localIp:$effectivePort · ${settings.lanSharingUser}:${settings.lanSharingPassword}"
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

@@ -24,17 +24,52 @@ object LanSharingHelper {
         }
     }
 
-    /** Returns the first non-loopback site-local IPv4 address for display, or `null` if offline. */
+    fun resolveEffectivePort(
+        requestedPort: Int,
+        hevTunnelEnabled: Boolean,
+        hevSocks5Port: Int = DEFAULT_PORT,
+    ): Int {
+        val safeRequested = requestedPort.coerceIn(1024, 65535)
+        val safeHevPort = hevSocks5Port.coerceIn(1024, 65535)
+        return if (hevTunnelEnabled && safeRequested == safeHevPort) {
+            if (safeHevPort < 65535) safeHevPort + 1 else safeHevPort - 1
+        } else {
+            safeRequested
+        }
+    }
+
+    private fun interfacePriority(name: String): Int = when {
+        name.startsWith("ap") || name.startsWith("softap") || name.startsWith("swlan") -> 0
+        name == "wlan1" || name == "wlan2" -> 1
+        name.startsWith("rndis") || name.startsWith("usb") || name.startsWith("bt-pan") -> 2
+        name.startsWith("wlan") || name.startsWith("eth") -> 3
+        else -> 4
+    }
+
+    private fun isIgnoredInterface(name: String): Boolean =
+        name.startsWith("tun") ||
+            name.startsWith("ppp") ||
+            name.startsWith("rmnet") ||
+            name.startsWith("dummy") ||
+            name.startsWith("lo")
+
+    /**
+     * Returns the best site-local IPv4 address for display, prioritizing Android
+     * hotspot/tethering interfaces (`ap*`, `swlan*`, `wlan1`, `rndis*`) over Wi-Fi.
+     */
     fun getLocalIpv4Address(): String? = runCatching {
         val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
+        val candidates = ArrayList<Pair<Int, String>>()
         for (iface in interfaces) {
-            if (!iface.isUp || iface.isLoopback) continue
+            val name = iface.name.orEmpty().lowercase()
+            if (!iface.isUp || iface.isLoopback || isIgnoredInterface(name)) continue
+            val priority = interfacePriority(name)
             for (addr in iface.inetAddresses) {
                 if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
-                    return@runCatching addr.hostAddress
+                    addr.hostAddress?.let { candidates.add(priority to it) }
                 }
             }
         }
-        null
+        candidates.minByOrNull { it.first }?.second
     }.getOrNull()
 }

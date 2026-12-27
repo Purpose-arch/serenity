@@ -27,6 +27,7 @@ internal object SingBoxOutboundBuilder {
         NodeProtocol.TUIC,
         NodeProtocol.ANYTLS,
         NodeProtocol.SHADOWTLS,
+        NodeProtocol.NAIVE,
     )
     private val TCP_OUTBOUND_PROTOCOLS = setOf(
         NodeProtocol.VLESS,
@@ -228,9 +229,32 @@ internal object SingBoxOutboundBuilder {
                     isQuic = true,
                 )
             }
+            NodeProtocol.NAIVE -> {
+                val sep = auth.indexOf(':')
+                if (sep > 0) {
+                    put("username", auth.substring(0, sep))
+                    put("password", auth.substring(sep + 1))
+                } else {
+                    p["username"]?.takeIf { it.isNotBlank() }?.let { put("username", it) }
+                    p["password"]?.takeIf { it.isNotBlank() }?.let { put("password", it) }
+                }
+                if (p["quic"] == "true" || p["quic"] == "1") {
+                    put("quic", true)
+                }
+                p["quic_congestion_control"]?.takeIf { it.isNotBlank() }?.let {
+                    put("quic_congestion_control", it)
+                }
+                writeTlsIfNeeded(
+                    p = p,
+                    sni = sni,
+                    security = security,
+                    forceTls = true,
+                    tlsFragment = false,
+                    isQuic = true,
+                )
+            }
             NodeProtocol.WIREGUARD,
             NodeProtocol.AMNEZIAWG,
-            NodeProtocol.NAIVE,
             NodeProtocol.MIERU,
             -> Unit
         }

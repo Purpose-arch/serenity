@@ -166,13 +166,11 @@ internal object SingBoxDnsRuleBuilder {
                 settings.lanSharingUser.isNotBlank() &&
                 settings.lanSharingPassword.isNotBlank()
             ) {
-                val safeHevPort = hevSocks5Port.coerceIn(1024, 65535)
-                val requestedPort = settings.lanSharingPort.coerceIn(1024, 65535)
-                val safePort = if (useHevSocks5Inbound && requestedPort == safeHevPort) {
-                    if (safeHevPort < 65535) safeHevPort + 1 else safeHevPort - 1
-                } else {
-                    requestedPort
-                }
+                val safePort = LanSharingHelper.resolveEffectivePort(
+                    requestedPort = settings.lanSharingPort,
+                    hevTunnelEnabled = useHevSocks5Inbound,
+                    hevSocks5Port = hevSocks5Port,
+                )
                 addJsonObject {
                     put("type", "socks")
                     put("tag", "lan-socks-in")
