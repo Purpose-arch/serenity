@@ -231,11 +231,20 @@ jobs:
           echo "${NEW_SHA}  ${{ steps.check.outputs.asset_name }}" > "${{ runner.temp }}/dist/SHA256SUMS.txt"
           ls -lh "${{ runner.temp }}/dist/${{ steps.check.outputs.asset_name }}"
 
-      - name: Verify 16 KB ELF alignment of new AAR
+      - name: Verify 16 KB ELF alignment and clash_api in new AAR
         id: check_16kb_aar
         if: steps.check.outputs.should_build == 'true' && steps.build_aar.outcome == 'success'
         continue-on-error: true
-        run: python3 scripts/check_16kb_alignment.py "${{ runner.temp }}/dist/${{ steps.check.outputs.asset_name }}"
+        run: |
+          python3 scripts/check_16kb_alignment.py "${{ runner.temp }}/dist/${{ steps.check.outputs.asset_name }}"
+          python3 - << 'PY'
+          import sys, zipfile
+          with zipfile.ZipFile("${{ runner.temp }}/dist/${{ steps.check.outputs.asset_name }}") as z:
+              data = z.read("jni/arm64-v8a/libbox.so")
+          if b"clashapi_stub.go" in data:
+              sys.exit("ERROR: libbox.aar was built with clashapi_stub.go (missing with_clash_api build tag)")
+          print("[OK] with_clash_api confirmed (no clashapi_stub.go)")
+          PY
 
       - name: Setup Gradle
         if: steps.check.outputs.should_build == 'true' && steps.check_16kb_aar.outcome == 'success'

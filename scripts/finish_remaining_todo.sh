@@ -21,6 +21,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
 
 DO_LIBBOX_STABLE=false
+FORCE_LIBBOX_REBUILD=false
 DO_LIBBOX_PRE=false
 LOCAL_LIBBOX_TAG=""
 DO_HEV=false
@@ -45,6 +46,11 @@ else
         ;;
       --libbox-stable)
         DO_LIBBOX_STABLE=true
+        shift
+        ;;
+      --libbox-rebuild)
+        DO_LIBBOX_STABLE=true
+        FORCE_LIBBOX_REBUILD=true
         shift
         ;;
       --libbox-prerelease)
@@ -83,12 +89,22 @@ echo "==> Serenity VPN repo: ${REPO_ROOT}"
 
 if [[ "${DO_LIBBOX_STABLE}" == true ]]; then
   echo ""
-  echo "==> [P2-01] Triggering sync-libbox-lx.yml (latest stable)"
-  if command -v gh >/dev/null; then
-    gh workflow run sync-libbox-lx.yml --ref main
-    echo "    Triggered! Watch status with: gh run list --workflow=sync-libbox-lx.yml --limit 3"
+  if [[ "${FORCE_LIBBOX_REBUILD}" == true ]]; then
+    echo "==> [P2-01] Triggering sync-libbox-lx.yml (force_rebuild=true)"
+    if command -v gh >/dev/null; then
+      gh workflow run sync-libbox-lx.yml --ref main -f force_rebuild=true
+      echo "    Triggered! Watch status with: gh run list --workflow=sync-libbox-lx.yml --limit 3"
+    else
+      echo "    SKIP: gh CLI not found. Trigger manually in GitHub Actions -> Sync Slim libbox.aar -> force_rebuild=true."
+    fi
   else
-    echo "    SKIP: gh CLI not found. Trigger manually in GitHub Actions -> Sync Slim libbox.aar -> Run workflow."
+    echo "==> [P2-01] Triggering sync-libbox-lx.yml (latest stable)"
+    if command -v gh >/dev/null; then
+      gh workflow run sync-libbox-lx.yml --ref main
+      echo "    Triggered! Watch status with: gh run list --workflow=sync-libbox-lx.yml --limit 3"
+    else
+      echo "    SKIP: gh CLI not found. Trigger manually in GitHub Actions -> Sync Slim libbox.aar -> Run workflow."
+    fi
   fi
 fi
 

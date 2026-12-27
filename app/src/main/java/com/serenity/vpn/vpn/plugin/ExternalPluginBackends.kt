@@ -15,6 +15,7 @@ object ExternalPluginCatalog {
         supportedProtocols = setOf("awg", "amneziawg"),
         isBuiltIn = false,
         nativeLibName = "libamneziawg.so",
+        packageCandidates = setOf("com.serenity.vpn.plugin.amneziawg"),
     )
 
     val naiveProxy = CorePluginDescriptor(
@@ -23,7 +24,11 @@ object ExternalPluginCatalog {
         supportedProtocols = setOf("naive", "naiveproxy"),
         isBuiltIn = false,
         nativeLibName = "libnaive.so",
-        packageCandidates = setOf("moe.matsuri.plugin.naive", "io.nekohasekai.sfa.plugin.naive"),
+        packageCandidates = setOf(
+            "com.serenity.vpn.plugin.naive",
+            "moe.matsuri.plugin.naive",
+            "io.nekohasekai.sfa.plugin.naive",
+        ),
     )
 
     val mieru = CorePluginDescriptor(
@@ -32,7 +37,11 @@ object ExternalPluginCatalog {
         supportedProtocols = setOf("mieru"),
         isBuiltIn = false,
         nativeLibName = "libmieru.so",
-        packageCandidates = setOf("moe.matsuri.plugin.mieru", "io.nekohasekai.sfa.plugin.mieru"),
+        packageCandidates = setOf(
+            "com.serenity.vpn.plugin.mieru",
+            "moe.matsuri.plugin.mieru",
+            "io.nekohasekai.sfa.plugin.mieru",
+        ),
     )
 
     val finalMask = CorePluginDescriptor(
@@ -67,13 +76,19 @@ object ExternalPluginCatalog {
                 return true
             }
         }
+        return findInstalledVersion(context, descriptor) != null
+    }
+
+    /** Returns the installed companion plugin APK `versionName`, or `null` if not installed. */
+    fun findInstalledVersion(context: Context, descriptor: CorePluginDescriptor): String? {
         val pm = context.packageManager
-        return descriptor.packageCandidates.any { pkg ->
-            runCatching {
-                pm.getPackageInfo(pkg, 0)
-                true
-            }.getOrDefault(false)
+        for (pkg in descriptor.packageCandidates) {
+            val ver = runCatching {
+                pm.getPackageInfo(pkg, 0).versionName.orEmpty().ifBlank { "installed" }
+            }.getOrNull()
+            if (ver != null) return ver
         }
+        return null
     }
 }
 
