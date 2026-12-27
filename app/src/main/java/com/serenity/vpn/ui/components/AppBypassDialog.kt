@@ -195,59 +195,62 @@ fun AppBypassDialog(
                 height = 34.dp,
             )
 
-            // Show system apps toggle + clipboard export/import JSON backup
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            // Show system apps switch card + equal 50/50 export/import actions
+            DialogInsetCard(contentPadding = 12.dp, contentSpacing = 0.dp) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showSystemApps = !showSystemApps },
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.clickable { showSystemApps = !showSystemApps },
                 ) {
-                    SereneGlassCheckbox(
+                    Text(
+                        text = stringResource(R.string.bypass_show_system).lowercase(Locale.ROOT),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textPrimary,
+                    )
+                    SereneGlassSwitch(
                         checked = showSystemApps,
                         onCheckedChange = { showSystemApps = it },
                     )
-                    Text(
-                        text = stringResource(R.string.bypass_show_system).lowercase(Locale.ROOT),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary,
-                    )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DialogMiniActionPill(
-                        label = stringResource(R.string.bypass_export).lowercase(Locale.ROOT),
-                        onClick = {
-                            val arr = JSONArray().apply { selectedPackages.sorted().forEach { put(it) } }
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("serenity_apps", arr.toString()))
-                        },
-                    )
-                    DialogMiniActionPill(
-                        label = stringResource(R.string.bypass_import).lowercase(Locale.ROOT),
-                        onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val raw = cm?.primaryClip
-                                ?.takeIf { it.itemCount > 0 }
-                                ?.getItemAt(0)
-                                ?.coerceToText(context)
-                                ?.toString()
-                                .orEmpty()
-                            val parsed = runCatching {
-                                val arr = JSONArray(raw.trim())
-                                buildSet {
-                                    for (i in 0 until arr.length()) {
-                                        val pkg = arr.optString(i).trim()
-                                        if (pkg.isNotEmpty() && !pkg.any { it.isWhitespace() }) add(pkg)
-                                    }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DialogMiniActionPill(
+                    label = stringResource(R.string.bypass_export).lowercase(Locale.ROOT),
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val arr = JSONArray().apply { selectedPackages.sorted().forEach { put(it) } }
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("serenity_apps", arr.toString()))
+                    },
+                )
+                DialogMiniActionPill(
+                    label = stringResource(R.string.bypass_import).lowercase(Locale.ROOT),
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val raw = cm?.primaryClip
+                            ?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)
+                            ?.coerceToText(context)
+                            ?.toString()
+                            .orEmpty()
+                        val parsed = runCatching {
+                            val arr = JSONArray(raw.trim())
+                            buildSet {
+                                for (i in 0 until arr.length()) {
+                                    val pkg = arr.optString(i).trim()
+                                    if (pkg.isNotEmpty() && !pkg.any { it.isWhitespace() }) add(pkg)
                                 }
-                            }.getOrDefault(emptySet())
-                            if (parsed.isNotEmpty()) onImportPackages(parsed)
-                        },
-                    )
-                }
+                            }
+                        }.getOrDefault(emptySet())
+                        if (parsed.isNotEmpty()) onImportPackages(parsed)
+                    },
+                )
             }
 
             // Sleek capsule search input matching the Liquid Glass pill language

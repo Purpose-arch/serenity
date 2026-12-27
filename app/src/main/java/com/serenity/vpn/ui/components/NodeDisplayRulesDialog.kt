@@ -244,7 +244,7 @@ fun NodeDisplayRulesDialog(
                                     value = draft.removeTokens,
                                     onValueChange = { draft = draft.copy(removeTokens = it) },
                                     placeholder = stringResource(R.string.display_remove_tokens_hint).lowercase(Locale.ROOT),
-                                    minHeight = 40.dp,
+                                    minHeight = 46.dp,
                                 )
                             }
                             CleanupRulesSection(

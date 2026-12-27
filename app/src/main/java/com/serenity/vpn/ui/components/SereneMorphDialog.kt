@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -105,7 +107,7 @@ fun SereneMorphDialog(
         anchorBoundsInRoot = anchorBoundsInRoot,
         onDismissStart = onDismissStart,
         cardRadius = SereneTokens.DialogRadius,
-        scrimMaxAlpha = 0.42f,
+        scrimMaxAlpha = 0.54f,
         anchoredMenuMode = false,
         cardModifier = cardModifier,
         padding = padding,
@@ -122,8 +124,8 @@ internal fun SereneMorphMenu(
     onDismiss: () -> Unit,
     anchorBoundsInRoot: Rect?,
     onDismissStart: (() -> Unit)? = null,
-    minWidth: Dp = 176.dp,
-    maxWidth: Dp = 248.dp,
+    minWidth: Dp = 0.dp,
+    maxWidth: Dp = 256.dp,
     content: @Composable SereneMorphDialogScope.() -> Unit,
 ) {
     SereneMorphSurface(
@@ -131,9 +133,11 @@ internal fun SereneMorphMenu(
         anchorBoundsInRoot = anchorBoundsInRoot,
         onDismissStart = onDismissStart,
         cardRadius = 18.dp,
-        scrimMaxAlpha = 0.28f,
+        scrimMaxAlpha = 0.30f,
         anchoredMenuMode = true,
-        cardModifier = Modifier.widthIn(min = minWidth, max = maxWidth),
+        cardModifier = Modifier
+            .widthIn(min = minWidth, max = maxWidth)
+            .width(IntrinsicSize.Max),
         padding = 6.dp,
     ) {
         content()
@@ -171,8 +175,8 @@ private fun SereneMorphSurface(
     val screenH = with(density) { config.screenHeightDp.dp.toPx() }.coerceAtLeast(1f)
     val cardRadiusPx = with(density) { cardRadius.toPx() }
     val rimWidthPx = with(density) { 0.75.dp.toPx() }
-    val menuGapPx = with(density) { 4.dp.toPx() }
-    val screenEdgeMarginPx = with(density) { 12.dp.toPx() }
+    val menuGapPx = 0f
+    val screenEdgeMarginPx = with(density) { 16.dp.toPx() }
     val safeAnchor = remember(anchorBoundsInRoot, screenW, screenH) {
         if (anchorBoundsInRoot != null && anchorBoundsInRoot.width > 0f && anchorBoundsInRoot.height > 0f) {
             Rect(
@@ -484,7 +488,7 @@ internal fun SereneMorphMenuItem(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f, fill = false),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -556,6 +560,6 @@ internal fun SereneMorphMenuDivider(
     modifier: Modifier = Modifier,
 ) {
     SereneHairlineDivider(
-        modifier = modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        modifier = modifier.padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }

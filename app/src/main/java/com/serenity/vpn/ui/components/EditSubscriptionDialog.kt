@@ -122,6 +122,7 @@ fun EditSubscriptionDialog(
                         placeholder = stringResource(R.string.subs_dialog_payload_hint).lowercase(Locale.ROOT),
                         maxLines = 4,
                         minHeight = 64.dp,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
                         trailing = {
                             DialogMiniActionPill(
                                 label = stringResource(R.string.action_paste).lowercase(Locale.ROOT),

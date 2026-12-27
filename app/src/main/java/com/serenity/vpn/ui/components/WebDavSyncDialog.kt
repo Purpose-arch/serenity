@@ -131,12 +131,12 @@ fun WebDavSyncDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DialogMiniActionPill(
-                    label = stringResource(R.string.webdav_test).lowercase(Locale.ROOT),
-                    accent = palette.textSecondary,
+                DialogFooterGhostButton(
+                    text = stringResource(R.string.webdav_test).lowercase(Locale.ROOT),
+                    color = palette.textPrimary,
                     modifier = Modifier.weight(1f),
-                    onClick = if (busy) null else {
-                        {
+                    onClick = {
+                        if (!busy) {
                             busy = true
                             statusText = null
                             scope.launch {
@@ -156,13 +156,12 @@ fun WebDavSyncDialog(
                         }
                     },
                 )
-                DialogMiniActionPill(
-                    label = stringResource(R.string.webdav_upload).lowercase(Locale.ROOT),
-                    accent = palette.accent,
-                    active = true,
+                DialogFooterGhostButton(
+                    text = stringResource(R.string.webdav_upload).lowercase(Locale.ROOT),
+                    color = palette.accent,
                     modifier = Modifier.weight(1f),
-                    onClick = if (busy) null else {
-                        {
+                    onClick = {
+                        if (!busy) {
                             busy = true
                             statusText = null
                             scope.launch {
@@ -200,13 +199,12 @@ fun WebDavSyncDialog(
                         }
                     },
                 )
-                DialogMiniActionPill(
-                    label = stringResource(R.string.webdav_download).lowercase(Locale.ROOT),
-                    accent = palette.connected,
-                    active = true,
+                DialogFooterGhostButton(
+                    text = stringResource(R.string.webdav_download).lowercase(Locale.ROOT),
+                    color = palette.connected,
                     modifier = Modifier.weight(1f),
-                    onClick = if (busy) null else {
-                        {
+                    onClick = {
+                        if (!busy) {
                             busy = true
                             statusText = null
                             scope.launch {

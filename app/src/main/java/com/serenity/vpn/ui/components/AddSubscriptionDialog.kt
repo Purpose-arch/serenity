@@ -197,6 +197,7 @@ fun AddSubscriptionDialog(
                     singleLine = false,
                     minHeight = 104.dp,
                     maxLines = 6,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
                     trailing = {
                         if (payload.isNotEmpty()) {
                             DialogMiniActionPill(

@@ -147,7 +147,7 @@ fun ActiveConnectionsDialog(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 placeholder = stringResource(R.string.active_conn_search_hint).lowercase(Locale.ROOT),
-                minHeight = 40.dp,
+                minHeight = 46.dp,
                 trailing = if (searchQuery.isNotEmpty()) {
                     { DialogMiniActionPill(label = "×", onClick = { searchQuery = "" }) }
                 } else {

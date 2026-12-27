@@ -349,58 +349,36 @@ fun LogsDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = SereneDialogTokens.FooterTopGap),
-                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.FooterButtonGap),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (confirmClear) {
-                        DialogFooterGhostButton(
-                            text = "${stringResource(R.string.action_clear).lowercase(Locale.ROOT)}?",
-                            color = palette.danger,
-                            onClick = {
-                                confirmClear = false
-                                onClear()
-                            },
-                        )
+                DialogFooterGhostButton(
+                    text = if (confirmClear) {
+                        "${stringResource(R.string.action_clear).lowercase(Locale.ROOT)}?"
                     } else {
-                        Icon(
-                            imageVector = SereneIcons.Trash,
-                            contentDescription = stringResource(R.string.action_clear),
-                            tint = palette.danger.copy(alpha = if (entries.isNotEmpty()) 1f else 0.38f),
-                            modifier = Modifier
-                                .size(34.dp)
-                                .sereneClickable {
-                                    if (entries.isNotEmpty()) confirmClear = true
-                                }
-                                .padding(7.dp),
-                        )
-                    }
-                    Icon(
-                        imageVector = if (copied) SereneIcons.Check else SereneIcons.Copy,
-                        contentDescription = stringResource(R.string.action_copy),
-                        tint = if (copied) palette.connected else palette.textSecondary,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .sereneClickable {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("serenity_logs", fullText))
-                                copied = true
-                            }
-                            .padding(7.dp),
-                    )
-                    DialogFooterGhostButton(
-                        text = if (reportCopied) "✓" else stringResource(R.string.logs_report).lowercase(Locale.ROOT),
-                        color = if (reportCopied) palette.connected else palette.accent,
-                        onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("serenity_diagnostic_report", diagnosticReport))
-                            reportCopied = true
-                        },
-                    )
-                }
+                        stringResource(R.string.action_clear).lowercase(Locale.ROOT)
+                    },
+                    color = palette.danger,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (confirmClear) {
+                            confirmClear = false
+                            onClear()
+                        } else if (entries.isNotEmpty()) {
+                            confirmClear = true
+                        }
+                    },
+                )
+                DialogFooterGhostButton(
+                    text = if (reportCopied) "✓" else stringResource(R.string.logs_report).lowercase(Locale.ROOT),
+                    color = if (reportCopied) palette.connected else palette.accent,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("serenity_diagnostic_report", diagnosticReport))
+                        reportCopied = true
+                    },
+                )
                 DialogFooterPrimaryButton(
                     text = stringResource(R.string.action_close).lowercase(Locale.ROOT),
                     enabled = true,

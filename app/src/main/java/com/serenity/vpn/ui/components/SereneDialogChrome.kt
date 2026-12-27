@@ -56,8 +56,8 @@ internal object SereneDialogTokens {
     val FieldRadius = 999.dp
     val SectionShape = RoundedCornerShape(SectionRadius)
     val FieldShape = SereneShapes.Capsule
-    val SectionPadding = 12.dp
-    val SectionGap = 12.dp
+    val SectionPadding = 14.dp
+    val SectionGap = 14.dp
     val ItemGap = 10.dp
     val FooterTopGap = 4.dp
     val FooterButtonGap = 10.dp
@@ -77,8 +77,8 @@ internal fun DialogInsetCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalSerenePalette.current
-    val resolvedFill = fillColor ?: palette.surfaceSubtle.copy(alpha = if (palette.isDark) 0.74f else 0.80f)
-    val resolvedBorder = borderColor ?: palette.rimTop.copy(alpha = if (palette.isDark) 0.28f else 0.55f)
+    val resolvedFill = fillColor ?: palette.surfaceSubtle
+    val resolvedBorder = borderColor ?: palette.rimTop.copy(alpha = if (palette.isDark) 0.34f else 0.58f)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -146,9 +146,9 @@ internal fun DialogInsetTextField(
     )
     val bg by animateColorAsState(
         targetValue = if (palette.isDark) {
-            if (focused) palette.background.copy(alpha = 0.65f) else palette.background.copy(alpha = 0.42f)
+            if (focused) palette.background else palette.background.copy(alpha = 0.82f)
         } else {
-            if (focused) Color.White else Color.White.copy(alpha = 0.72f)
+            if (focused) Color.White else Color.White.copy(alpha = 0.84f)
         },
         animationSpec = SereneMotion.ColorTween,
         label = "DialogFieldBg",

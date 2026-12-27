@@ -423,7 +423,7 @@ fun SubgroupEditorDialog(
                                         value = countryQuery,
                                         onValueChange = { countryQuery = it },
                                         placeholder = stringResource(R.string.bypass_search_hint).lowercase(Locale.ROOT),
-                                        minHeight = 38.dp,
+                                        minHeight = 44.dp,
                                         trailing = if (countryQuery.isNotEmpty()) {
                                             { DialogMiniActionPill(label = "×", onClick = { countryQuery = "" }) }
                                         } else null,
