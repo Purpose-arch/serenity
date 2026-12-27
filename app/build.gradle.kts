@@ -15,8 +15,8 @@ android {
         applicationId = "com.serenity.vpn"
         minSdk = 26
         targetSdk = 36
-        versionCode = 90
-        versionName = "0.3.0-beta.40"
+        versionCode = 91
+        versionName = "0.3.0-beta.41"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val libboxLockFile = rootProject.file("libbox.lock.json")

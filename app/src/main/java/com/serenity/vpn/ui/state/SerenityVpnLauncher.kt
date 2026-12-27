@@ -80,7 +80,9 @@ internal object SerenityVpnLauncher {
             includeOnlyActiveGroup = true,
             groupDetourTag = groupDetourTag,
             clashApiSocketPath = clashApiSocketPath,
-            includeClashApi = effectiveSettings.diagnosticsApiEnabled,
+            // Disabled until libbox supports unix: external_controller directly;
+            // emitting "unix:<path>" makes sing-box fail with "external controller listen error".
+            includeClashApi = false,
             useSingBox115TlsFragment = isSingBox115,
             useSingBox115Stack = isSingBox115,
             useHevSocks5Inbound = useHevTunnel,
