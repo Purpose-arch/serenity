@@ -182,7 +182,7 @@ fun LogsDialog(
             DialogInsetCard(contentPadding = 10.dp, contentSpacing = 8.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     pipelineSteps.forEach { step ->
@@ -199,18 +199,52 @@ fun LogsDialog(
                             PipelineStepStatus.CHECKING -> palette.accent
                             PipelineStepStatus.IDLE -> palette.textSecondary
                         }
-                        val label = if (step.latencyMs != null && step.status != PipelineStepStatus.CHECKING) {
-                            "${stringResource(stepLabelRes).lowercase(Locale.ROOT)} ${step.latencyMs}ms"
+                        val cellBg = if (step.status != PipelineStepStatus.IDLE) {
+                            stepColor.copy(alpha = 0.14f)
                         } else {
-                            stringResource(stepLabelRes).lowercase(Locale.ROOT)
+                            palette.background.copy(alpha = if (palette.isDark) 0.35f else 0.55f)
                         }
-                        DialogMiniActionPill(
-                            label = label,
-                            onClick = null,
-                            accent = stepColor,
-                            active = step.status != PipelineStepStatus.IDLE,
-                            modifier = Modifier.weight(1f),
-                        )
+                        val cellBorder = if (step.status != PipelineStepStatus.IDLE) {
+                            stepColor.copy(alpha = 0.35f)
+                        } else {
+                            palette.rimTop.copy(alpha = 0.45f)
+                        }
+                        val msText = when {
+                            step.status == PipelineStepStatus.CHECKING -> "…"
+                            step.latencyMs != null -> "${step.latencyMs}ms"
+                            else -> "—"
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .sereneRowSurface(
+                                    shape = com.serenity.vpn.theme.SereneShapes.Small,
+                                    fillColor = cellBg,
+                                    borderColor = cellBorder,
+                                    borderWidth = 0.65.dp,
+                                )
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(stepLabelRes).lowercase(Locale.ROOT),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (step.status != PipelineStepStatus.IDLE) stepColor else palette.textSecondary,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = msText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = com.serenity.vpn.theme.SereneMonoFontFamily,
+                                    fontFeatureSettings = "tnum",
+                                    fontSize = 10.sp,
+                                ),
+                                color = if (step.status != PipelineStepStatus.IDLE) stepColor else palette.textSecondary.copy(alpha = 0.72f),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 Row(
@@ -268,7 +302,7 @@ fun LogsDialog(
             }
 
             DialogInsetCard(
-                contentPadding = 12.dp,
+                contentPadding = 10.dp,
             ) {
                 if (filteredEntries.isEmpty()) {
                     Text(
@@ -277,14 +311,14 @@ fun LogsDialog(
                         color = palette.textSecondary,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 120.dp),
+                            .heightIn(min = 110.dp),
                     )
                 } else {
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 140.dp, max = 320.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                            .heightIn(min = 140.dp, max = 300.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         itemsIndexed(
                             items = filteredEntries,
@@ -296,7 +330,7 @@ fun LogsDialog(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = com.serenity.vpn.theme.SereneMonoFontFamily,
                                     fontFeatureSettings = "tnum",
-                                    lineHeight = 16.sp,
+                                    lineHeight = 15.sp,
                                 ),
                                 color = when {
                                     line.contains("ERR", ignoreCase = true) ||

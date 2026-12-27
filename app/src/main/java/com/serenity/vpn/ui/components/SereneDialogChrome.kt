@@ -56,11 +56,11 @@ internal object SereneDialogTokens {
     val FieldRadius = com.serenity.vpn.theme.SereneShapes.SmallRadius
     val SectionShape = RoundedCornerShape(SectionRadius)
     val FieldShape = RoundedCornerShape(FieldRadius)
-    val SectionPadding = 16.dp
-    val SectionGap = 16.dp
-    val ItemGap = 12.dp
-    val FooterTopGap = 4.dp
-    val FooterButtonGap = 12.dp
+    val SectionPadding = 12.dp
+    val SectionGap = 10.dp
+    val ItemGap = 8.dp
+    val FooterTopGap = 2.dp
+    val FooterButtonGap = 8.dp
     val DividerAlpha = 0.55f
 }
 
@@ -73,7 +73,7 @@ internal fun DialogInsetCard(
     borderColor: Color? = null,
     fillColor: Color? = null,
     contentPadding: Dp = SereneDialogTokens.SectionPadding,
-    contentSpacing: Dp = 10.dp,
+    contentSpacing: Dp = 8.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalSerenePalette.current
@@ -117,7 +117,7 @@ internal fun DialogInsetTextField(
     placeholder: String,
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
-    minHeight: Dp = 44.dp,
+    minHeight: Dp = 40.dp,
     maxLines: Int = if (singleLine) 1 else 5,
     isError: Boolean = false,
     accentColor: Color? = null,
@@ -170,8 +170,8 @@ internal fun DialogInsetTextField(
                 indication = null,
             ) { runCatching { focusRequester.requestFocus() } }
             .padding(
-                horizontal = if (shape == SereneShapes.Capsule) 16.dp else 14.dp,
-                vertical = if (singleLine) 11.dp else 12.dp,
+                horizontal = if (shape == SereneShapes.Capsule) 14.dp else 12.dp,
+                vertical = if (singleLine) 9.dp else 10.dp,
             ),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -226,7 +226,7 @@ internal fun DialogInsetTextFieldValue(
     placeholder: String,
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
-    minHeight: Dp = 44.dp,
+    minHeight: Dp = 40.dp,
     maxLines: Int = if (singleLine) 1 else 5,
     isError: Boolean = false,
     accentColor: Color? = null,
@@ -267,7 +267,7 @@ internal fun DialogInsetTextFieldValue(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) { runCatching { focusRequester.requestFocus() } }
-            .padding(horizontal = 14.dp, vertical = if (singleLine) 11.dp else 12.dp),
+            .padding(horizontal = 12.dp, vertical = if (singleLine) 9.dp else 10.dp),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
     ) {
         Box(modifier = Modifier.weight(1f)) {

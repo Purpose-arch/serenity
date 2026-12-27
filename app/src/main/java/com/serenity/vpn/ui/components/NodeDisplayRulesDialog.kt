@@ -101,7 +101,7 @@ fun NodeDisplayRulesDialog(
         onDismiss = onDismiss,
         anchorBoundsInRoot = anchorBoundsInRoot,
         onDismissStart = onDismissStart,
-        cardModifier = Modifier.heightIn(max = 660.dp),
+        cardModifier = Modifier.heightIn(max = 620.dp),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(SereneDialogTokens.SectionGap),
@@ -129,8 +129,8 @@ fun NodeDisplayRulesDialog(
             DialogInsetCard(
                 fillColor = palette.accentSoft,
                 borderColor = palette.accent.copy(alpha = 0.38f),
-                contentPadding = 12.dp,
-                contentSpacing = 6.dp,
+                contentPadding = 10.dp,
+                contentSpacing = 4.dp,
             ) {
                 SereneFadingText(
                     text = previewNode.name,

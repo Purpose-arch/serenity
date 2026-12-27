@@ -1,14 +1,28 @@
 package com.serenity.vpn.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -31,6 +46,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -38,29 +54,39 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.serenity.vpn.theme.LocalSerenePalette
+import com.serenity.vpn.theme.SereneMonoFontFamily
+import com.serenity.vpn.theme.SereneShapes
 import com.serenity.vpn.theme.SereneTokens
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
- * Scope provided to [SereneMorphDialog] content so action buttons (cancel/save/delete/import)
- * can trigger the reverse droplet morph before invoking callbacks.
+ * Scope provided to [SereneMorphDialog] and [SereneMorphMenu] content so action buttons
+ * (cancel/save/delete/import/menu items) can trigger the reverse droplet morph before invoking callbacks.
  */
 interface SereneMorphDialogScope {
     fun dismissWithMorph(afterClose: (() -> Unit)? = null)
 }
 
 /**
- * Liquid Glass droplet morph implementation in Compose:
- * - Zero-relayout `drawBehind` platter (rounded capsule ↔ card) running at full 120Hz.
+ * Unified Liquid Glass droplet morph implementation in Compose:
+ * - Zero-relayout `drawBehind` platter (rounded capsule ↔ card/menu) running at full 120Hz.
  * - `withFrameNanos` clock is read strictly in `drawBehind` and `graphicsLayer` via [derivedStateOf]
- *   so the dialog's inner `content` (text fields, lists, toggles) NEVER recomposes per frame.
+ *   so inner `content` (text fields, lists, toggles, menu items) NEVER recomposes per frame.
  * - Matched coordinate spaces (`boundsInRoot`) + scaled inner clip radius so content corners
  *   never poke past the shrinking platter during dismiss.
  * - Android default dialog window animations and dim disabled so dismiss never flashes.
@@ -72,6 +98,58 @@ fun SereneMorphDialog(
     onDismissStart: (() -> Unit)? = null,
     cardModifier: Modifier = Modifier,
     padding: Dp = SereneTokens.DialogPadding,
+    content: @Composable SereneMorphDialogScope.(contentAlpha: Float) -> Unit,
+) {
+    SereneMorphSurface(
+        onDismiss = onDismiss,
+        anchorBoundsInRoot = anchorBoundsInRoot,
+        onDismissStart = onDismissStart,
+        cardRadius = SereneTokens.DialogRadius,
+        scrimMaxAlpha = 0.42f,
+        anchoredMenuMode = false,
+        cardModifier = cardModifier,
+        padding = padding,
+        content = content,
+    )
+}
+
+/**
+ * Unified anchored menu using the exact same [PrismPopupPhysics] droplet morph as [SereneMorphDialog].
+ * Morphs physically out of [anchorBoundsInRoot] (e.g. `group ▾` or `⋮`) and folds back into it on dismiss.
+ */
+@Composable
+internal fun SereneMorphMenu(
+    onDismiss: () -> Unit,
+    anchorBoundsInRoot: Rect?,
+    onDismissStart: (() -> Unit)? = null,
+    minWidth: Dp = 188.dp,
+    maxWidth: Dp = 264.dp,
+    content: @Composable SereneMorphDialogScope.() -> Unit,
+) {
+    SereneMorphSurface(
+        onDismiss = onDismiss,
+        anchorBoundsInRoot = anchorBoundsInRoot,
+        onDismissStart = onDismissStart,
+        cardRadius = 18.dp,
+        scrimMaxAlpha = 0.22f,
+        anchoredMenuMode = true,
+        cardModifier = Modifier.widthIn(min = minWidth, max = maxWidth),
+        padding = 6.dp,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SereneMorphSurface(
+    onDismiss: () -> Unit,
+    anchorBoundsInRoot: Rect?,
+    onDismissStart: (() -> Unit)?,
+    cardRadius: Dp,
+    scrimMaxAlpha: Float,
+    anchoredMenuMode: Boolean,
+    cardModifier: Modifier,
+    padding: Dp,
     content: @Composable SereneMorphDialogScope.(contentAlpha: Float) -> Unit,
 ) {
     val palette = LocalSerenePalette.current
@@ -87,11 +165,14 @@ fun SereneMorphDialog(
     val closeElapsedS = remember { mutableDoubleStateOf(0.0) }
     val closingStart = remember { mutableStateOf<PrismPopupPhysics.MorphFrameState?>(null) }
     val cardBounds = remember { mutableStateOf(Rect.Zero) }
+    val measuredMenuSize = remember { mutableStateOf(IntSize.Zero) }
 
     val screenW = with(density) { config.screenWidthDp.dp.toPx() }.coerceAtLeast(1f)
     val screenH = with(density) { config.screenHeightDp.dp.toPx() }.coerceAtLeast(1f)
-    val cardRadiusPx = with(density) { SereneTokens.DialogRadius.toPx() }
-    val rimWidthPx = with(density) { 0.85.dp.toPx() }
+    val cardRadiusPx = with(density) { cardRadius.toPx() }
+    val rimWidthPx = with(density) { 0.8.dp.toPx() }
+    val menuGapPx = with(density) { 6.dp.toPx() }
+    val screenEdgeMarginPx = with(density) { 12.dp.toPx() }
     val safeAnchor = remember(anchorBoundsInRoot, screenW, screenH) {
         if (anchorBoundsInRoot != null && anchorBoundsInRoot.width > 0f && anchorBoundsInRoot.height > 0f) {
             Rect(
@@ -105,11 +186,23 @@ fun SereneMorphDialog(
         }
     }
 
-    val fallbackCard = remember(screenW, screenH, density.density) {
-        val marginH = with(density) { SereneTokens.DialogMarginH.toPx() }
-        val w = (screenW - marginH * 2f).coerceAtLeast(100f)
-        val h = (screenH * 0.45f).coerceAtLeast(180f)
-        Rect(marginH, (screenH - h) / 2f, marginH + w, (screenH + h) / 2f)
+    val fallbackCard = remember(screenW, screenH, density.density, anchoredMenuMode, safeAnchor) {
+        if (anchoredMenuMode && safeAnchor != null) {
+            val w = with(density) { 212.dp.toPx() }
+            val h = with(density) { 150.dp.toPx() }
+            val left = if (safeAnchor.center.x > screenW / 2f) {
+                (safeAnchor.right - w).coerceIn(screenEdgeMarginPx, (screenW - w - screenEdgeMarginPx).coerceAtLeast(screenEdgeMarginPx))
+            } else {
+                safeAnchor.left.coerceIn(screenEdgeMarginPx, (screenW - w - screenEdgeMarginPx).coerceAtLeast(screenEdgeMarginPx))
+            }
+            val top = (safeAnchor.bottom + menuGapPx).coerceIn(screenEdgeMarginPx, (screenH - h - screenEdgeMarginPx).coerceAtLeast(screenEdgeMarginPx))
+            Rect(left, top, left + w, top + h)
+        } else {
+            val marginH = with(density) { SereneTokens.DialogMarginH.toPx() }
+            val w = (screenW - marginH * 2f).coerceAtLeast(100f)
+            val h = (screenH * 0.45f).coerceAtLeast(180f)
+            Rect(marginH, (screenH - h) / 2f, marginH + w, (screenH + h) / 2f)
+        }
     }
 
     // Drive open spring clock using exact frame nanos (no artificial Tween approximation)
@@ -199,6 +292,25 @@ fun SereneMorphDialog(
         }
     }
 
+    val menuTargetOffset = remember(safeAnchor, measuredMenuSize.value, screenW, screenH, menuGapPx, screenEdgeMarginPx) {
+        if (!anchoredMenuMode || safeAnchor == null) {
+            IntOffset.Zero
+        } else {
+            val mw = measuredMenuSize.value.width.toFloat().takeIf { it > 0f } ?: with(density) { 212.dp.toPx() }
+            val mh = measuredMenuSize.value.height.toFloat().takeIf { it > 0f } ?: with(density) { 150.dp.toPx() }
+            val rawX = if (safeAnchor.center.x > screenW / 2f) safeAnchor.right - mw else safeAnchor.left
+            val maxLeft = (screenW - mw - screenEdgeMarginPx).coerceAtLeast(screenEdgeMarginPx)
+            val x = rawX.coerceIn(screenEdgeMarginPx, maxLeft)
+            val belowY = safeAnchor.bottom + menuGapPx
+            val y = if (belowY + mh + screenEdgeMarginPx <= screenH) {
+                belowY
+            } else {
+                (safeAnchor.top - mh - menuGapPx).coerceAtLeast(screenEdgeMarginPx)
+            }
+            IntOffset(x.roundToInt(), y.roundToInt())
+        }
+    }
+
     Dialog(
         onDismissRequest = { morphScope.dismissWithMorph() },
         properties = DialogProperties(
@@ -218,86 +330,232 @@ fun SereneMorphDialog(
             LocalConfiguration provides config,
             LocalLayoutDirection provides parentLayoutDirection,
         ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { morphScope.dismissWithMorph() },
-                )
-                .drawBehind {
-                    val frame = frameState.value
-                    if (frame.scrimAlpha > 0.002f) {
-                        drawRect(color = Color.Black.copy(alpha = 0.42f * frame.scrimAlpha))
-                    }
-                    val cb = cardBounds.value
-                    if (cb.width > 0f && cb.height > 0f && frame.fillAlpha > 0.005f) {
-                        val cr = CornerRadius(frame.radiusPx, frame.radiusPx)
-                        val topLeft = Offset(frame.platter.left, frame.platter.top)
-                        val sz = Size(frame.platter.width, frame.platter.height)
-                        drawRoundRect(
-                            color = palette.surfaceElevated.copy(alpha = palette.surfaceElevated.alpha * frame.fillAlpha),
-                            topLeft = topLeft,
-                            size = sz,
-                            cornerRadius = cr,
-                        )
-                        drawRoundRect(
-                            color = palette.rimTop.copy(alpha = palette.rimTop.alpha * frame.fillAlpha),
-                            topLeft = topLeft,
-                            size = sz,
-                            cornerRadius = cr,
-                            style = Stroke(width = rimWidthPx),
-                        )
-                    }
-                }
-                .imePadding(),
-        ) {
-            // Full-size measured content layer clipped & scaled strictly in graphicsLayer (zero recomposition!)
             Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = SereneTokens.DialogMarginH)
-                        .then(cardModifier)
-                        .onGloballyPositioned { coords ->
-                            val b = coords.boundsInRoot()
-                            if (!isClosing.value && b.width > 0f && b.height > 0f && b != cardBounds.value) {
-                                cardBounds.value = b
-                            }
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { morphScope.dismissWithMorph() },
+                    )
+                    .drawBehind {
+                        val frame = frameState.value
+                        if (frame.scrimAlpha > 0.002f) {
+                            drawRect(color = Color.Black.copy(alpha = scrimMaxAlpha * frame.scrimAlpha))
                         }
-                        .graphicsLayer {
-                            val cb = cardBounds.value
-                            if (cb.width > 0f && cb.height > 0f) {
-                                val frame = frameState.value
-                                val isAnimating = isClosing.value || frame.progress < 0.999
-                                val clipRadiusPx = (frame.radiusPx / frame.contentScale.coerceAtLeast(0.08f))
-                                    .coerceAtLeast(0f)
-                                translationX = frame.platter.center.x - cb.center.x
-                                translationY = frame.platter.center.y - cb.center.y
-                                scaleX = frame.contentScale
-                                scaleY = frame.contentScale
-                                shape = RoundedCornerShape(clipRadiusPx.toDp())
-                                clip = isAnimating
-                                alpha = frame.contentAlpha
+                        val cb = cardBounds.value
+                        if (cb.width > 0f && cb.height > 0f && frame.fillAlpha > 0.005f) {
+                            val cr = CornerRadius(frame.radiusPx, frame.radiusPx)
+                            val topLeft = Offset(frame.platter.left, frame.platter.top)
+                            val sz = Size(frame.platter.width, frame.platter.height)
+                            val fillBaseAlpha = if (anchoredMenuMode) {
+                                if (palette.isDark) 0.96f else 0.98f
                             } else {
-                                alpha = if (reducedMotion) 1f else 0f
+                                palette.surfaceElevated.alpha
                             }
+                            drawRoundRect(
+                                color = palette.surfaceElevated.copy(alpha = fillBaseAlpha * frame.fillAlpha),
+                                topLeft = topLeft,
+                                size = sz,
+                                cornerRadius = cr,
+                            )
+                            drawRoundRect(
+                                color = palette.rimTop.copy(alpha = palette.rimTop.alpha * frame.fillAlpha),
+                                topLeft = topLeft,
+                                size = sz,
+                                cornerRadius = cr,
+                                style = Stroke(width = rimWidthPx),
+                            )
                         }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
-                        .padding(padding),
+                    }
+                    .imePadding(),
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = if (anchoredMenuMode && safeAnchor != null) Alignment.TopStart else Alignment.Center,
                 ) {
-                    morphScope.content(1f)
+                    Column(
+                        modifier = Modifier
+                            .then(
+                                if (anchoredMenuMode && safeAnchor != null) {
+                                    Modifier.offset { menuTargetOffset }
+                                } else {
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = SereneTokens.DialogMarginH)
+                                },
+                            )
+                            .then(cardModifier)
+                            .onGloballyPositioned { coords ->
+                                if (anchoredMenuMode && coords.size != measuredMenuSize.value) {
+                                    measuredMenuSize.value = coords.size
+                                }
+                                val b = coords.boundsInRoot()
+                                if (!isClosing.value && b.width > 0f && b.height > 0f && b != cardBounds.value) {
+                                    cardBounds.value = b
+                                }
+                            }
+                            .graphicsLayer {
+                                val cb = cardBounds.value
+                                if (cb.width > 0f && cb.height > 0f) {
+                                    val frame = frameState.value
+                                    val isAnimating = isClosing.value || frame.progress < 0.999
+                                    val clipRadiusPx = (frame.radiusPx / frame.contentScale.coerceAtLeast(0.08f))
+                                        .coerceAtLeast(0f)
+                                    translationX = frame.platter.center.x - cb.center.x
+                                    translationY = frame.platter.center.y - cb.center.y
+                                    scaleX = frame.contentScale
+                                    scaleY = frame.contentScale
+                                    shape = RoundedCornerShape(clipRadiusPx.toDp())
+                                    clip = isAnimating
+                                    alpha = frame.contentAlpha
+                                } else {
+                                    alpha = if (reducedMotion) 1f else 0f
+                                }
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                            )
+                            .padding(padding),
+                        verticalArrangement = Arrangement.spacedBy(if (anchoredMenuMode) 2.dp else 0.dp),
+                    ) {
+                        morphScope.content(1f)
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun SereneMorphMenuItem(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    selected: Boolean = false,
+    destructive: Boolean = false,
+    countText: String? = null,
+    trailingActionIcon: ImageVector? = null,
+    trailingActionDesc: String? = null,
+    onTrailingAction: (() -> Unit)? = null,
+) {
+    val palette = LocalSerenePalette.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val itemShape = RoundedCornerShape(12.dp)
+    val bg by animateColorAsState(
+        targetValue = when {
+            pressed && destructive -> palette.danger.copy(alpha = 0.14f)
+            pressed -> palette.surfaceSubtle.copy(alpha = if (palette.isDark) 0.85f else 0.95f)
+            selected -> palette.accentSoft
+            else -> Color.Transparent
+        },
+        animationSpec = tween(120),
+        label = "MorphMenuItemBg",
+    )
+    val fg = when {
+        destructive -> palette.danger
+        selected -> palette.accent
+        else -> palette.textPrimary
+    }
+    val iconTint = when {
+        destructive -> palette.danger
+        selected -> palette.accent
+        else -> palette.textSecondary
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 38.dp)
+            .clip(itemShape)
+            .background(bg, itemShape)
+            .semantics { role = Role.Button }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(16.dp),
+                )
+            } else if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(palette.accent),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (countText != null || (trailingActionIcon != null && onTrailingAction != null)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 8.dp),
+            ) {
+                if (countText != null) {
+                    Text(
+                        text = countText,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = SereneMonoFontFamily,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (selected) palette.accent else palette.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+                if (trailingActionIcon != null && onTrailingAction != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(SereneShapes.Capsule)
+                            .background(palette.surfaceSubtle.copy(alpha = 0.6f), SereneShapes.Capsule)
+                            .sereneClickable(onClick = onTrailingAction),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = trailingActionIcon,
+                            contentDescription = trailingActionDesc,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+internal fun SereneMorphMenuDivider(
+    modifier: Modifier = Modifier,
+) {
+    SereneHairlineDivider(
+        modifier = modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+    )
 }

@@ -71,9 +71,9 @@ import androidx.compose.ui.platform.LocalContext
 import com.serenity.vpn.ui.components.SereneEmptyStateCard
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneGlassIconButton
-import com.serenity.vpn.ui.components.SereneGlassPopover
-import com.serenity.vpn.ui.components.SereneGlassPopoverDivider
-import com.serenity.vpn.ui.components.SereneGlassPopoverItem
+import com.serenity.vpn.ui.components.SereneMorphMenu
+import com.serenity.vpn.ui.components.SereneMorphMenuDivider
+import com.serenity.vpn.ui.components.SereneMorphMenuItem
 import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.SereneHairlineDivider
 import com.serenity.vpn.ui.components.SereneMotion
@@ -501,42 +501,32 @@ fun SubscriptionsScreen(
                                             }
                                         }
                                     }
-                                    SereneGlassPopover(
-                                        expanded = openMenuSubId == sub.id,
-                                        onDismissRequest = { openMenuSubId = null },
-                                        alignment = Alignment.TopEnd,
-                                        offset = androidx.compose.ui.unit.IntOffset(0, 96),
-                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f),
-                                        minWidth = 178.dp,
-                                    ) {
-                                        if (sub.url.isNotBlank()) {
-                                            SereneGlassPopoverItem(
-                                                label = stringResource(R.string.qr_title).lowercase(Locale.ROOT),
-                                                leadingIcon = SereneIcons.QrCode,
-                                                onClick = {
-                                                    openMenuSubId = null
-                                                    qrSub = sub
-                                                },
+                                    if (openMenuSubId == sub.id) {
+                                        SereneMorphMenu(
+                                            onDismiss = { openMenuSubId = null },
+                                            anchorBoundsInRoot = editButtonBounds[sub.id],
+                                            minWidth = 178.dp,
+                                        ) {
+                                            if (sub.url.isNotBlank()) {
+                                                SereneMorphMenuItem(
+                                                    label = stringResource(R.string.qr_title).lowercase(Locale.ROOT),
+                                                    leadingIcon = SereneIcons.QrCode,
+                                                    onClick = { dismissWithMorph { qrSub = sub } },
+                                                )
+                                            }
+                                            SereneMorphMenuItem(
+                                                label = stringResource(R.string.action_edit).lowercase(Locale.ROOT),
+                                                leadingIcon = SereneIcons.Edit,
+                                                onClick = { dismissWithMorph { editingSub = sub } },
+                                            )
+                                            SereneMorphMenuDivider()
+                                            SereneMorphMenuItem(
+                                                label = stringResource(R.string.action_delete).lowercase(Locale.ROOT),
+                                                leadingIcon = SereneIcons.Trash,
+                                                destructive = true,
+                                                onClick = { dismissWithMorph { onDeleteSubscription(sub.id) } },
                                             )
                                         }
-                                        SereneGlassPopoverItem(
-                                            label = stringResource(R.string.action_edit).lowercase(Locale.ROOT),
-                                            leadingIcon = SereneIcons.Edit,
-                                            onClick = {
-                                                openMenuSubId = null
-                                                editingSub = sub
-                                            },
-                                        )
-                                        SereneGlassPopoverDivider()
-                                        SereneGlassPopoverItem(
-                                            label = stringResource(R.string.action_delete).lowercase(Locale.ROOT),
-                                            leadingIcon = SereneIcons.Trash,
-                                            destructive = true,
-                                            onClick = {
-                                                openMenuSubId = null
-                                                onDeleteSubscription(sub.id)
-                                            },
-                                        )
                                     }
                                 }
                             }

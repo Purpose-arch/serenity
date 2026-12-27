@@ -66,18 +66,18 @@ object SereneTokens {
     val BottomBarClearance = BottomBarHeight + BottomBarMarginV * 2 + Space12
 
     // Matte content card / row law
-    val CardPadding = 16.dp
-    val CardInnerGap = 12.dp
-    val RowPaddingH = 16.dp
-    val RowPaddingV = 14.dp
-    val RowMinHeight = 52.dp
-    val ProgressBarHeight = 7.dp
+    val CardPadding = 14.dp
+    val CardInnerGap = 10.dp
+    val RowPaddingH = 14.dp
+    val RowPaddingV = 12.dp
+    val RowMinHeight = 48.dp
+    val ProgressBarHeight = 6.dp
 
-    // Modal / dialog law — Apple iOS HIG spacing (16pt screen margin, 20pt inner padding, 16pt section gap)
-    val DialogMarginH = 16.dp
-    val DialogPadding = 20.dp
-    val DialogGap = 16.dp
-    val DialogRadius = 28.dp
+    // Modal / dialog law — balanced compact Liquid Glass density
+    val DialogMarginH = 14.dp
+    val DialogPadding = 16.dp
+    val DialogGap = 12.dp
+    val DialogRadius = 24.dp
 
     // Controls & icons (Apple HIG 44.dp minimum touch target)
     val IconButtonSize = 44.dp

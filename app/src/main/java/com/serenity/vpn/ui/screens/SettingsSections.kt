@@ -289,8 +289,8 @@ internal fun SettingsSubPageHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(SereneTokens.HeaderHeight)
-            .padding(horizontal = SereneTokens.HeaderTitleInset)
+            .defaultMinSize(minHeight = SereneTokens.HeaderHeight)
+            .padding(horizontal = SereneTokens.HeaderTitleInset, vertical = 4.dp)
             .sereneClickable(onClick = onBack),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
@@ -306,8 +306,11 @@ internal fun SettingsSubPageHeader(
         )
         Text(
             text = title.lowercase(Locale.ROOT),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             color = palette.textPrimary,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
     }
 }

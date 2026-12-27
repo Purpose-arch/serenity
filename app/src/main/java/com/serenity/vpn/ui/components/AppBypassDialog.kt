@@ -338,7 +338,7 @@ fun AppBypassDialog(
                                         fadeOutSpec = tween(120),
                                     )
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = SereneTokens.RowMinHeight)
+                                    .defaultMinSize(minHeight = 46.dp)
                                     .graphicsLayer {
                                         scaleX = rowScale
                                         scaleY = rowScale
@@ -353,7 +353,7 @@ fun AppBypassDialog(
                                         interactionSource = rowInteraction,
                                         indication = null,
                                     ) { onTogglePackage(app.packageName) }
-                                    .padding(horizontal = SereneDialogTokens.SectionPadding, vertical = 12.dp),
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.ItemGap),
                             ) {

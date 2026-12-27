@@ -78,9 +78,9 @@ import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.SereneEmptyStateCard
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneGlassIconButton
-import com.serenity.vpn.ui.components.SereneGlassPopover
-import com.serenity.vpn.ui.components.SereneGlassPopoverDivider
-import com.serenity.vpn.ui.components.SereneGlassPopoverItem
+import com.serenity.vpn.ui.components.SereneMorphMenu
+import com.serenity.vpn.ui.components.SereneMorphMenuDivider
+import com.serenity.vpn.ui.components.SereneMorphMenuItem
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SerenePullToRefreshIndicator
@@ -374,8 +374,12 @@ fun ServersScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(modifier = Modifier.weight(1f)) {
+                var groupTriggerBounds by remember { mutableStateOf<Rect?>(null) }
                 Row(
                     modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            groupTriggerBounds = coords.boundsInRoot()
+                        }
                         .sereneClickable(enabled = groups.isNotEmpty()) {
                             showGroupMenu = !showGroupMenu
                         }
@@ -415,44 +419,38 @@ fun ServersScreen(
                         )
                     }
                 }
-                SereneGlassPopover(
-                    expanded = showGroupMenu,
-                    onDismissRequest = { showGroupMenu = false },
-                    alignment = Alignment.TopStart,
-                    offset = androidx.compose.ui.unit.IntOffset(0, 128),
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f),
-                    minWidth = 224.dp,
-                ) {
-                    val allSelected = pinnedGroupId == null
-                    SereneGlassPopoverItem(
-                        label = stringResource(R.string.net_all).lowercase(Locale.ROOT),
-                        selected = allSelected,
-                        countText = "${uniqueNodes.size}",
-                        onClick = {
-                            onPinGroup(null)
-                            showGroupMenu = false
-                        },
-                    )
-                    SereneGlassPopoverDivider()
-                    groups.forEach { group ->
-                        val isGroupSelected = pinnedGroupId == group.id
-                        val count = groupCounts[group.id] ?: 0
-                        SereneGlassPopoverItem(
-                            label = group.name.lowercase(Locale.ROOT),
-                            selected = isGroupSelected,
-                            countText = "$count",
-                            trailingActionIcon = SereneIcons.Edit,
-                            trailingActionDesc = stringResource(R.string.action_edit),
-                            onTrailingAction = {
-                                showGroupMenu = false
-                                editingGroup = group
-                                showEditor = true
-                            },
-                            onClick = {
-                                onPinGroup(group.id)
-                                showGroupMenu = false
-                            },
+                if (showGroupMenu) {
+                    SereneMorphMenu(
+                        onDismiss = { showGroupMenu = false },
+                        anchorBoundsInRoot = groupTriggerBounds,
+                        minWidth = 220.dp,
+                    ) {
+                        val allSelected = pinnedGroupId == null
+                        SereneMorphMenuItem(
+                            label = stringResource(R.string.net_all).lowercase(Locale.ROOT),
+                            selected = allSelected,
+                            countText = "${uniqueNodes.size}",
+                            onClick = { dismissWithMorph { onPinGroup(null) } },
                         )
+                        SereneMorphMenuDivider()
+                        groups.forEach { group ->
+                            val isGroupSelected = pinnedGroupId == group.id
+                            val count = groupCounts[group.id] ?: 0
+                            SereneMorphMenuItem(
+                                label = group.name.lowercase(Locale.ROOT),
+                                selected = isGroupSelected,
+                                countText = "$count",
+                                trailingActionIcon = SereneIcons.Edit,
+                                trailingActionDesc = stringResource(R.string.action_edit),
+                                onTrailingAction = {
+                                    dismissWithMorph {
+                                        editingGroup = group
+                                        showEditor = true
+                                    }
+                                },
+                                onClick = { dismissWithMorph { onPinGroup(group.id) } },
+                            )
+                        }
                     }
                 }
             }
