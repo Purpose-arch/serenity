@@ -39,7 +39,9 @@ object WebDavClient {
         val uri = URI(trimmed)
         val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
         require(scheme == "https") { "only https webdav urls are allowed" }
-        require(!uri.host.isNullOrBlank()) { "invalid webdav host" }
+        val host = uri.host?.trim().orEmpty()
+        require(host.isNotBlank()) { "invalid webdav host" }
+        require(!SubscriptionFetcher.isBlockedSsrfHost(host)) { "webdav host is blocked" }
         trimmed
     }
 

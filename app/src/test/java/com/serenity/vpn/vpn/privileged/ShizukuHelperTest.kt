@@ -16,6 +16,10 @@ class ShizukuHelperTest {
             ShizukuHelper.backgroundAppOpsCommand(),
         )
         assertEquals(
+            "cmd appops set com.serenity.vpn RUN_ANY_IN_BACKGROUND allow",
+            ShizukuHelper.anyBackgroundAppOpsCommand(),
+        )
+        assertEquals(
             "settings get global private_dns_mode",
             ShizukuHelper.privateDnsQueryCommand(),
         )

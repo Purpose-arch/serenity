@@ -1,12 +1,13 @@
 package com.serenity.vpn.core.parser
 
-import java.util.Locale
-
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.Locale
 
 object Base64AndUrl {
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
     /**
      * Decodes standard or URL-safe Base64 with optional missing padding,
      * stripping BOM, line breaks, ASCII spaces, and non-breaking spaces.
@@ -22,7 +23,9 @@ object Base64AndUrl {
             .trim()
         if (clean.isEmpty()) return null
         val normalized = clean.replace('-', '+').replace('_', '/')
-        val padded = when (normalized.length % 4) {
+        val rem = normalized.length % 4
+        if (rem == 1) return null
+        val padded = when (rem) {
             2 -> "$normalized=="
             3 -> "$normalized="
             else -> normalized
@@ -63,7 +66,13 @@ object Base64AndUrl {
         val normTransport = transport.trim().lowercase(Locale.ROOT)
         val material = "$normProto|$normServer|$port|$authId|$normSni|$normTransport|$path"
         val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
-        return digest.take(12).joinToString("") { "%02x".format(it) }
+        val chars = CharArray(24)
+        for (i in 0 until 12) {
+            val v = digest[i].toInt() and 0xFF
+            chars[i * 2] = HEX_CHARS[v ushr 4]
+            chars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+        }
+        return String(chars)
     }
 
     fun parseQueryParams(query: String?): Map<String, String> {

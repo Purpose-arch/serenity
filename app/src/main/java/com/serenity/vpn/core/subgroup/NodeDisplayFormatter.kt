@@ -46,6 +46,15 @@ object NodeDisplayFormatter {
     private val TOKEN_SPLIT_REGEX = Regex("""(\{num\}|\{int\}|\{word\}|\{any\}|\{space\}|\{emoji\})""")
     private const val MAX_REGEX_CACHE_SIZE = 128
     private val compiledPatternCache = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<Regex>>()
+    private val removeTokensCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    private fun parseRemoveTokens(raw: String): List<String> {
+        removeTokensCache[raw]?.let { return it }
+        val parsed = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (removeTokensCache.size >= 64) removeTokensCache.clear()
+        removeTokensCache[raw] = parsed
+        return parsed
+    }
 
     fun isValidPattern(pattern: String, isRegex: Boolean): Boolean {
         if (pattern.isBlank()) return false
@@ -127,10 +136,7 @@ object NodeDisplayFormatter {
         }
 
         if (settings.removeTokens.isNotBlank()) {
-            val customTokens = settings.removeTokens
-                .split(',')
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
+            val customTokens = parseRemoveTokens(settings.removeTokens)
             for (token in customTokens) {
                 value = value.replace(token, " ", ignoreCase = true)
             }
@@ -152,7 +158,7 @@ object NodeDisplayFormatter {
         rawName: String,
         settings: NodeDisplaySettings,
     ): String {
-        val parts = mutableListOf<String>()
+        val parts = ArrayList<String>(6)
 
         if (settings.showProtocol) {
             parts += node.protocol.name.lowercase(Locale.ROOT)
@@ -238,11 +244,16 @@ object NodeDisplayFormatter {
         return sb.toString()
     }
 
+    private fun isEdgeNoise(c: Char): Boolean = when (c) {
+        ' ', '\t', '-', '|', '·', '—', '–', '•', ':', ',', ';', '/' -> true
+        else -> false
+    }
+
     private fun trimEdgeNoise(input: String): String {
         var start = 0
         var end = input.length
-        while (start < end && input[start] in EDGE_NOISE_CHARS) start++
-        while (end > start && input[end - 1] in EDGE_NOISE_CHARS) end--
+        while (start < end && isEdgeNoise(input[start])) start++
+        while (end > start && isEdgeNoise(input[end - 1])) end--
         return input.substring(start, end).trim()
     }
 }

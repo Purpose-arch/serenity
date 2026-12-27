@@ -1,8 +1,6 @@
 package com.serenity.vpn.vpn.privileged
 
 import com.serenity.vpn.core.util.runCatchingNonCancelable
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +34,7 @@ object RootTproxyController {
         fwMark: Int = DEFAULT_FWMARK,
         includeHotspot: Boolean = false,
     ): List<String> {
+        require(fwMark != 0) { "fwMark must be non-zero" }
         val safePort = tproxyPort.coerceIn(1024, 65535)
         val hexMark = "0x${fwMark.toString(16)}"
         val cmds = mutableListOf<String>()
@@ -48,15 +47,17 @@ object RootTproxyController {
         }
         cmds += "iptables -t mangle -A $CHAIN_NAME -p tcp -j TPROXY --on-port $safePort --tproxy-mark $hexMark/$hexMark"
         cmds += "iptables -t mangle -A $CHAIN_NAME -p udp -j TPROXY --on-port $safePort --tproxy-mark $hexMark/$hexMark"
-        cmds += "iptables -t mangle -C PREROUTING -j $CHAIN_NAME 2>/dev/null || iptables -t mangle -A PREROUTING -j $CHAIN_NAME"
         if (includeHotspot) {
-            cmds += "iptables -t mangle -C PREROUTING -i ap+ -j $CHAIN_NAME 2>/dev/null || iptables -t mangle -A PREROUTING -i ap+ -j $CHAIN_NAME"
-            cmds += "iptables -t mangle -C PREROUTING -i wlan+ -j $CHAIN_NAME 2>/dev/null || iptables -t mangle -A PREROUTING -i wlan+ -j $CHAIN_NAME"
+            // Remove older per-interface hotspot jumps to prevent double chain traversal under unconditional PREROUTING.
+            cmds += "iptables -t mangle -D PREROUTING -i wlan+ -j $CHAIN_NAME 2>/dev/null || true"
+            cmds += "iptables -t mangle -D PREROUTING -i ap+ -j $CHAIN_NAME 2>/dev/null || true"
         }
+        cmds += "iptables -t mangle -C PREROUTING -j $CHAIN_NAME 2>/dev/null || iptables -t mangle -A PREROUTING -j $CHAIN_NAME"
         return cmds
     }
 
     fun buildTeardownCommands(fwMark: Int = DEFAULT_FWMARK): List<String> {
+        require(fwMark != 0) { "fwMark must be non-zero" }
         val hexMark = "0x${fwMark.toString(16)}"
         return listOf(
             "iptables -t mangle -D PREROUTING -i wlan+ -j $CHAIN_NAME 2>/dev/null || true",
@@ -74,10 +75,11 @@ object RootTproxyController {
             val proc = ProcessBuilder("su", "-c", "id")
                 .redirectErrorStream(true)
                 .start()
+            runCatching { proc.outputStream.close() }
             try {
                 val outRef = AtomicReference("")
                 val reader = Thread {
-                    runCatching { outRef.set(readBounded(proc.inputStream)) }
+                    runCatching { outRef.set(ShizukuHelper.readBounded(proc.inputStream, MAX_OUTPUT_BYTES)) }
                 }.apply {
                     isDaemon = true
                     start()
@@ -85,26 +87,45 @@ object RootTproxyController {
                 val finished = proc.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 if (!finished) {
                     proc.destroyForcibly()
+                    reader.join(1_000L)
                     return@runCatchingNonCancelable false
                 }
                 reader.join(2_000L)
                 proc.exitValue() == 0 && outRef.get().contains("uid=0")
             } finally {
-                proc.destroy()
+                if (proc.isAlive) proc.destroyForcibly() else proc.destroy()
             }
         }.getOrDefault(false)
     }
 
-    suspend fun applyCommands(commands: List<String>): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun applyCommands(
+        commands: List<String>,
+        rollbackCommands: List<String> = emptyList(),
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatchingNonCancelable {
-            val script = "set -e\n" + commands.joinToString("\n")
+            val script = buildString {
+                appendLine("set -e")
+                if (rollbackCommands.isNotEmpty()) {
+                    appendLine("_serenity_ok=0")
+                    appendLine(
+                        "trap '[ \"\$_serenity_ok\" -eq 1 ] || { ${rollbackCommands.joinToString("; ")}; }' EXIT",
+                    )
+                }
+                commands.forEach { appendLine(it) }
+                if (rollbackCommands.isNotEmpty()) {
+                    appendLine("_serenity_ok=1")
+                }
+            }
             val proc = ProcessBuilder("su", "-c", script)
                 .redirectErrorStream(true)
                 .start()
+            runCatching { proc.outputStream.close() }
             try {
                 val outRef = AtomicReference("")
                 val reader = Thread {
-                    runCatching { outRef.set(readBounded(proc.inputStream).trim()) }
+                    runCatching {
+                        outRef.set(ShizukuHelper.readBounded(proc.inputStream, MAX_OUTPUT_BYTES).trim())
+                    }
                 }.apply {
                     isDaemon = true
                     start()
@@ -112,6 +133,7 @@ object RootTproxyController {
                 val finished = proc.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 if (!finished) {
                     proc.destroyForcibly()
+                    reader.join(1_000L)
                     error("su command timed out after ${COMMAND_TIMEOUT_SECONDS}s")
                 }
                 reader.join(2_000L)
@@ -121,26 +143,8 @@ object RootTproxyController {
                     error(out.ifBlank { "su exited with code $exitCode" })
                 }
             } finally {
-                proc.destroy()
+                if (proc.isAlive) proc.destroyForcibly() else proc.destroy()
             }
         }
-    }
-
-    private fun readBounded(stream: InputStream): String {
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(4096)
-        var total = 0
-        stream.use { s ->
-            while (true) {
-                val n = s.read(buf)
-                if (n < 0) break
-                val remaining = MAX_OUTPUT_BYTES - total
-                if (remaining <= 0) break
-                val toWrite = minOf(n, remaining)
-                out.write(buf, 0, toWrite)
-                total += toWrite
-            }
-        }
-        return out.toString(Charsets.UTF_8.name())
     }
 }

@@ -21,6 +21,7 @@ class VpnLifecycleLog(
     private val lock = ReentrantLock()
     private val lockFile: File? = backingFile?.let { File(it.parentFile, "${it.name}.lock") }
     private val entries = ArrayDeque<String>()
+    private val entrySizes = ArrayDeque<Int>()
     private var totalBytes = 0
     private val _entriesFlow = MutableStateFlow<List<String>>(emptyList())
     val entriesFlow: StateFlow<List<String>> = _entriesFlow.asStateFlow()
@@ -40,6 +41,7 @@ class VpnLifecycleLog(
         val size = line.toByteArray(Charsets.UTF_8).size + 1
         val snapshot = lock.withLock {
             entries.addLast(line)
+            entrySizes.addLast(size)
             totalBytes += size
             trimLocked()
             withCrossProcessLock {
@@ -54,18 +56,23 @@ class VpnLifecycleLog(
         val file = backingFile ?: return
         val snapshot = lock.withLock {
             entries.clear()
+            entrySizes.clear()
             totalBytes = 0
             withCrossProcessLock {
                 runCatching {
                     if (file.exists()) {
-                        file.readLines(Charsets.UTF_8).forEach { line ->
-                            if (line.isNotBlank()) {
-                                val normalized = line.trimEnd('\r')
-                                entries.addLast(normalized)
-                                totalBytes += normalized.toByteArray(Charsets.UTF_8).size + 1
+                        file.useLines(Charsets.UTF_8) { lines ->
+                            lines.forEach { rawLine ->
+                                if (rawLine.isNotBlank()) {
+                                    val normalized = rawLine.trimEnd('\r')
+                                    val size = normalized.toByteArray(Charsets.UTF_8).size + 1
+                                    entries.addLast(normalized)
+                                    entrySizes.addLast(size)
+                                    totalBytes += size
+                                    trimLocked()
+                                }
                             }
                         }
-                        trimLocked()
                     }
                 }
             }
@@ -79,6 +86,7 @@ class VpnLifecycleLog(
     fun clear() {
         lock.withLock {
             entries.clear()
+            entrySizes.clear()
             totalBytes = 0
             withCrossProcessLock {
                 runCatching { backingFile?.delete() }
@@ -110,19 +118,20 @@ class VpnLifecycleLog(
             block()
             return
         }
-        val (raf, lock) = fileLock
+        val (raf, fileLockHandle) = fileLock
         try {
             block()
         } finally {
-            runCatching { lock.release() }
+            runCatching { fileLockHandle.release() }
             runCatching { raf.close() }
         }
     }
 
     private fun trimLocked() {
         while (totalBytes > maxBytes && entries.isNotEmpty()) {
-            val removed = entries.removeFirst()
-            totalBytes -= (removed.toByteArray(Charsets.UTF_8).size + 1)
+            entries.removeFirst()
+            val removedSize = entrySizes.removeFirst()
+            totalBytes -= removedSize
         }
         if (totalBytes < 0) totalBytes = 0
     }
@@ -132,7 +141,11 @@ class VpnLifecycleLog(
         runCatching {
             file.parentFile?.mkdirs()
             if (file.exists() && file.length() > maxBytes) {
-                val payload = entries.joinToString("\n") + "\n"
+                val payload = buildString(totalBytes.coerceAtLeast(128)) {
+                    for (entry in entries) {
+                        append(entry).append('\n')
+                    }
+                }
                 AtomicFiles.writeTextOrThrow(payload, file)
             } else {
                 file.appendText(line + "\n", Charsets.UTF_8)

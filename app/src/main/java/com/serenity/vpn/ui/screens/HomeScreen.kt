@@ -85,7 +85,9 @@ import com.serenity.vpn.vpn.ClashApiSocketClient
 import com.serenity.vpn.vpn.OemKillDiagnostics
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -387,12 +389,13 @@ fun HomeScreen(
         }
 
         val context = LocalContext.current
+        val homeScope = androidx.compose.runtime.rememberCoroutineScope()
         var oemKillEvent by remember {
             mutableStateOf<OemKillDiagnostics.BgExitEvent?>(null)
         }
         LaunchedEffect(context, isActiveTab) {
             if (!isActiveTab) return@LaunchedEffect
-            oemKillEvent = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            oemKillEvent = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 OemKillDiagnostics.findRecentAbnormalExit(context)
             }
         }
@@ -408,8 +411,11 @@ fun HomeScreen(
             if (event != null) {
                 SereneSwipeDismissPill(
                     onDismiss = {
-                        OemKillDiagnostics.dismissExit(context, event.timestampMs)
+                        val ts = event.timestampMs
                         oemKillEvent = null
+                        homeScope.launch(Dispatchers.IO) {
+                            OemKillDiagnostics.dismissExit(context, ts)
+                        }
                     },
                 ) {
                     Row(
@@ -440,9 +446,12 @@ fun HomeScreen(
                                 color = palette.accent,
                                 modifier = Modifier
                                     .sereneClickable {
+                                        val ts = event.timestampMs
                                         OemKillDiagnostics.openBatteryOptimizationSettings(context)
-                                        OemKillDiagnostics.dismissExit(context, event.timestampMs)
                                         oemKillEvent = null
+                                        homeScope.launch(Dispatchers.IO) {
+                                            OemKillDiagnostics.dismissExit(context, ts)
+                                        }
                                     }
                                     .padding(horizontal = SereneTokens.Space8, vertical = SereneTokens.Space4),
                             )
@@ -450,8 +459,11 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .size(28.dp)
                                     .sereneClickable {
-                                        OemKillDiagnostics.dismissExit(context, event.timestampMs)
+                                        val ts = event.timestampMs
                                         oemKillEvent = null
+                                        homeScope.launch(Dispatchers.IO) {
+                                            OemKillDiagnostics.dismissExit(context, ts)
+                                        }
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -504,17 +516,23 @@ fun HomeScreen(
                     return@LaunchedEffect
                 }
                 val socketFile = File(context.filesDir, "clash_api.sock")
-                if (!socketFile.exists()) {
-                    downBps = 0L
-                    upBps = 0L
-                    return@LaunchedEffect
-                }
                 lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     var prevDown = -1L
                     var prevUp = -1L
                     var prevAt = 0L
+                    var missingRetries = 0
                     while (true) {
-                        if (!socketFile.exists()) break
+                        if (!socketFile.exists()) {
+                            missingRetries++
+                            if (missingRetries > 10) {
+                                downBps = 0L
+                                upBps = 0L
+                                break
+                            }
+                            delay(500L)
+                            continue
+                        }
+                        missingRetries = 0
                         val res = ClashApiSocketClient.fetchConnections(socketFile.absolutePath)
                         res.getOrNull()?.let { conns ->
                             val totalDown = conns.sumOf { it.downloadBytes }
@@ -711,11 +729,16 @@ private fun formatDuration(millis: Long): String {
     val h = totalSec / 3600L
     val m = (totalSec % 3600L) / 60L
     val s = totalSec % 60L
-    return if (h > 0) {
-        String.format(Locale.ROOT, "%02d:%02d:%02d", h, m, s)
-    } else {
-        String.format(Locale.ROOT, "%02d:%02d", m, s)
+    val sb = StringBuilder(8)
+    if (h > 0) {
+        if (h < 10) sb.append('0')
+        sb.append(h).append(':')
     }
+    if (m < 10) sb.append('0')
+    sb.append(m).append(':')
+    if (s < 10) sb.append('0')
+    sb.append(s)
+    return sb.toString()
 }
 
 fun formatBytesCompact(

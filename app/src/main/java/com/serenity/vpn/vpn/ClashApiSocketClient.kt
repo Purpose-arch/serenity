@@ -33,17 +33,21 @@ data class ActiveConnectionInfo(
 }
 
 /**
- * Lightweight HTTP/1.1 client over Serenity's internal app-private Unix Domain Socket (`clash_api.sock`).
+ * Lightweight HTTP/1.0 client over Serenity's internal app-private Unix Domain Socket (`clash_api.sock`).
  * Keeps all TCP ports closed while exposing live connection monitoring and termination (`P3-01`).
  */
 object ClashApiSocketClient {
     private val json = Json { ignoreUnknownKeys = true }
+    private val STATUS_SPLIT_REGEX = Regex("\\s+")
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
     suspend fun fetchConnections(socketPath: String): Result<List<ActiveConnectionInfo>> =
         withContext(Dispatchers.IO) {
             runCatchingNonCancelable {
                 val raw = sendRequest(socketPath, "GET", "/connections")
+                if (raw.statusCode !in 200..299) {
+                    error("fetch connections failed: HTTP ${raw.statusCode}")
+                }
                 parseConnectionsJson(raw.body)
             }
         }
@@ -119,39 +123,44 @@ object ClashApiSocketClient {
             val request = "$method $path HTTP/1.0\r\nHost: localhost\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
             s.outputStream.write(request.toByteArray(Charsets.UTF_8))
             s.outputStream.flush()
-            val rawBytes = readBoundedBytes(s.inputStream)
+            val (rawBytes, truncated) = readBoundedBytes(s.inputStream)
+            if (truncated) error("response exceeded max size (${MAX_RESPONSE_BYTES}B)")
             val headerEnd = indexOfBytes(rawBytes, HEADER_DELIMITER)
             if (headerEnd < 0) return RawHttpResponse(500, "")
             val headers = String(rawBytes, 0, headerEnd, Charsets.ISO_8859_1)
-            val statusLine = headers.lineSequence().firstOrNull().orEmpty()
-            val statusCode = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: 500
+            val statusLine = headers.lineSequence().firstOrNull().orEmpty().trim()
+            val statusCode = statusLine.split(STATUS_SPLIT_REGEX).getOrNull(1)?.toIntOrNull() ?: 500
             val bodyBytes = rawBytes.copyOfRange(headerEnd + HEADER_DELIMITER.size, rawBytes.size)
             val isChunked = headers.lineSequence().any { line ->
                 val lower = line.lowercase(Locale.US)
                 lower.startsWith("transfer-encoding:") && lower.contains("chunked")
             }
-            val decodedBytes = if (isChunked) decodeChunkedBytes(bodyBytes) else bodyBytes
+            val decodedBytes = if (isChunked) {
+                decodeChunkedBytesOrNull(bodyBytes) ?: error("malformed chunked HTTP response")
+            } else {
+                bodyBytes
+            }
             RawHttpResponse(statusCode, String(decodedBytes, Charsets.UTF_8))
         }
     }
 
     internal fun decodeChunkedBody(raw: String): String =
-        String(decodeChunkedBytes(raw.toByteArray(Charsets.UTF_8)), Charsets.UTF_8)
+        decodeChunkedBytesOrNull(raw.toByteArray(Charsets.UTF_8))?.let { String(it, Charsets.UTF_8) }.orEmpty()
 
-    internal fun decodeChunkedBytes(raw: ByteArray): ByteArray {
+    internal fun decodeChunkedBytesOrNull(raw: ByteArray): ByteArray? {
         val out = ByteArrayOutputStream(raw.size)
         var pos = 0
         while (pos < raw.size) {
             val lineEnd = indexOfBytes(raw, CRLF, pos)
-            if (lineEnd < 0) break
+            if (lineEnd < 0) return null
             val sizeLine = String(raw, pos, lineEnd - pos, Charsets.ISO_8859_1)
             val sizeHex = sizeLine.substringBefore(';').trim()
-            val chunkSize = sizeHex.toIntOrNull(16) ?: return raw
-            if (chunkSize < 0) return raw
-            if (chunkSize == 0) break
+            val chunkSize = sizeHex.toIntOrNull(16) ?: return null
+            if (chunkSize < 0) return null
+            if (chunkSize == 0) return out.toByteArray()
             val dataStart = lineEnd + CRLF.size
             val dataEnd = dataStart + chunkSize
-            if (dataEnd > raw.size) return raw
+            if (dataEnd > raw.size) return null
             out.write(raw, dataStart, chunkSize)
             pos = dataEnd
             if (pos + CRLF.size <= raw.size && raw[pos] == '\r'.code.toByte() && raw[pos + 1] == '\n'.code.toByte()) {
@@ -186,17 +195,27 @@ object ClashApiSocketClient {
         '\n'.code.toByte(),
     )
 
-    private fun readBoundedBytes(stream: InputStream): ByteArray {
+    private fun readBoundedBytes(stream: InputStream): Pair<ByteArray, Boolean> {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(4096)
         var total = 0
+        var truncated = false
         while (true) {
             val n = stream.read(buf)
             if (n < 0) break
-            total += n
-            if (total > MAX_RESPONSE_BYTES) break
-            out.write(buf, 0, n)
+            val remaining = MAX_RESPONSE_BYTES - total
+            if (remaining <= 0) {
+                truncated = true
+                break
+            }
+            val toWrite = minOf(n, remaining)
+            out.write(buf, 0, toWrite)
+            total += toWrite
+            if (n > remaining) {
+                truncated = true
+                break
+            }
         }
-        return out.toByteArray()
+        return out.toByteArray() to truncated
     }
 }

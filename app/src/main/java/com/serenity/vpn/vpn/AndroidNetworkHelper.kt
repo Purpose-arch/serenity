@@ -87,7 +87,8 @@ internal object AndroidNetworkHelper {
             val isLoopback = runCatching { iface.isLoopback }.getOrDefault(false)
             if (!isUp || isLoopback) continue
 
-            val addresses = iface.interfaceAddresses.mapNotNull { ia ->
+            val rawAddresses = runCatching { iface.interfaceAddresses }.getOrNull() ?: continue
+            val addresses = rawAddresses.mapNotNull { ia ->
                 val addr = ia.address
                 val host = when (addr) {
                     is Inet4Address -> addr.hostAddress

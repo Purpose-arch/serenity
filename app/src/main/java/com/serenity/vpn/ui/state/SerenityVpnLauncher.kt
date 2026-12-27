@@ -80,6 +80,7 @@ internal object SerenityVpnLauncher {
             includeOnlyActiveGroup = true,
             groupDetourTag = groupDetourTag,
             clashApiSocketPath = clashApiSocketPath,
+            includeClashApi = effectiveSettings.diagnosticsApiEnabled,
             useSingBox115TlsFragment = isSingBox115,
             useSingBox115Stack = isSingBox115,
             useHevSocks5Inbound = useHevTunnel,

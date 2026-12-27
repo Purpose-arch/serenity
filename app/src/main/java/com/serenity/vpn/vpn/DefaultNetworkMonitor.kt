@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import com.serenity.vpn.core.model.NetworkKind
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -32,7 +33,8 @@ class DefaultNetworkMonitor(
     private val _networkKind = MutableStateFlow(NetworkKind.OTHER)
     val networkKind: StateFlow<NetworkKind> = _networkKind.asStateFlow()
 
-    private var registered = false
+    private val registered = AtomicBoolean(false)
+    private val jobLock = Any()
     private var debounceJob: Job? = null
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
@@ -42,7 +44,7 @@ class DefaultNetworkMonitor(
     }
 
     fun start() {
-        if (registered) return
+        if (registered.get()) return
         val manager = cm ?: return
         val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -54,24 +56,31 @@ class DefaultNetworkMonitor(
             manager.registerDefaultNetworkCallback(callback)
         }.isSuccess
         if (!ok) return
-        registered = true
+        if (!registered.compareAndSet(false, true)) {
+            runCatching { manager.unregisterNetworkCallback(callback) }
+            return
+        }
         refresh()
     }
 
     fun stop() {
-        if (!registered) return
-        registered = false
-        debounceJob?.cancel()
-        debounceJob = null
+        if (!registered.compareAndSet(true, false)) return
+        synchronized(jobLock) {
+            debounceJob?.cancel()
+            debounceJob = null
+        }
         val manager = cm ?: return
         runCatching { manager.unregisterNetworkCallback(callback) }
     }
 
     private fun scheduleRefresh() {
-        debounceJob?.cancel()
-        debounceJob = scope.launch {
-            delay(debounceMs)
-            refresh()
+        synchronized(jobLock) {
+            if (!registered.get()) return
+            debounceJob?.cancel()
+            debounceJob = scope.launch {
+                delay(debounceMs)
+                if (registered.get()) refresh()
+            }
         }
     }
 

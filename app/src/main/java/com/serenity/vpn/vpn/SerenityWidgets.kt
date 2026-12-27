@@ -37,6 +37,9 @@ internal object SerenityWidgetUpdater {
             val stopIntent = Intent(context, SereneVpnService::class.java).apply { action = SereneVpnService.ACTION_STOP }
             runCatching { ContextCompat.startForegroundService(context, stopIntent) }
                 .onFailure { android.util.Log.w("SerenityWidget", "ACTION_STOP failed: ${it.message}") }
+            // Do not immediately re-read stale tile_state.txt before :bg processes ACTION_STOP;
+            // SereneVpnService broadcasts STATE_DISCONNECTED and refreshes widgets once stopped.
+            return
         } else {
             val permIntent = Intent(context, VpnPermissionActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             runCatching { context.startActivity(permIntent) }

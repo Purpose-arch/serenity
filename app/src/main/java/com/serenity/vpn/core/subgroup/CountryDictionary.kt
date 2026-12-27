@@ -89,8 +89,24 @@ object CountryDictionary {
 
     private val byIso: Map<String, CountryEntry> = entries.associateBy { it.iso }
     private val fallbackIsoRegexCache = ConcurrentHashMap<String, Regex>()
+    private val detectCache = ConcurrentHashMap<String, String>(256)
+    private const val NO_COUNTRY_SENTINEL = ""
+    private const val MAX_DETECT_CACHE_SIZE = 1024
 
     fun detectCountryCode(text: String): String? {
+        if (text.isBlank()) return null
+        detectCache[text]?.let { cached ->
+            return if (cached.isEmpty()) null else cached
+        }
+        val detected = detectCountryCodeUncached(text)
+        if (detectCache.size >= MAX_DETECT_CACHE_SIZE) {
+            detectCache.clear()
+        }
+        detectCache[text] = detected ?: NO_COUNTRY_SENTINEL
+        return detected
+    }
+
+    private fun detectCountryCodeUncached(text: String): String? {
         for (e in entries) {
             if (text.contains(e.flag)) return e.iso
         }

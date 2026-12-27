@@ -7,14 +7,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
  * Migrates legacy sing-box `1.8–1.11` JSON fields to strict `1.14+` format:
- * - Removes `geoip` / `geosite` rule fields and replaces them with `rule_set` tags.
+ * - Removes `geoip` / `geosite` rule fields and replaces them with `rule_set` tags
+ *   (converting `geoip: ["private"]` to `"ip_is_private": true`).
  * - Drops deprecated TUN `gso`.
  * - Adds `domain_resolver` to DoH/DoT DNS servers referencing hostnames.
  */
@@ -22,14 +20,15 @@ object SingBoxMigrator {
     private val json = Json { prettyPrint = false; ignoreUnknownKeys = true }
 
     fun migrateTo114(rawJson: String): String {
-        val root = json.parseToJsonElement(rawJson).jsonObject
+        val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
+            ?: return rawJson
         val out = buildJsonObject {
             for ((key, value) in root) {
                 when (key) {
-                    "inbounds" -> put(key, migrateInbounds(value.jsonArray))
-                    "route" -> put(key, migrateRoute(value.jsonObject))
-                    "dns" -> put(key, migrateDns(value.jsonObject))
-                    "experimental" -> put(key, migrateExperimental(value.jsonObject))
+                    "inbounds" -> put(key, if (value is JsonArray) migrateInbounds(value) else value)
+                    "route" -> put(key, if (value is JsonObject) migrateRoute(value) else value)
+                    "dns" -> put(key, if (value is JsonObject) migrateDns(value) else value)
+                    "experimental" -> put(key, if (value is JsonObject) migrateExperimental(value) else value)
                     else -> put(key, value)
                 }
             }
@@ -67,17 +66,24 @@ object SingBoxMigrator {
                 add(item)
             } else {
                 val newRuleSets = mutableListOf<String>()
+                var hasPrivateGeoip = false
                 add(buildJsonObject {
                     for ((k, v) in item) {
                         when (k) {
                             "geoip" -> extractStrings(v).forEach {
-                                if (it == "ru") newRuleSets.add("russia-blocked-geoip")
+                                when (it) {
+                                    "private" -> hasPrivateGeoip = true
+                                    "ru" -> newRuleSets.add("russia-blocked-geoip")
+                                }
                             }
                             "geosite" -> extractStrings(v).forEach {
                                 if (it.contains("ru") || it == "category-ru") newRuleSets.add("russia-domains")
                             }
                             else -> put(k, v)
                         }
+                    }
+                    if (hasPrivateGeoip && !item.containsKey("ip_is_private")) {
+                        put("ip_is_private", true)
                     }
                     if (newRuleSets.isNotEmpty()) {
                         val existing = item["rule_set"]?.let { extractStrings(it) }.orEmpty()
@@ -128,7 +134,7 @@ object SingBoxMigrator {
                         } else {
                             add(buildJsonObject {
                                 for ((sk, sv) in srv) put(sk, sv)
-                                val addr = srv["address"]?.jsonPrimitive?.content.orEmpty()
+                                val addr = (srv["address"] as? JsonPrimitive)?.content.orEmpty()
                                 if ((addr.startsWith("https://", ignoreCase = true) ||
                                         addr.startsWith("tls://", ignoreCase = true)) &&
                                     !srv.containsKey("domain_resolver")

@@ -1,5 +1,6 @@
 package com.serenity.vpn.vpn.plugin
 
+import com.serenity.vpn.core.util.AtomicFiles
 import hev.htproxy.TProxyService
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -42,7 +43,7 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
         )
     }
 
-    /** Writes `hev-socks5-tunnel.yaml` into [filesDir] and starts the native tunnel with [tunFd]. */
+    /** Writes `hev-socks5-tunnel.yaml` atomically into [filesDir] and starts the native tunnel with [tunFd]. */
     fun startForVpn(
         filesDir: File,
         tunFd: Int,
@@ -50,19 +51,16 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
         mtu: Int = 1400,
         ipv6Address: String? = null,
     ): Result<Unit> = runCatching {
-        filesDir.mkdirs()
+        if (!filesDir.isDirectory && !filesDir.mkdirs()) {
+            error("failed to create config directory: ${filesDir.absolutePath}")
+        }
         val cfgFile = File(filesDir, "hev-socks5-tunnel.yaml")
-        val tmpFile = File(filesDir, "hev-socks5-tunnel.yaml.tmp")
         val yaml = buildYamlConfig(
             socks5Port = socks5Port,
             mtu = mtu,
             ipv6Address = ipv6Address,
         )
-        tmpFile.writeText(yaml, Charsets.UTF_8)
-        if (!tmpFile.renameTo(cfgFile)) {
-            cfgFile.writeText(yaml, Charsets.UTF_8)
-            runCatching { tmpFile.delete() }
-        }
+        AtomicFiles.writeTextOrThrow(yaml, cfgFile)
         startWithFd(cfgFile.absolutePath, tunFd).getOrThrow()
     }
 
@@ -76,7 +74,9 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
         }
         val file = File(configPath)
         if (!file.isFile) {
-            return@synchronized Result.failure(IllegalArgumentException("hev-socks5-tunnel config file missing: $configPath"))
+            return@synchronized Result.failure(
+                IllegalArgumentException("hev-socks5-tunnel config file missing: $configPath"),
+            )
         }
         runCatching {
             if (running.get() || TProxyService.TProxyIsRunning()) {
@@ -128,6 +128,11 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
     companion object {
         const val BACKEND_ID = "hev-socks5-tunnel"
         const val DEFAULT_SOCKS5_PORT = 10808
+        private const val MIN_TASK_STACK_SIZE = 16384
+        private const val MAX_TASK_STACK_SIZE = 524288
+
+        private fun isSafeYamlScalar(value: String): Boolean =
+            value.isNotBlank() && value.none { it == '\n' || it == '\r' || it == '\'' || it == '"' }
 
         /**
          * Builds the YAML configuration file expected by `libhev-socks5-tunnel.so`
@@ -143,16 +148,12 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
             taskStackSize: Int = 81920,
         ): String {
             require(socks5Port in 1..65535) { "invalid socks5 port: $socks5Port" }
-            require(socks5Address.none { it == '\n' || it == '\r' || it == '\'' || it == '"' }) {
-                "invalid socks5 address"
-            }
-            require(logLevel.none { it == '\n' || it == '\r' || it == '\'' || it == '"' }) {
-                "invalid log level"
-            }
-            require(ipv6Address == null || ipv6Address.none { it == '\n' || it == '\r' || it == '\'' || it == '"' }) {
-                "invalid ipv6 address"
-            }
+            require(isSafeYamlScalar(socks5Address)) { "invalid socks5 address" }
+            require(isSafeYamlScalar(ipv4Address)) { "invalid ipv4 address" }
+            require(isSafeYamlScalar(logLevel)) { "invalid log level" }
+            require(ipv6Address == null || isSafeYamlScalar(ipv6Address)) { "invalid ipv6 address" }
             val safeMtu = mtu.coerceIn(1280, 9000)
+            val safeStackSize = taskStackSize.coerceIn(MIN_TASK_STACK_SIZE, MAX_TASK_STACK_SIZE)
             return buildString {
                 appendLine("tunnel:")
                 appendLine("  mtu: $safeMtu")
@@ -165,7 +166,7 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
                 appendLine("  address: $socks5Address")
                 appendLine("  udp: 'udp'")
                 appendLine("misc:")
-                appendLine("  task-stack-size: $taskStackSize")
+                appendLine("  task-stack-size: $safeStackSize")
                 appendLine("  log-level: $logLevel")
             }
         }

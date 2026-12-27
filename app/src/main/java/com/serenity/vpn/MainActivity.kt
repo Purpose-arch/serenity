@@ -156,11 +156,12 @@ class MainActivity : ComponentActivity() {
 
         // Honor auto-connect on launch once per process lifetime when permission is granted and nodes exist
         val initialSnap = stateHolder.snapshot.value
+        val vpnPrepared = runCatching { VpnService.prepare(this) == null }.getOrDefault(false)
         if (app.tryClaimAutoConnect() &&
             initialSnap.settings.autoConnectOnLaunch &&
             initialSnap.nodes.isNotEmpty() &&
             stateHolder.vpnState.value == VpnState.DISCONNECTED &&
-            VpnService.prepare(this) == null
+            vpnPrepared
         ) {
             stateHolder.startVpnService()
         }
@@ -235,6 +236,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var unregisterShizuku: (() -> Unit)? = null
+
     override fun onStart() {
         super.onStart()
         networkMonitor.start()
@@ -249,6 +252,33 @@ class MainActivity : ComponentActivity() {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        unregisterShizuku = com.serenity.vpn.vpn.privileged.ShizukuHelper.registerListeners(
+            onBinderChanged = { maybeApplyShizukuStability(force = false) },
+            onPermissionResult = { _, grantResult ->
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    maybeApplyShizukuStability(force = true)
+                }
+            },
+        )
+        maybeApplyShizukuStability(force = false)
+    }
+
+    private fun maybeApplyShizukuStability(force: Boolean) {
+        val appContext = applicationContext
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val res = com.serenity.vpn.vpn.privileged.ShizukuHelper.applyStabilityIfNeeded(
+                context = appContext,
+                force = force,
+            )
+            res.fold(
+                onSuccess = { applied ->
+                    if (applied) stateHolder.lifecycleLog.record("shizuku_auto_protect", "ok")
+                },
+                onFailure = { e ->
+                    stateHolder.lifecycleLog.record("shizuku_auto_protect", e.message.orEmpty())
+                },
+            )
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -264,6 +294,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        unregisterShizuku?.invoke()
+        unregisterShizuku = null
         networkMonitor.stop()
         runCatching { unregisterReceiver(vpnStateReceiver) }
         super.onStop()
@@ -289,9 +321,11 @@ class MainActivity : ComponentActivity() {
         if (stateHolder.snapshot.value.nodes.isEmpty()) {
             return false
         }
-        val prepare = VpnService.prepare(this)
+        val prepare = runCatching { VpnService.prepare(this) }.getOrElse {
+            return false
+        }
         if (prepare != null) {
-            vpnPermissionLauncher.launch(prepare)
+            runCatching { vpnPermissionLauncher.launch(prepare) }.onFailure { return false }
         } else {
             stateHolder.startVpnService()
         }
@@ -395,6 +429,9 @@ private fun SerenityRoot(
         label = "RootHomeAccentColor",
     )
 
+    val activeNodeLabel = remember(snapshot, liveLatencies, networkKind, coreSelectedNodeId) {
+        stateHolder.activeNodeLabel(snapshot, liveLatencies, currentNodeId = coreSelectedNodeId)
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -472,7 +509,7 @@ private fun SerenityRoot(
                                     )
                                 },
                                 isActiveTab = isSelected,
-                                activeNodeLabel = stateHolder.activeNodeLabel(snapshot, liveLatencies, currentNodeId = coreSelectedNodeId),
+                                activeNodeLabel = activeNodeLabel,
                                 activeNode = activeNode,
                                 displaySettings = snapshot.settings.display,
                                 routeMode = snapshot.settings.routeMode,

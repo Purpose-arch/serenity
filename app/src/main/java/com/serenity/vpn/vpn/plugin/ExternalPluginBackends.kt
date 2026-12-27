@@ -1,8 +1,10 @@
 package com.serenity.vpn.vpn.plugin
 
 import android.content.Context
+import android.os.Build
 import java.io.File
 import java.util.Locale
+import java.util.zip.ZipFile
 
 /**
  * External plugin-core descriptors following the strict single-active-core `PluginContract` (`P2-02`).
@@ -66,17 +68,45 @@ object ExternalPluginCatalog {
 
     /**
      * Checks whether [descriptor]'s native library is bundled in `nativeLibraryDir`
-     * or any of its candidate Android plugin packages is installed.
+     * or inside the APK splits (for `extractNativeLibs=false`), or any candidate
+     * Android plugin package is installed.
      */
     fun isInstalled(context: Context, descriptor: CorePluginDescriptor): Boolean {
         val libName = descriptor.nativeLibName
         if (!libName.isNullOrBlank()) {
-            val nativeDir = context.applicationInfo?.nativeLibraryDir
+            val appInfo = context.applicationInfo
+            val nativeDir = appInfo?.nativeLibraryDir
             if (!nativeDir.isNullOrBlank() && File(nativeDir, libName).isFile) {
+                return true
+            }
+            if (appInfo != null && hasNativeLibInApks(appInfo.sourceDir, appInfo.splitSourceDirs, libName)) {
                 return true
             }
         }
         return findInstalledVersion(context, descriptor) != null
+    }
+
+    private fun hasNativeLibInApks(
+        sourceDir: String?,
+        splitDirs: Array<String>?,
+        libName: String,
+    ): Boolean {
+        val apkPaths = buildList {
+            if (!sourceDir.isNullOrBlank()) add(sourceDir)
+            splitDirs?.forEach { if (!it.isNullOrBlank()) add(it) }
+        }
+        val abis = Build.SUPPORTED_ABIS.orEmpty()
+        for (apk in apkPaths) {
+            val file = File(apk)
+            if (!file.isFile) continue
+            val found = runCatching {
+                ZipFile(file).use { zip ->
+                    abis.any { abi -> zip.getEntry("lib/$abi/$libName") != null }
+                }
+            }.getOrDefault(false)
+            if (found) return true
+        }
+        return false
     }
 
     /** Returns the installed companion plugin APK `versionName`, or `null` if not installed. */

@@ -423,7 +423,7 @@ class SereneVpnService : VpnService() {
         val shouldRestart = VpnKeepAlive.isDesiredConnected(this) && !crashBreaker.isTripped()
         vpnExecutor.shutdown()
         runCatching { vpnExecutor.awaitTermination(2_500L, TimeUnit.MILLISECONDS) }
-        if (isRunning && coreBridgeLazy.isInitialized()) stopTunnel(broadcast = true)
+        if (isRunning || hevActive || tunInterface != null) stopTunnel(broadcast = true)
         if (coreBridgeLazy.isInitialized()) (coreBridge as? LibboxVpnCoreBridge)?.destroy()
         if (shouldRestart) VpnKeepAlive.scheduleQuickRestart(this, delayMs = 2_000L)
         super.onDestroy()
@@ -543,6 +543,8 @@ class SereneVpnService : VpnService() {
     private fun stopTunnel(broadcast: Boolean) {
         isRunning = false
         connectedSinceMs = 0L
+        lastNetworkHandle.set(-1L)
+        lastPingCheckElapsedMs = 0L
         if (hevActive) {
             runCatching { hevBridge.stop() }.onFailure { Log.w(LOG_TAG, "hevBridge.stop failed: ${it.message}") }
             hevActive = false

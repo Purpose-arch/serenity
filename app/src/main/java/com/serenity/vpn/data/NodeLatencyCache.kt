@@ -60,15 +60,22 @@ class NodeLatencyCache(
 
     fun updateAll(newDelays: Map<String, Int>) {
         if (newDelays.isEmpty()) return
+        val hasChange = newDelays.any { (id, ms) -> ms > 0 && _latencies.value[id] != ms }
+        if (!hasChange) return
         val positive = newDelays.filterValues { it > 0 }
         if (positive.isEmpty()) return
         var changed = false
         var snapshot: Map<String, Int> = emptyMap()
         _latencies.update { current ->
-            val next = current + positive
-            changed = next != current
-            snapshot = next
-            if (changed) next else current
+            if (positive.all { (id, ms) -> current[id] == ms }) {
+                changed = false
+                current
+            } else {
+                val next = current + positive
+                changed = true
+                snapshot = next
+                next
+            }
         }
         if (changed) {
             persistQueue.trySend(snapshot)

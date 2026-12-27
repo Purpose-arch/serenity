@@ -47,6 +47,7 @@ object SingBoxConfigGenerator {
     fun resolveOutboundTags(
         allNodes: List<Node>,
         activeGroupTag: String,
+        extraReservedTags: Set<String> = emptySet(),
     ): Map<String, String> {
         val uniqueNodes = allNodes
             .filter { it.protocol in SUPPORTED_OUTBOUND_PROTOCOLS }
@@ -57,11 +58,15 @@ object SingBoxConfigGenerator {
             "block",
             "dns",
             "tun-in",
+            "hev-socks-in",
+            "lan-socks-in",
             "remote-dns",
             "local-dns",
             "fakeip",
             activeGroupTag,
-        )
+        ).apply {
+            extraReservedTags.filter { it.isNotBlank() }.forEach(::add)
+        }
         val tagMap = LinkedHashMap<String, String>(uniqueNodes.size)
         val usedTags = HashSet<String>(reservedTags)
         for (node in uniqueNodes) {
@@ -143,6 +148,16 @@ object SingBoxConfigGenerator {
         val uniqueGroupTags = orderedGroupCandidates
             .mapNotNull { tagMap[it.nodeId] }
             .distinct()
+        val emittedOutboundTags = buildSet {
+            add("proxy")
+            add("direct")
+            if (uniqueGroupTags.isNotEmpty()) add(activeGroupTag)
+            addAll(tagMap.values)
+        }
+        // Only apply detour when a matching outbound actually exists in this config to avoid
+        // sing-box rejecting startup with "detour outbound not found".
+        val effectiveDetourTag = groupDetourTag
+            ?.takeIf { it.isNotBlank() && it != activeGroupTag && it != "proxy" && it in emittedOutboundTags }
         val safeMtu = settings.tunMtu.coerceIn(1280, 1500)
         val useFakeIp = settings.fakeIpEnabled && settings.routeMode != RouteMode.DIRECT
         val hasBlockedGeoip = localRulesDir.isNotBlank() &&
@@ -234,13 +249,14 @@ object SingBoxConfigGenerator {
                 }
 
                 uniqueNodes.forEach { node ->
+                    val resolvedTag = tagMap[node.nodeId] ?: node.tag
                     addJsonObject {
                         writeNodeOutbound(
                             node = node,
-                            outboundTag = tagMap[node.nodeId] ?: node.tag,
+                            outboundTag = resolvedTag,
                             tlsFragment = settings.tlsFragmentEnabled,
                             useSingBox115TlsFragment = useSingBox115TlsFragment,
-                            detourTag = groupDetourTag,
+                            detourTag = effectiveDetourTag?.takeIf { it != resolvedTag },
                         )
                     }
                 }

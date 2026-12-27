@@ -591,17 +591,27 @@ class SingBoxConfigGeneratorTest {
         val cyclicDetour = SingBoxConfigGenerator.resolveGroupDetourTag(exit, listOf(cyclicBridge, exit))
         assertTrue(cyclicDetour == null)
 
-        val nodes = listOf(
-            Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.invalid", 443),
-        )
+        val exitNode = Node("n1", "s1", "de1", "DE", NodeProtocol.TROJAN, "", "de.invalid", 443)
+        val bridgeNode = Node("n2", "s1", "grp_bridge", "Bridge", NodeProtocol.TROJAN, "", "br.invalid", 443)
         val json = SingBoxConfigGenerator.generate(
             settings = AppSettings(),
             activeGroupTag = "grp_exit",
-            activeGroupNodes = nodes,
-            allNodes = nodes,
+            activeGroupNodes = listOf(exitNode),
+            allNodes = listOf(exitNode, bridgeNode),
             localRulesDir = "",
             groupDetourTag = validDetour,
         )
         assertTrue(json.contains("\"detour\":\"grp_bridge\""))
+
+        // Omit detour when target outbound is absent from the generated config.
+        val missingTargetJson = SingBoxConfigGenerator.generate(
+            settings = AppSettings(),
+            activeGroupTag = "grp_exit",
+            activeGroupNodes = listOf(exitNode),
+            allNodes = listOf(exitNode),
+            localRulesDir = "",
+            groupDetourTag = validDetour,
+        )
+        assertFalse(missingTargetJson.contains("\"detour\":\"grp_bridge\""))
     }
 }

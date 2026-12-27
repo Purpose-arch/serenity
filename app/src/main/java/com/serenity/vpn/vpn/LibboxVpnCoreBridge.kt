@@ -59,6 +59,7 @@ class LibboxVpnCoreBridge(
 
     private val lock = Any()
     private val tunLock = Any()
+
     @Volatile
     private var controlThread: Thread? = null
     private val controlExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -83,14 +84,21 @@ class LibboxVpnCoreBridge(
     private val lastScreenOffElapsedMs = AtomicLong(0L)
     private var tunPfd: ParcelFileDescriptor? = null
     private val interfaceLock = Any()
+
     @Volatile
     private var interfaceCallback: ConnectivityManager.NetworkCallback? = null
 
     @Volatile
     private var currentInterfaceListener: InterfaceUpdateListener? = null
 
-    @Volatile
-    private var lastInterfaceName: String? = null
+    private data class InterfaceSnapshot(
+        val name: String,
+        val index: Int,
+        val expensive: Boolean,
+        val constrained: Boolean,
+    )
+
+    private var lastInterfaceSnapshot: InterfaceSnapshot? = null
 
     private fun ensureLibboxSetup() {
         if (libboxInitialized) return
@@ -125,9 +133,19 @@ class LibboxVpnCoreBridge(
         val server: CommandServer
         val overrides: OverrideOptions
         synchronized(lock) {
-            server = commandServer ?: Libbox.newCommandServer(this, this).also {
-                it.start()
-                commandServer = it
+            val existing = commandServer
+            if (existing != null) {
+                server = existing
+            } else {
+                val created = Libbox.newCommandServer(this, this)
+                try {
+                    created.start()
+                } catch (t: Throwable) {
+                    runCatching { created.close() }
+                    throw t
+                }
+                commandServer = created
+                server = created
             }
             val excluded = buildExcludedPackageList()
             overrides = OverrideOptions().apply {
@@ -140,25 +158,31 @@ class LibboxVpnCoreBridge(
         try {
             logSanitizedOutboundSummary(LOG_TAG, configJson)
             server.startOrReloadService(configJson, overrides)
-            synchronized(lock) {
+            val staleClient = synchronized(lock) {
                 if (commandServer === server) {
                     startLogStreamLocked()
+                } else {
+                    null
                 }
             }
+            disconnectClientAsync(staleClient)
         } catch (t: Throwable) {
             if (t is Error) throw t
             Log.e(LOG_TAG, "startOrReloadService failed: ${t.message}", t)
-            synchronized(lock) {
+            val staleClient = synchronized(lock) {
                 if (commandServer === server) {
-                    resetLocked()
+                    resetLocked().second
+                } else {
+                    null
                 }
             }
+            disconnectClientAsync(staleClient)
             throw t
         }
     }
 
-    private fun startLogStreamLocked() {
-        stopLogStreamLocked()
+    private fun startLogStreamLocked(): CommandClient? {
+        val stale = takeLogStreamLocked()
         val gen = logGeneration.incrementAndGet()
         val options = CommandClientOptions().apply {
             addCommand(Libbox.CommandLog)
@@ -171,13 +195,24 @@ class LibboxVpnCoreBridge(
             runCatching { client.connect() }
                 .onFailure { Log.w(LOG_TAG, "log stream connect failed: ${it.message}") }
         }
+        return stale
     }
 
-    private fun stopLogStreamLocked() {
+    private fun takeLogStreamLocked(): CommandClient? {
         logGeneration.incrementAndGet()
         val client = logClient
         logClient = null
-        if (client != null) {
+        return client
+    }
+
+    private fun disconnectClientAsync(client: CommandClient?) {
+        if (client == null) return
+        if (logExecutor.isShutdown) {
+            runCatching { client.disconnect() }
+                .onFailure { Log.w(LOG_TAG, "log stream disconnect failed: ${it.message}") }
+            return
+        }
+        executeSafely(logExecutor) {
             runCatching { client.disconnect() }
                 .onFailure { Log.w(LOG_TAG, "log stream disconnect failed: ${it.message}") }
         }
@@ -187,9 +222,10 @@ class LibboxVpnCoreBridge(
         LibboxCommandHelper.selectOutbound(groupTag, outboundTag)
 
     override fun stop() {
-        val closeFuture = synchronized(lock) {
+        val (closeFuture, staleClient) = synchronized(lock) {
             resetLocked(returnFuture = true)
         }
+        disconnectClientAsync(staleClient)
         // Wait briefly for Go/libbox closeService() + close() so a rapid reconnect never races the old server.
         if (closeFuture != null) {
             runCatching { closeFuture.get(3_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
@@ -197,11 +233,13 @@ class LibboxVpnCoreBridge(
         }
     }
 
-    private fun resetLocked(returnFuture: Boolean = false): java.util.concurrent.Future<*>? {
+    private fun resetLocked(returnFuture: Boolean = false): Pair<java.util.concurrent.Future<*>?, CommandClient?> {
         currentInterfaceListener = null
         unregisterDefaultInterfaceMonitor()
-        lastInterfaceName = null
-        stopLogStreamLocked()
+        synchronized(interfaceLock) {
+            lastInterfaceSnapshot = null
+        }
+        val staleClient = takeLogStreamLocked()
         val server = commandServer
         commandServer = null
         val pfd: ParcelFileDescriptor?
@@ -212,7 +250,7 @@ class LibboxVpnCoreBridge(
         // Close TUN fd immediately so Android removes the VPN interface without blocking Main Thread.
         runCatching { pfd?.close() }
             .onFailure { Log.w(LOG_TAG, "tunPfd close failed: ${it.message}") }
-        if (server == null) return null
+        if (server == null) return null to staleClient
         val task = Runnable {
             runCatching { server.closeService() }
                 .onFailure { Log.w(LOG_TAG, "closeService failed: ${it.message}") }
@@ -222,14 +260,15 @@ class LibboxVpnCoreBridge(
         if (controlExecutor.isShutdown || Thread.currentThread() === controlThread) {
             // Avoid self-deadlock when stop() is triggered from controlExecutor (e.g. serviceStop()).
             task.run()
-            return null
+            return null to staleClient
         }
-        return runCatching {
+        val future = runCatching {
             if (returnFuture) controlExecutor.submit(task) else { controlExecutor.execute(task); null }
         }.getOrElse {
             task.run()
             null
         }
+        return future to staleClient
     }
 
     private fun executeSafely(executor: java.util.concurrent.ExecutorService, block: () -> Unit) {
@@ -261,7 +300,7 @@ class LibboxVpnCoreBridge(
                     .onFailure { Log.w(LOG_TAG, "wakeNow failed: ${it.message}") }
                 val offAt = lastScreenOffElapsedMs.getAndSet(0L)
                 // Avoid tearing down live TCP sockets on brief (<15s) screen unlocks (Android 16/HyperOS Doze mitigation).
-                if (offAt > 0L && now - offAt >= SCREEN_OFF_REBIND_THRESHOLD_MS) {
+                if (offAt in 1 until now && now - offAt >= SCREEN_OFF_REBIND_THRESHOLD_MS) {
                     runCatching { server.rebindStaleEndpoints() }
                         .onFailure { Log.w(LOG_TAG, "rebindStaleEndpoints failed: ${it.message}") }
                 }
@@ -309,8 +348,9 @@ class LibboxVpnCoreBridge(
         val inet4 = options.inet4Address
         while (inet4 != null && inet4.hasNext()) {
             val p = inet4.next()
-            builder.addAddress(p.address(), p.prefix())
-            runCatching { InetAddress.getByName(p.address()) }.getOrNull()?.let(addedAddresses::add)
+            if (runCatching { builder.addAddress(p.address(), p.prefix()) }.isSuccess) {
+                runCatching { InetAddress.getByName(p.address()) }.getOrNull()?.let(addedAddresses::add)
+            }
         }
         var hasIpv6Address = false
         val inet6 = options.inet6Address
@@ -451,7 +491,9 @@ class LibboxVpnCoreBridge(
 
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         currentInterfaceListener = listener
-        lastInterfaceName = null
+        synchronized(interfaceLock) {
+            lastInterfaceSnapshot = null
+        }
         val cm = connectivityManager ?: return
         unregisterDefaultInterfaceMonitor()
         runCatching {
@@ -495,9 +537,10 @@ class LibboxVpnCoreBridge(
         network: Network?,
     ) {
         if (network == null) {
+            val emptySnap = InterfaceSnapshot("", -1, false, false)
             val changed = synchronized(interfaceLock) {
-                if (lastInterfaceName == "") false else {
-                    lastInterfaceName = ""
+                if (lastInterfaceSnapshot == emptySnap) false else {
+                    lastInterfaceSnapshot = emptySnap
                     true
                 }
             }
@@ -512,13 +555,6 @@ class LibboxVpnCoreBridge(
         val linkProps = runCatching { cm.getLinkProperties(network) }.getOrNull()
         val ifName = linkProps?.interfaceName.orEmpty()
         if (ifName.startsWith("tun")) return
-        val prevIfName = synchronized(interfaceLock) {
-            val prev = lastInterfaceName
-            if (ifName == prev) return
-            lastInterfaceName = ifName
-            prev
-        }
-        runCatching { vpnService.setUnderlyingNetworks(arrayOf(network)) }
         val ifIndex = if (ifName.isNotEmpty()) {
             runCatching { JavaNetworkInterface.getByName(ifName)?.index ?: -1 }.getOrDefault(-1)
         } else {
@@ -526,9 +562,17 @@ class LibboxVpnCoreBridge(
         }
         val expensive = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
         val constrained = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED) == false
+        val snapshot = InterfaceSnapshot(ifName, ifIndex, expensive, constrained)
+        val prevSnapshot = synchronized(interfaceLock) {
+            val prev = lastInterfaceSnapshot
+            if (snapshot == prev) return
+            lastInterfaceSnapshot = snapshot
+            prev
+        }
+        runCatching { vpnService.setUnderlyingNetworks(arrayOf(network)) }
         Log.i(LOG_TAG, "defaultInterface=$ifName index=$ifIndex expensive=$expensive constrained=$constrained")
         listener.updateDefaultInterface(ifName, ifIndex, expensive, constrained)
-        if (!prevIfName.isNullOrEmpty() && prevIfName != ifName) {
+        if (prevSnapshot != null && prevSnapshot.name.isNotEmpty() && prevSnapshot.name != ifName) {
             // Drop sockets still bound to the previous interface (e.g. wlan0 -> rmnet_data1).
             onNetworkChanged()
         }
@@ -548,7 +592,9 @@ class LibboxVpnCoreBridge(
         if (currentInterfaceListener === listener) {
             currentInterfaceListener = null
         }
-        lastInterfaceName = null
+        synchronized(interfaceLock) {
+            lastInterfaceSnapshot = null
+        }
         unregisterDefaultInterfaceMonitor()
     }
 

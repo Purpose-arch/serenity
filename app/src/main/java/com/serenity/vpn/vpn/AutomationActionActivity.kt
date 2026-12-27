@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
+import android.util.Log
 import com.serenity.vpn.SerenityApp
 
 /**
@@ -35,18 +36,28 @@ class AutomationActionActivity : Activity() {
     }
 
     private fun startIfPrepared(stateHolder: com.serenity.vpn.ui.state.SerenityStateHolder) {
-        if (VpnService.prepare(this) == null) {
+        if (!VpnConfigHelper.hasValidConfigOrNodes(this)) {
+            Log.i(LOG_TAG, "skipping automation start: no valid config or nodes")
+            return
+        }
+        val prepareIntent = runCatching { VpnService.prepare(this) }
+            .onFailure { Log.w(LOG_TAG, "VpnService.prepare failed: ${it.message}") }
+            .getOrNull()
+        if (prepareIntent == null) {
             stateHolder.startVpnService()
         } else {
-            startActivity(
-                Intent(this, VpnPermissionActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                },
-            )
+            runCatching {
+                startActivity(
+                    Intent(this, VpnPermissionActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+            }.onFailure { Log.w(LOG_TAG, "startActivity(VpnPermissionActivity) failed: ${it.message}") }
         }
     }
 
     companion object {
+        private const val LOG_TAG = "AutomationAction"
         const val ACTION_CONNECT = "com.serenity.vpn.action.CONNECT"
         const val ACTION_DISCONNECT = "com.serenity.vpn.action.DISCONNECT"
         const val ACTION_TOGGLE = "com.serenity.vpn.action.TOGGLE"

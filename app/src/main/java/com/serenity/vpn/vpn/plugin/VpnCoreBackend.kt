@@ -33,7 +33,13 @@ class CoreBackendRegistry(
 
     fun register(backend: VpnCoreBackend) {
         synchronized(lock) {
-            registered[backend.descriptor.id] = backend
+            val id = backend.descriptor.id
+            if (activeId == id && registered[id] !== backend) {
+                val previous = registered[id]
+                previous?.stop()
+                activeId = null
+            }
+            registered[id] = backend
         }
     }
 

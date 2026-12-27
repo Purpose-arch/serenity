@@ -29,13 +29,6 @@ if [[ ! -f "app/build.gradle.kts" ]]; then
   exit 1
 fi
 
-# 0. Проверка чистого git status
-if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
-  echo "Ошибка: рабочее дерево содержит незакоммиченные изменения. Сначала закоммитьте или спрячьте их."
-  git status -s
-  exit 1
-fi
-
 # 1. Читаем текущие versionCode и versionName из app/build.gradle.kts
 CUR_CODE=$(grep -E '^\s*versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
 CUR_NAME=$(grep -E '^\s*versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
@@ -125,11 +118,13 @@ if [[ -n "$BAD" ]]; then
   exit 1
 fi
 
-# 3.1. Проверка, что секреты и кэш сборки не попали в индекс git
+# 3.1. Проверка, что секреты и кэш сборки не попали в индекс git (включая новые неотслеживаемые файлы)
 TRACKED_KS=$(git ls-files '*.jks' '*.keystore' 'keystore.properties' '*.b64' 'app/.cxx' 'app/.cxx/*' '.cxx' '.cxx/*' 'dist/*' '*.apk')
-if [[ -n "$TRACKED_KS" ]]; then
-  echo "Ошибка: секретный файл ключей или кэш сборки отслеживается в git:"
-  echo "$TRACKED_KS"
+UNTRACKED_KS=$(git ls-files --others --exclude-standard '*.jks' '*.keystore' 'keystore.properties' '*.b64' 'app/.cxx' 'app/.cxx/*' '.cxx' '.cxx/*' 'dist/*' '*.apk')
+if [[ -n "$TRACKED_KS" || -n "$UNTRACKED_KS" ]]; then
+  echo "Ошибка: секретный файл ключей или кэш сборки не должен попадать в git:"
+  echo "${TRACKED_KS}"
+  echo "${UNTRACKED_KS}"
   exit 1
 fi
 
@@ -140,11 +135,20 @@ fi
 echo "Запускаю unit-тесты..."
 ./gradlew :app:testDebugUnitTest --no-daemon
 
-# 4. Явный git add, коммит, тег и push
-git add app/build.gradle.kts
-if [[ -f "CHANGELOG.md" ]] && ! git diff --quiet CHANGELOG.md; then
-  git add CHANGELOG.md
+# 4. Автоматически добавляем все изменения, коммитим, ставим тег и пушим
+if [[ -n "$(git status --porcelain)" ]]; then
+  echo "Индексирую изменения для коммита..."
+  git add -A
+  # Повторная проверка индекса после git add -A
+  STAGED_KS=$(git diff --cached --name-only -- '*.jks' '*.keystore' 'keystore.properties' '*.b64' 'app/.cxx' 'app/.cxx/*' '.cxx' '.cxx/*' 'dist/*' '*.apk')
+  if [[ -n "$STAGED_KS" ]]; then
+    git reset --quiet
+    echo "Ошибка: в индекс попали запрещённые файлы:"
+    echo "$STAGED_KS"
+    exit 1
+  fi
 fi
+
 git commit -m "${MESSAGE} (${TAG})"
 COMMITTED=1
 git tag -a "$TAG" -m "${TAG}: ${MESSAGE}"

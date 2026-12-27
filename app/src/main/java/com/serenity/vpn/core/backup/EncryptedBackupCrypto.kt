@@ -19,6 +19,7 @@ object EncryptedBackupCrypto {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
+    private const val TAG_BYTES = TAG_BITS / 8
     private const val KEY_BITS = 256
     private const val ITERATIONS = 100_000
     private val secureRandom = SecureRandom()
@@ -47,6 +48,9 @@ object EncryptedBackupCrypto {
         val salt = decoder.decode(parts[1])
         val iv = decoder.decode(parts[2])
         val ciphertext = decoder.decode(parts[3])
+        require(salt.size == SALT_BYTES) { "invalid backup salt length" }
+        require(iv.size == IV_BYTES) { "invalid backup iv length" }
+        require(ciphertext.size >= TAG_BYTES) { "invalid backup ciphertext length" }
         val key = deriveKey(password, salt)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
@@ -58,6 +62,10 @@ object EncryptedBackupCrypto {
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
         val bytes = factory.generateSecret(spec).encoded
         spec.clearPassword()
-        return SecretKeySpec(bytes, "AES")
+        return try {
+            SecretKeySpec(bytes, "AES")
+        } finally {
+            bytes.fill(0)
+        }
     }
 }

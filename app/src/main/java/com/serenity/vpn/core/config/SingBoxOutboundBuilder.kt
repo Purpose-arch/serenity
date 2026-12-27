@@ -42,6 +42,12 @@ internal object SingBoxOutboundBuilder {
     private val XHTTP_MODES = setOf("auto", "packet-up", "stream-up", "stream-one")
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
+    private fun normalizeTransportPath(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return if (trimmed.startsWith("/")) trimmed else "/$trimmed"
+    }
+
     fun JsonObjectBuilder.writeNodeOutbound(
         node: Node,
         outboundTag: String = node.tag,
@@ -73,7 +79,7 @@ internal object SingBoxOutboundBuilder {
         when (node.protocol) {
             NodeProtocol.VLESS -> {
                 if (auth.isNotBlank()) put("uuid", auth)
-                val isRawTcp = netType.isEmpty() || netType == "tcp"
+                val isRawTcp = netType.isEmpty() || netType == "tcp" || netType == "raw"
                 if (isRawTcp) {
                     p["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
                 }
@@ -93,7 +99,7 @@ internal object SingBoxOutboundBuilder {
             NodeProtocol.VMESS -> {
                 if (auth.isNotBlank()) put("uuid", auth)
                 put("security", p["scy"].orEmpty().ifBlank { "auto" })
-                p["aid"]?.toIntOrNull()?.let { put("alter_id", it) }
+                p["aid"]?.toIntOrNull()?.let { put("alter_id", it.coerceAtLeast(0)) }
                 writeTlsIfNeeded(
                     p = p,
                     sni = sni,
@@ -157,7 +163,10 @@ internal object SingBoxOutboundBuilder {
                     put("method", decoded.substring(0, sep))
                     put("password", decoded.substring(sep + 1))
                 } else if (decoded.isNotBlank()) {
-                    put("password", decoded)
+                    p["method"]?.takeIf { it.isNotBlank() }?.let { method ->
+                        put("method", method)
+                        put("password", decoded)
+                    }
                 }
                 val pluginRaw = p["plugin"].orEmpty().trim()
                 if (pluginRaw.isNotEmpty()) {
@@ -367,9 +376,9 @@ internal object SingBoxOutboundBuilder {
         p: Map<String, String>,
         netType: String,
     ) {
-        val path = p["path"].orEmpty()
+        val path = normalizeTransportPath(p["path"].orEmpty())
         val host = p["host"].orEmpty()
-        val serviceName = p["serviceName"].orEmpty()
+        val serviceName = p["serviceName"].orEmpty().ifBlank { p["path"].orEmpty().trimStart('/') }
         when (netType) {
             "xhttp", "splithttp" -> putJsonObject("transport") {
                 put("type", "xhttp")
@@ -409,7 +418,7 @@ internal object SingBoxOutboundBuilder {
                     putJsonArray("host") { add(host) }
                 }
             }
-            "tcp", "" -> {
+            "tcp", "raw", "" -> {
                 if (p["headerType"].equals("http", ignoreCase = true)) {
                     putJsonObject("transport") {
                         put("type", "http")

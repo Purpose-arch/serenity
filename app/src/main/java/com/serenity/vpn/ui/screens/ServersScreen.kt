@@ -189,6 +189,13 @@ fun ServersScreen(
     // triggering a placement-spring storm across dozens of rows on every partial emit.
     // Once the sweep completes, the list sorts and glides smoothly in one clean wave.
     var frozenOrderIds by remember { mutableStateOf<List<String>?>(null) }
+    val frozenRankMap = remember(frozenOrderIds) {
+        frozenOrderIds?.let { order ->
+            HashMap<String, Int>(order.size).apply {
+                for (i in order.indices) put(order[i], i)
+            }
+        }
+    }
     val sortedNodes = remember(
         groupNodes,
         if (isTestingLatency) Unit else liveLatencies,
@@ -197,7 +204,7 @@ fun ServersScreen(
         searchQuery,
         sortMode,
         subTitleById,
-        frozenOrderIds,
+        frozenRankMap,
     ) {
         val healthy = groupNodes.filter { node ->
             val ms = if (isTestingLatency) node.latencyMs else (liveLatencies[node.nodeId] ?: node.latencyMs)
@@ -215,10 +222,8 @@ fun ServersScreen(
                     (subTitleById[node.subscriptionId]?.contains(trimmedQuery, ignoreCase = true) == true)
             }
         }
-        val order = frozenOrderIds
-        if (isTestingLatency && order != null) {
-            val rank = order.withIndex().associate { (idx, id) -> id to idx }
-            filtered.sortedBy { rank[it.nodeId] ?: Int.MAX_VALUE }
+        if (isTestingLatency && frozenRankMap != null) {
+            filtered.sortedBy { frozenRankMap[it.nodeId] ?: Int.MAX_VALUE }
         } else {
             when (sortMode) {
                 ServerSortMode.PING -> filtered.sortedBy { node ->
@@ -492,11 +497,16 @@ fun ServersScreen(
         // 12dp slot in one frame after shrinkVertically finishes.
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH)) {
+                val modeAutoLabel = stringResource(R.string.mode_auto).lowercase(Locale.ROOT)
+                val modeManualLabel = stringResource(R.string.mode_manual).lowercase(Locale.ROOT)
+                val modeItems = remember(modeAutoLabel, modeManualLabel) {
+                    listOf(
+                        SelectionMode.AUTO_URLTEST to modeAutoLabel,
+                        SelectionMode.MANUAL to modeManualLabel,
+                    )
+                }
                 SereneLiquidSegmentedControl(
-                    items = listOf(
-                        SelectionMode.AUTO_URLTEST to stringResource(R.string.mode_auto).lowercase(Locale.ROOT),
-                        SelectionMode.MANUAL to stringResource(R.string.mode_manual).lowercase(Locale.ROOT),
-                    ),
+                    items = modeItems,
                     selected = selectionMode,
                     onSelect = onSetSelectionMode,
                     height = SereneTokens.SegmentedHeight,

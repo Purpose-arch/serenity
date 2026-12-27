@@ -6,6 +6,7 @@ import com.serenity.vpn.core.model.GroupKind
 import com.serenity.vpn.core.model.SelectionMode
 import com.serenity.vpn.core.model.Subscription
 import com.serenity.vpn.core.parser.SubscriptionParser
+import com.serenity.vpn.core.util.AtomicFiles
 import com.serenity.vpn.data.SerenitySnapshot
 import com.serenity.vpn.data.SerenityStore
 import com.serenity.vpn.data.SubscriptionFetcher
@@ -13,6 +14,7 @@ import com.serenity.vpn.ui.i18n.localizedFor
 import com.serenity.vpn.vpn.VpnLifecycleLog
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -41,6 +43,7 @@ internal class SubscriptionController(
     private fun loc() = context.localizedFor(store.snapshot.value.settings.language)
 
     private val hwidLock = Any()
+    private val inflightImports = ConcurrentHashMap.newKeySet<String>()
 
     /** Returns a random per-install UUID persisted locally (never reads `Settings.Secure.ANDROID_ID`). */
     private fun getOrCreatePerInstallHwid(): String = synchronized(hwidLock) {
@@ -50,21 +53,14 @@ internal class SubscriptionController(
         }.getOrDefault("")
         if (existing.isNotBlank()) return@synchronized existing
         val generated = UUID.randomUUID().toString()
-        runCatching {
-            context.filesDir.mkdirs()
-            val tmp = File(context.filesDir, "device_hwid.txt.tmp")
-            tmp.writeText(generated, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(generated, Charsets.UTF_8)
-                tmp.delete()
-            }
-        }
+        AtomicFiles.writeTextSafe(generated, file)
         generated
     }
 
     fun importSubscription(titleInput: String, urlOrPayload: String) {
         val trimmed = urlOrPayload.trim()
         if (trimmed.isEmpty()) return
+        if (!inflightImports.add(trimmed)) return
         scope.launch {
             beginBusy()
             try {
@@ -130,13 +126,14 @@ internal class SubscriptionController(
                 )
                 onNodesUpdated()
             } finally {
+                inflightImports.remove(trimmed)
                 endBusy()
             }
         }
     }
 
     fun refreshSubscription(sub: Subscription) {
-        if (sub.url.isBlank()) return
+        if (sub.url.isBlank() || isBusy()) return
         scope.launch {
             beginBusy()
             try {
@@ -232,7 +229,9 @@ internal class SubscriptionController(
                                 return@async null
                             }
                             val ok = res.getOrThrow()
-                            val parsed = SubscriptionParser.parse(ok.body, sub.id, ok.headers)
+                            val parsed = withContext(Dispatchers.Default) {
+                                SubscriptionParser.parse(ok.body, sub.id, ok.headers)
+                            }
                             if (parsed.nodes.isEmpty()) return@async null
                             sub to parsed
                         }

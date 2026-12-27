@@ -1,6 +1,7 @@
 package com.serenity.vpn.data
 
 import androidx.compose.runtime.Immutable
+import com.serenity.vpn.BuildConfig
 import com.serenity.vpn.core.util.runCatchingNonCancelable
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -28,6 +29,7 @@ data class TunnelCheckResult(
 object TunnelHealthChecker {
     private const val TIMEOUT_MS = 5_000
     private const val MAX_RESPONSE_BYTES = 64 * 1024
+    private val USER_AGENT = "Serenity/${BuildConfig.VERSION_NAME} (Android)"
 
     suspend fun check(): TunnelCheckResult = withContext(Dispatchers.IO) {
         fetchIpWhoIs() ?: fetchIpifyFallback() ?: TunnelCheckResult(error = "unreachable")
@@ -53,7 +55,10 @@ object TunnelHealthChecker {
             connectTimeout = TIMEOUT_MS
             readTimeout = TIMEOUT_MS
             requestMethod = "GET"
+            instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("User-Agent", USER_AGENT)
         }
         try {
             if (conn.responseCode !in 200..299) return@runCatchingNonCancelable null
@@ -80,6 +85,10 @@ object TunnelHealthChecker {
             connectTimeout = TIMEOUT_MS
             readTimeout = TIMEOUT_MS
             requestMethod = "GET"
+            instanceFollowRedirects = false
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("User-Agent", USER_AGENT)
         }
         try {
             if (conn.responseCode !in 200..299) return@runCatchingNonCancelable null

@@ -1,9 +1,8 @@
 package com.serenity.vpn.data
 
-import java.util.Locale
-
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -21,6 +20,7 @@ object DynamicTopValidator {
     private const val PROBE_URL = "https://speed.cloudflare.com/__down?bytes=524288"
     private const val MIN_EXPECTED_BYTES = 131_072
     private const val FIRST_WINDOW_BYTES = 131_072
+    private const val MIN_SECOND_WINDOW_BYTES = 65_536
     private const val MAX_PROBE_BYTES = 2 * 1024 * 1024
     private const val MIN_ELITE_KBPS = 1_500 // ~12 Mbps sustained floor
     private const val MAX_DROP_RATIO = 0.45  // second window must stay >= 45% of first window
@@ -50,6 +50,7 @@ object DynamicTopValidator {
                         readTimeout = READ_TIMEOUT_MS
                         instanceFollowRedirects = false
                         setRequestProperty("Cache-Control", "no-store")
+                        setRequestProperty("Accept-Encoding", "identity")
                         setRequestProperty("User-Agent", "Mozilla/5.0")
                     }
                     try {
@@ -101,11 +102,12 @@ object DynamicTopValidator {
                         val totalSec = ((endNs - transferStartNs).coerceAtLeast(1L)) / 1_000_000_000.0
                         val avgKbps = ((totalBytes / 1024.0) / totalSec).toInt().coerceAtLeast(1)
 
-                        val dropDetected = if (firstWindowEndNs > transferStartNs && totalBytes > FIRST_WINDOW_BYTES) {
+                        val remainingBytes = totalBytes - FIRST_WINDOW_BYTES
+                        val dropDetected = if (firstWindowEndNs > transferStartNs && remainingBytes >= MIN_SECOND_WINDOW_BYTES) {
                             val firstSec = ((firstWindowEndNs - transferStartNs).coerceAtLeast(1L)) / 1_000_000_000.0
                             val restSec = ((endNs - firstWindowEndNs).coerceAtLeast(1L)) / 1_000_000_000.0
                             val firstKbps = (FIRST_WINDOW_BYTES / 1024.0) / firstSec
-                            val restKbps = ((totalBytes - FIRST_WINDOW_BYTES) / 1024.0) / restSec
+                            val restKbps = (remainingBytes / 1024.0) / restSec
                             firstKbps > 0 && restKbps < firstKbps * MAX_DROP_RATIO
                         } else {
                             false

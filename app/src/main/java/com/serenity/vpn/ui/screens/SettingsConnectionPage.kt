@@ -470,27 +470,58 @@ internal fun SettingsConnectionPage(
             var shizukuStatus by remember(context) {
                 mutableStateOf(com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context))
             }
+            val protectedOkMsg = stringResource(R.string.settings_shizuku_protected_ok).lowercase(Locale.ROOT)
+            var shizukuNote by remember(context) {
+                mutableStateOf<String?>(
+                    if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.READY &&
+                        com.serenity.vpn.vpn.privileged.ShizukuHelper.isStabilityAppliedRecently(context)
+                    ) {
+                        protectedOkMsg
+                    } else {
+                        null
+                    },
+                )
+            }
             DisposableEffect(lifecycleOwner, context) {
-                val refreshStatus = {
-                    shizukuStatus = com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context)
+                val applyAuto = { force: Boolean ->
+                    scope.launch {
+                        com.serenity.vpn.vpn.privileged.ShizukuHelper.applyStabilityIfNeeded(
+                            context = context,
+                            force = force,
+                        ).fold(
+                            onSuccess = { applied ->
+                                if (applied || com.serenity.vpn.vpn.privileged.ShizukuHelper.isStabilityAppliedRecently(context)) {
+                                    shizukuNote = protectedOkMsg
+                                }
+                            },
+                            onFailure = { e -> shizukuNote = e.message?.lowercase(Locale.ROOT) },
+                        )
+                    }
+                }
+                val refreshStatus = { forceApply: Boolean ->
+                    val next = com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context)
+                    shizukuStatus = next
+                    if (next == com.serenity.vpn.vpn.privileged.ShizukuStatus.READY) {
+                        applyAuto(forceApply)
+                    }
                 }
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
-                        refreshStatus()
+                        refreshStatus(false)
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
                 val unregisterShizuku = com.serenity.vpn.vpn.privileged.ShizukuHelper.registerListeners(
-                    onBinderChanged = { refreshStatus() },
-                    onPermissionResult = { _, _ -> refreshStatus() },
+                    onBinderChanged = { refreshStatus(false) },
+                    onPermissionResult = { _, grantResult ->
+                        refreshStatus(grantResult == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    },
                 )
                 onDispose {
                     unregisterShizuku()
                     lifecycleOwner.lifecycle.removeObserver(observer)
                 }
             }
-            var shizukuNote by remember { mutableStateOf<String?>(null) }
-            val protectedOkMsg = stringResource(R.string.settings_shizuku_protected_ok).lowercase(Locale.ROOT)
             val statusLabel = when (shizukuStatus) {
                 com.serenity.vpn.vpn.privileged.ShizukuStatus.READY -> stringResource(R.string.settings_shizuku_ready)
                 com.serenity.vpn.vpn.privileged.ShizukuStatus.PERMISSION_REQUIRED -> stringResource(R.string.settings_shizuku_perm)
@@ -533,7 +564,10 @@ internal fun SettingsConnectionPage(
                                 active = true,
                                 onClick = {
                                     scope.launch {
-                                        com.serenity.vpn.vpn.privileged.ShizukuHelper.applyBackgroundProtection(context.packageName).fold(
+                                        com.serenity.vpn.vpn.privileged.ShizukuHelper.applyStabilityIfNeeded(
+                                            context = context,
+                                            force = true,
+                                        ).fold(
                                             onSuccess = { shizukuNote = protectedOkMsg },
                                             onFailure = { e -> shizukuNote = e.message?.lowercase(Locale.ROOT) },
                                         )

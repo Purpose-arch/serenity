@@ -86,6 +86,7 @@ class SerenityStateHolder(
 
     private var latencyJob: Job? = null
     private var networkRuleSwitchJob: Job? = null
+    @Volatile
     private var startVpnJob: Job? = null
     private var rulesRefreshJob: Job? = null
     private var tunnelRestartJob: Job? = null
@@ -180,8 +181,20 @@ class SerenityStateHolder(
                 networkRuleSwitchJob?.cancel()
                 networkRuleSwitchJob = scope.launch {
                     delay(2_500L)
-                    if (_vpnState.value == VpnState.CONNECTED && (activeRule(snapshot.value)?.id == nextRuleId || mtuChanged)) {
-                        lifecycleLog.record("rule_auto_switch", "${prevRuleId ?: "all"}->${nextRuleId ?: "all"} mtu=$mtuChanged")
+                    val currentKind = _networkKind.value
+                    if (currentKind != kind || _vpnState.value != VpnState.CONNECTED) return@launch
+                    val curSettings = snapshot.value.settings
+                    val stillNeedsMtuRestart = com.serenity.vpn.core.network.AutoMtuPolicy.shouldRestartTunnel(
+                        previousNetwork = prev,
+                        newNetwork = currentKind,
+                        baseMtu = curSettings.tunMtu,
+                        autoCellularMtuEnabled = curSettings.autoCellularMtuEnabled,
+                    )
+                    val stillNeedsRuleSwitch = activeRule(snapshot.value)?.id == nextRuleId &&
+                        prevRuleId != nextRuleId &&
+                        snapshot.value.pinnedGroupId == null
+                    if (stillNeedsRuleSwitch || stillNeedsMtuRestart) {
+                        lifecycleLog.record("rule_auto_switch", "${prevRuleId ?: "all"}->${nextRuleId ?: "all"} mtu=$stillNeedsMtuRestart")
                         startVpnService()
                     }
                 }
@@ -394,7 +407,9 @@ class SerenityStateHolder(
                     launch(Dispatchers.IO) {
                         if (coreBridge.selectOutbound("proxy", targetTag).isFailure) {
                             lifecycleLog.record("mode_fallback", "restart_for:$targetTag")
-                            startVpnService()
+                            kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                                startVpnService()
+                            }
                         } else if (mode == SelectionMode.AUTO_URLTEST) {
                             val ok = com.serenity.vpn.data.LibboxRealDelayTester.testActiveGroupIfConnected(activeTag)
                             lifecycleLog.record("auto_mode_urltest", "$activeTag:${if (ok) "ok" else "skip"}")
@@ -424,7 +439,9 @@ class SerenityStateHolder(
                             lifecycleLog.record("manual_select", safeTag)
                         } else {
                             lifecycleLog.record("select_fallback", "restart_for:$safeTag")
-                            startVpnService()
+                            kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                                startVpnService()
+                            }
                         }
                     }
                 } else {
@@ -599,6 +616,10 @@ class SerenityStateHolder(
         val cleanTitle = title.trim()
         val cleanUrl = url.trim()
         if (cleanTitle.isEmpty()) return
+        val hasValidUrl = cleanUrl.isNotBlank() && (
+            cleanUrl.startsWith("http://", ignoreCase = true) ||
+                cleanUrl.startsWith("https://", ignoreCase = true)
+            )
         scope.launch {
             store.update { snap ->
                 snap.copy(
@@ -606,7 +627,7 @@ class SerenityStateHolder(
                         if (sub.id == subId) {
                             sub.copy(
                                 title = cleanTitle,
-                                url = if (sub.url.isNotBlank() && cleanUrl.isNotBlank()) cleanUrl else sub.url,
+                                url = if (sub.url.isNotBlank() && hasValidUrl) cleanUrl else sub.url,
                             )
                         } else {
                             sub

@@ -153,7 +153,13 @@ object NodeLatencyTester {
             val now = android.os.SystemClock.elapsedRealtime()
             val prev = lastEmitMs.get()
             if (!force && prev > 0L && now - prev < PROGRESS_INTERVAL_MS) return
-            if (!emitting.compareAndSet(false, true)) return
+            if (force) {
+                while (!emitting.compareAndSet(false, true)) {
+                    Thread.yield()
+                }
+            } else if (!emitting.compareAndSet(false, true)) {
+                return
+            }
             try {
                 lastEmitMs.set(now)
                 callback(HashMap(results))
@@ -584,9 +590,7 @@ object NodeLatencyTester {
         if (readTotal < 12) return false
         val statusLine = String(buf, 0, readTotal, Charsets.US_ASCII).substringBefore('\r').substringBefore('\n')
         if (!statusLine.startsWith("HTTP/")) return false
-        val spaceIdx = statusLine.indexOf(' ')
-        if (spaceIdx < 0 || spaceIdx + 4 > statusLine.length) return false
-        val code = statusLine.substring(spaceIdx + 1, spaceIdx + 4).toIntOrNull() ?: return false
+        val code = statusLine.split(STATUS_SPLIT_REGEX).getOrNull(1)?.toIntOrNull() ?: return false
         return code != 403 && code != 429 && code !in 500..504 && code !in 520..526
     }
 
@@ -618,8 +622,22 @@ object NodeLatencyTester {
         return false
     }
 
-    private fun isPrivateLan(addr: InetAddress): Boolean =
-        addr.isSiteLocalAddress || addr.isLinkLocalAddress
+    private fun isPrivateLan(addr: InetAddress): Boolean {
+        if (addr.isSiteLocalAddress || addr.isLinkLocalAddress) return true
+        val b = addr.address
+        if (addr is Inet4Address && b.size == 4) {
+            val b0 = b[0].toInt() and 0xFF
+            val b1 = b[1].toInt() and 0xFF
+            if (b0 == 100 && b1 in 64..127) return true
+        }
+        if (addr is java.net.Inet6Address && b.size == 16) {
+            val first = b[0].toInt() and 0xFF
+            if (first and 0xFE == 0xFC) return true
+        }
+        return false
+    }
+
+    private val STATUS_SPLIT_REGEX = Regex("\\s+")
 
     private fun isLiteralIp(host: String): Boolean =
         com.serenity.vpn.vpn.AndroidNetworkHelper.isIpLiteral(host)

@@ -1,10 +1,9 @@
 package com.serenity.vpn.core.backup
 
-import java.util.Locale
-
 import com.serenity.vpn.core.rules.CustomRouteRuleEngine
 import java.net.URI
 import java.net.URLDecoder
+import java.util.Locale
 
 /**
  * Safely parses incoming deep links (`serenity://install-config?url=...` and proxy URIs) (`P3-01`).
@@ -44,7 +43,8 @@ object DeepLinkParser {
         }
 
         if (scheme == "serenity") {
-            val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+            val sanitized = trimmed.replace(" ", "%20")
+            val uri = runCatching { URI(sanitized) }.getOrNull() ?: return null
             if (!uri.host.equals("install-config", ignoreCase = true)) return null
             val params = parseQueryParams(uri.rawQuery.orEmpty())
             val remoteUrl = params["url"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -65,7 +65,8 @@ object DeepLinkParser {
             val key = if (idx >= 0) pair.substring(0, idx) else pair
             val value = if (idx >= 0) pair.substring(idx + 1) else ""
             runCatching {
-                result[URLDecoder.decode(key, "UTF-8")] = URLDecoder.decode(value, "UTF-8")
+                val safeValue = value.replace("+", "%2B")
+                result[URLDecoder.decode(key, "UTF-8")] = URLDecoder.decode(safeValue, "UTF-8")
             }
         }
         return result

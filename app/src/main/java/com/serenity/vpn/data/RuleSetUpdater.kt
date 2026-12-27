@@ -1,14 +1,14 @@
 package com.serenity.vpn.data
 
-import java.util.Locale
-
 import com.serenity.vpn.core.rules.RuleSetValidator
 import com.serenity.vpn.core.util.AtomicFiles
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -85,7 +85,8 @@ object RuleSetUpdater {
                 if (stampFile.exists()) stampFile.readText(Charsets.UTF_8).trim().toLong() else 0L
             }.getOrDefault(0L)
             val now = System.currentTimeMillis()
-            if (!force && allPresent && (now - lastUpdate) < UPDATE_INTERVAL_MS) {
+            val isFresh = now >= lastUpdate && (now - lastUpdate) < UPDATE_INTERVAL_MS
+            if (!force && allPresent && isFresh) {
                 return@withContext 0
             }
 
@@ -98,7 +99,7 @@ object RuleSetUpdater {
             for ((fileName, urls) in sources) {
                 currentCoroutineContext().ensureActive()
                 val target = File(dir, fileName)
-                if (!force && RuleSetValidator.isValidSrsFile(target) && (now - lastUpdate) < UPDATE_INTERVAL_MS) {
+                if (!force && RuleSetValidator.isValidSrsFile(target) && isFresh) {
                     continue
                 }
                 if (downloadFirstValid(urls, dir, target, allowedHosts)) {
@@ -130,7 +131,11 @@ object RuleSetUpdater {
                 if (!RuleSetValidator.isValidSrsBytes(bytes)) {
                     false
                 } else {
-                    temp.writeBytes(bytes)
+                    FileOutputStream(temp).use { out ->
+                        out.write(bytes)
+                        out.flush()
+                        out.fd.sync()
+                    }
                     RuleSetValidator.atomicReplace(temp, target)
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -163,6 +168,7 @@ object RuleSetUpdater {
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", "Serenity-Android")
+                setRequestProperty("Accept-Encoding", "identity")
             }
             try {
                 val code = conn.responseCode

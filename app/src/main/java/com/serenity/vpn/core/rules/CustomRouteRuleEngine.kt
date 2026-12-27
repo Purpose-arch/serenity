@@ -1,12 +1,11 @@
 package com.serenity.vpn.core.rules
 
-import java.util.Locale
-
 import com.serenity.vpn.core.model.CustomRouteRule
 import com.serenity.vpn.core.model.RouteRuleAction
 import com.serenity.vpn.core.model.RouteRuleMatchType
 import java.net.InetAddress
 import java.net.URI
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -48,8 +47,8 @@ object CustomRouteRuleEngine {
     }
 
     /**
-     * Blocks loopback, RFC1918 private networks, link-local, and non-HTTPS/HTTP schemes
-     * to prevent SSRF when fetching remote `.srs` rule-set URLs.
+     * Blocks loopback, RFC1918/CGNAT/benchmarking/reserved networks, IPv6 ULA,
+     * link-local, and non-HTTPS/HTTP schemes to prevent SSRF.
      */
     fun isSafeRemoteRuleSetUrl(rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
@@ -67,10 +66,17 @@ object CustomRouteRuleEngine {
             if (bytes.size == 4) {
                 val b0 = bytes[0].toInt() and 0xFF
                 val b1 = bytes[1].toInt() and 0xFF
-                if (b0 == 10 || b0 == 127) return false
+                if (b0 == 0 || b0 == 10 || b0 == 127) return false
+                if (b0 == 100 && b1 in 64..127) return false
                 if (b0 == 192 && b1 == 168) return false
                 if (b0 == 169 && b1 == 254) return false
                 if (b0 == 172 && b1 in 16..31) return false
+                if (b0 == 198 && (b1 == 18 || b1 == 19)) return false
+                if (b0 >= 240) return false
+            } else if (bytes.size == 16) {
+                val b0 = bytes[0].toInt() and 0xFF
+                // IPv6 Unique Local Address (fc00::/7)
+                if ((b0 and 0xFE) == 0xFC) return false
             }
         }
         return true
@@ -84,8 +90,8 @@ object CustomRouteRuleEngine {
         val result = mutableListOf<CustomRouteRule>()
         var inRules = false
         for (rawLine in yaml.lines()) {
-            val line = rawLine.trim()
-            if (line.isEmpty() || line.startsWith("#")) continue
+            val line = stripInlineComment(rawLine.trim())
+            if (line.isEmpty()) continue
             if (line == "rules:") {
                 inRules = true
                 continue
@@ -124,6 +130,22 @@ object CustomRouteRuleEngine {
             )
         }
         return result
+    }
+
+    private fun stripInlineComment(line: String): String {
+        if (line.isEmpty() || line.startsWith("#")) return ""
+        var inQuotes = false
+        var quoteChar = '"'
+        for (i in line.indices) {
+            val ch = line[i]
+            if ((ch == '"' || ch == '\'') && (!inQuotes || ch == quoteChar)) {
+                inQuotes = !inQuotes
+                quoteChar = ch
+            } else if (ch == '#' && !inQuotes && i > 0 && line[i - 1].isWhitespace()) {
+                return line.substring(0, i).trimEnd()
+            }
+        }
+        return line
     }
 
     /** Returns rules ordered with `BLOCK` taking highest priority before `DIRECT`/`PROXY`. */

@@ -1,16 +1,15 @@
 package com.serenity.vpn.core.parser
 
-import java.util.Locale
-
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
 import com.serenity.vpn.core.subgroup.CountryDictionary
 import java.net.URI
+import java.util.Locale
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 enum class SkipReason {
     UNSUPPORTED_PROTOCOL,
@@ -72,10 +71,11 @@ object SubscriptionParser {
         headers: Map<String, String> = emptyMap(),
     ): ParsedSubscription {
         val cleaned = stripInvisible(rawBody).trim()
-        val decodedBody = if (looksLikeUriList(cleaned)) {
-            cleaned
+        val wasBase64 = !looksLikeUriList(cleaned)
+        val decodedBody = if (wasBase64) {
+            Base64AndUrl.decodeFlexibleBase64(cleaned)?.let(::stripInvisible) ?: cleaned
         } else {
-            Base64AndUrl.decodeFlexibleBase64(cleaned) ?: cleaned
+            cleaned
         }
 
         val headerMap = headers.entries.associate { (k, v) -> k.lowercase(Locale.ROOT) to v.trim() }
@@ -102,7 +102,7 @@ object SubscriptionParser {
         val skipped = mutableListOf<SkippedNode>()
 
         for (rawLine in decodedBody.lines()) {
-            val line = stripInvisible(rawLine).trim()
+            val line = rawLine.trim()
             if (line.isEmpty()) continue
             if (line.startsWith('#')) {
                 meta = mergeCommentMetadata(meta, line.removePrefix("#").trim())
@@ -122,8 +122,7 @@ object SubscriptionParser {
     }
 
     private fun looksLikeUriList(text: String): Boolean {
-        return text.startsWith("#") ||
-            text.contains("://")
+        return text.startsWith("#") || text.contains("://")
     }
 
     private fun extractHeaderMetadata(headers: Map<String, String>): SubscriptionMetadata {
@@ -183,10 +182,10 @@ object SubscriptionParser {
             val k = kv[0].trim().lowercase(Locale.ROOT)
             val v = kv[1].trim().toLongOrNull() ?: continue
             when (k) {
-                "upload" -> { upload = v; hasTraffic = true }
-                "download" -> { download = v; hasTraffic = true }
-                "total" -> total = v
-                "expire" -> expire = v
+                "upload" -> { upload = v.coerceAtLeast(0L); hasTraffic = true }
+                "download" -> { download = v.coerceAtLeast(0L); hasTraffic = true }
+                "total" -> total = v.coerceAtLeast(0L)
+                "expire" -> expire = v.coerceAtLeast(0L)
             }
         }
         return Triple(if (hasTraffic) upload + download else null, total, expire)
@@ -297,15 +296,34 @@ object SubscriptionParser {
     }
 
     /**
-     * Percent-encodes raw spaces inside query/fragment so `java.net.URI` does not reject
-     * real-world proxy links with human-readable node remarks.
+     * Percent-encodes raw spaces and RFC 3986 illegal fragment characters so `java.net.URI`
+     * does not reject real-world proxy links with human-readable node remarks.
      */
     private fun sanitizeUri(raw: String): String {
         val hashIdx = raw.indexOf('#')
         if (hashIdx < 0) return raw.replace(" ", "%20")
         val prefix = raw.substring(0, hashIdx).replace(" ", "%20")
-        val fragment = raw.substring(hashIdx + 1).replace(" ", "%20")
+        val fragment = encodeIllegalFragmentChars(raw.substring(hashIdx + 1))
         return "$prefix#$fragment"
+    }
+
+    private fun encodeIllegalFragmentChars(fragment: String): String {
+        val out = StringBuilder(fragment.length)
+        for (ch in fragment) {
+            when (ch) {
+                ' ' -> out.append("%20")
+                '[' -> out.append("%5B")
+                ']' -> out.append("%5D")
+                '{' -> out.append("%7B")
+                '}' -> out.append("%7D")
+                '|' -> out.append("%7C")
+                '\\' -> out.append("%5C")
+                '^' -> out.append("%5E")
+                '"' -> out.append("%22")
+                else -> out.append(ch)
+            }
+        }
+        return out.toString()
     }
 
     private fun parseVmess(line: String, subscriptionId: String): ParseLineResult {
@@ -313,31 +331,34 @@ object SubscriptionParser {
             ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)
         val obj = runCatching { json.parseToJsonElement(payload).jsonObject }.getOrNull()
             ?: return ParseLineResult.Skip(SkipReason.INVALID_URI)
-        val host = obj["add"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val host = (obj["add"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
             ?: return ParseLineResult.Skip(SkipReason.MISSING_FIELD)
-        val port = obj["port"]?.jsonPrimitive?.intOrNull
-            ?: obj["port"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+        val portPrimitive = obj["port"] as? JsonPrimitive
+            ?: return ParseLineResult.Skip(SkipReason.INVALID_PORT)
+        val port = portPrimitive.intOrNull
+            ?: portPrimitive.contentOrNull?.toIntOrNull()
             ?: return ParseLineResult.Skip(SkipReason.INVALID_PORT)
         if (port !in 1..65535) return ParseLineResult.Skip(SkipReason.INVALID_PORT)
-        val auth = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val sni = obj["sni"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val transport = obj["net"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val path = obj["path"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val rawName = obj["ps"]?.jsonPrimitive?.contentOrNull?.ifBlank { "$host:$port" } ?: "$host:$port"
+        val auth = (obj["id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val sni = (obj["sni"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val transport = (obj["net"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val path = (obj["path"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val rawName = (obj["ps"] as? JsonPrimitive)?.contentOrNull?.ifBlank { "$host:$port" } ?: "$host:$port"
         val id = Base64AndUrl.stableNodeId("vmess", host, port, auth, sni, transport, path)
         val storedParams = LinkedHashMap<String, String>().apply {
             if (auth.isNotBlank()) put("auth", auth)
             if (sni.isNotBlank()) put("sni", sni)
             if (transport.isNotBlank()) put("type", transport)
             if (path.isNotBlank()) put("path", path)
-            obj["host"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("host", it) }
-            obj["tls"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("security", it) }
-            obj["scy"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("scy", it) }
-            val aid = obj["aid"]?.jsonPrimitive?.intOrNull?.toString()
-                ?: obj["aid"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            (obj["host"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("host", it) }
+            (obj["tls"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("security", it) }
+            (obj["scy"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("scy", it) }
+            val aidPrimitive = obj["aid"] as? JsonPrimitive
+            val aid = aidPrimitive?.intOrNull?.coerceAtLeast(0)?.toString()
+                ?: aidPrimitive?.contentOrNull?.toIntOrNull()?.coerceAtLeast(0)?.toString()
             if (aid != null) put("aid", aid)
-            obj["alpn"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("alpn", it) }
-            obj["fp"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("fp", it) }
+            (obj["alpn"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("alpn", it) }
+            (obj["fp"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { put("fp", it) }
         }
         return ParseLineResult.Ok(
             Node(

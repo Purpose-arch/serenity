@@ -17,6 +17,11 @@ import com.serenity.vpn.ui.i18n.localizedFor
 class VpnPermissionActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!VpnConfigHelper.hasValidConfigOrNodes(this)) {
+            Log.i(LOG_TAG, "skipping VPN permission prompt: no valid config or nodes")
+            finish()
+            return
+        }
         val prepareIntent = runCatching { VpnService.prepare(this) }
             .onFailure { Log.w(LOG_TAG, "VpnService.prepare failed: ${it.message}") }
             .getOrNull()

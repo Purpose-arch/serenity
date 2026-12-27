@@ -39,6 +39,14 @@ class VpnWatchdogReceiver : BroadcastReceiver() {
             return
         }
 
+        if (android.net.VpnService.prepare(context) != null) {
+            Log.i(LOG_TAG, "VPN permission revoked; cancelling watchdog")
+            runCatching { VpnKeepAlive.setDesiredConnected(context, false) }
+            runCatching { VpnKeepAlive.cancelWatchdog(context) }
+            runCatching { VpnKeepAlive.cancelQuickRestart(context) }
+            return
+        }
+
         runCatching {
             VpnKeepAlive.startServiceCompat(context, action = SereneVpnService.ACTION_RECONNECT)
         }.onFailure {

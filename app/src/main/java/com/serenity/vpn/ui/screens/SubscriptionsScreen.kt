@@ -274,8 +274,34 @@ fun SubscriptionsScreen(
                 )
             } else {
                 val nowSec = remember(subscriptions) { System.currentTimeMillis() / 1000L }
+                val dateFormat = remember(context) { DateFormat.getMediumDateFormat(context) }
                 val gbFormat = stringResource(R.string.unit_gb)
                 val mbFormat = stringResource(R.string.unit_mb)
+                val summaryStats = remember(subscriptions, nowSec) {
+                    var totalNodes = 0
+                    var hasQuota = false
+                    var remainingBytes = 0L
+                    var nearestExpireSec = Long.MAX_VALUE
+                    for (sub in subscriptions) {
+                        totalNodes += sub.nodeCount
+                        val total = sub.totalBytes
+                        val used = sub.usedBytes
+                        if (total != null && used != null && total > 0L) {
+                            hasQuota = true
+                            remainingBytes += (total - used).coerceAtLeast(0L)
+                        }
+                        val exp = sub.expireTimestampSec
+                        if (exp != null && exp > nowSec && exp < nearestExpireSec) {
+                            nearestExpireSec = exp
+                        }
+                    }
+                    val nearestDays = if (nearestExpireSec != Long.MAX_VALUE) {
+                        ((nearestExpireSec - nowSec) / 86_400L).toInt().coerceAtLeast(0)
+                    } else {
+                        null
+                    }
+                    Triple(totalNodes, if (hasQuota) remainingBytes else null, nearestDays)
+                }
                 val reducedMotion = rememberPrefersReducedMotion()
                 var barsEntered by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { barsEntered = true }
@@ -291,18 +317,7 @@ fun SubscriptionsScreen(
                 ) {
                 if (ui.showSubsSummary) {
                     item(key = "__subs_summary__") {
-                        val totalNodes = subscriptions.sumOf { it.nodeCount }
-                        val remainingBytes = subscriptions.mapNotNull { sub ->
-                            if (sub.totalBytes != null && sub.usedBytes != null && sub.totalBytes > 0L) {
-                                (sub.totalBytes - sub.usedBytes).coerceAtLeast(0L)
-                            } else {
-                                null
-                            }
-                        }.takeIf { it.isNotEmpty() }?.sum()
-                        val nearestExpireDays = subscriptions
-                            .mapNotNull { it.expireTimestampSec?.takeIf { sec -> sec > nowSec } }
-                            .minOrNull()
-                            ?.let { ((it - nowSec) / 86_400L).toInt().coerceAtLeast(0) }
+                        val (totalNodes, remainingBytes, nearestExpireDays) = summaryStats
                         val dash = stringResource(R.string.subs_summary_dash)
                         val nearestUrgent = nearestExpireDays != null && nearestExpireDays <= 3
                         SummaryHairlineStrip(
@@ -353,11 +368,11 @@ fun SubscriptionsScreen(
                                 else -> palette.textSecondary
                             }
                         } ?: palette.textSecondary
-                        val metaText = remember(sub.nodeCount, expireSec, sub.updatedAtMillis, ui.showSubLastSync, context) {
+                        val metaText = remember(sub.nodeCount, expireSec, sub.updatedAtMillis, ui.showSubLastSync, context, dateFormat) {
                             buildList {
                                 add(context.getString(R.string.subs_nodes_count, sub.nodeCount).lowercase(Locale.ROOT))
                                 expireSec?.let { sec ->
-                                    val dateStr = DateFormat.getMediumDateFormat(context).format(Date(sec * 1000L))
+                                    val dateStr = dateFormat.format(Date(sec * 1000L))
                                     add(context.getString(R.string.subs_expires, dateStr).lowercase(Locale.ROOT))
                                 }
                                 if (ui.showSubLastSync && sub.updatedAtMillis > 0L) {

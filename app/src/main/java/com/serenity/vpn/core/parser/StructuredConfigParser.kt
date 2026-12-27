@@ -1,10 +1,9 @@
 package com.serenity.vpn.core.parser
 
-import java.util.Locale
-
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
 import com.serenity.vpn.core.subgroup.CountryDictionary
+import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -126,9 +125,15 @@ internal object StructuredConfigParser {
             }
         if (transport.isNotBlank()) params["type"] = transport
         if (security.isNotBlank()) params["security"] = security
-        val tlsObj = stream?.get("tlsSettings")?.jsonObject
-            ?: stream?.get("realitySettings")?.jsonObject
-            ?: singBoxTls
+        val tlsObj = if (security.equals("reality", ignoreCase = true)) {
+            stream?.get("realitySettings")?.jsonObject
+                ?: stream?.get("tlsSettings")?.jsonObject
+                ?: singBoxTls
+        } else {
+            stream?.get("tlsSettings")?.jsonObject
+                ?: stream?.get("realitySettings")?.jsonObject
+                ?: singBoxTls
+        }
         val sni = (tlsObj?.get("serverName")?.jsonPrimitive?.contentOrNull
             ?: tlsObj?.get("server_name")?.jsonPrimitive?.contentOrNull).orEmpty()
         if (sni.isNotBlank()) params["sni"] = sni
@@ -155,7 +160,7 @@ internal object StructuredConfigParser {
             tag = displayName,
             name = displayName,
             protocol = protocol,
-            transport = if (security == "reality") "reality" else transport,
+            transport = if (security.equals("reality", ignoreCase = true)) "reality" else transport,
             server = host,
             port = port,
             countryCode = CountryDictionary.detectCountryCode(displayName),
@@ -241,8 +246,8 @@ internal object StructuredConfigParser {
         }
 
         for (rawLine in raw.lines()) {
-            val trimmed = rawLine.trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+            val trimmed = stripYamlComment(rawLine.trim())
+            if (trimmed.isEmpty()) continue
             val indent = rawLine.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
             if (!inProxies) {
                 if (trimmed == "proxies:") {
@@ -269,6 +274,22 @@ internal object StructuredConfigParser {
         }
         flushCurrent()
         return nodes to skipped
+    }
+
+    private fun stripYamlComment(line: String): String {
+        if (line.isEmpty() || line.startsWith("#")) return ""
+        var inQuotes = false
+        var quoteChar = '"'
+        for (i in line.indices) {
+            val ch = line[i]
+            if ((ch == '"' || ch == '\'') && (!inQuotes || ch == quoteChar)) {
+                inQuotes = !inQuotes
+                quoteChar = ch
+            } else if (ch == '#' && !inQuotes && (i == 0 || line[i - 1].isWhitespace())) {
+                return line.substring(0, i).trimEnd()
+            }
+        }
+        return line
     }
 
     private fun parseInlineYamlMap(body: String, target: MutableMap<String, String>) {

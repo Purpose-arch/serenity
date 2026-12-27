@@ -1,10 +1,9 @@
 package com.serenity.vpn.core.network
 
-import java.util.Locale
-
 import com.serenity.vpn.core.model.NetworkKind
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeProtocol
+import java.util.Locale
 import kotlin.math.min
 
 /**
@@ -32,6 +31,7 @@ class AntiDpiFailoverController(
         var cooldownUntilMs: Long = 0L,
     )
 
+    private val lock = Any()
     private val nodeFailures = HashMap<String, FailureRecord>()
     private val sniFailures = HashMap<String, FailureRecord>()
 
@@ -41,11 +41,11 @@ class AntiDpiFailoverController(
         return lower.contains("connection reset") ||
             lower.contains("reset by peer") ||
             lower.contains("unexpected eof") ||
-            lower.contains("eof") ||
+            EOF_WORD_REGEX.containsMatchIn(lower) ||
             lower.contains("tls handshake timeout") ||
             lower.contains("i/o timeout") ||
             lower.contains("broken pipe") ||
-            lower.contains("quic") && lower.contains("timeout")
+            (lower.contains("quic") && lower.contains("timeout"))
     }
 
     fun isQuicNode(node: Node): Boolean {
@@ -67,29 +67,38 @@ class AntiDpiFailoverController(
         nowMs: Long,
     ): Long {
         if (!isDpiCutError(errorText)) return 0L
-        val record = nodeFailures.getOrPut(node.nodeId) { FailureRecord() }
-        record.count += 1
-        record.lastFailureMs = nowMs
-        val shift = (record.count - 1).coerceIn(0, 6)
-        val cooldown = min(baseCooldownMs shl shift, maxCooldownMs)
-        record.cooldownUntilMs = nowMs + cooldown
+        synchronized(lock) {
+            pruneExpiredLocked(nowMs)
+            val record = nodeFailures.getOrPut(node.nodeId) { FailureRecord() }
+            record.count += 1
+            record.lastFailureMs = nowMs
+            val shift = (record.count - 1).coerceIn(0, 6)
+            val cooldown = min(baseCooldownMs shl shift, maxCooldownMs)
+            record.cooldownUntilMs = nowMs + cooldown
 
-        val sniKey = extractSniKey(node)
-        if (sniKey != null) {
-            val sniRecord = sniFailures.getOrPut(sniKey) { FailureRecord() }
-            sniRecord.count += 1
-            sniRecord.lastFailureMs = nowMs
-            sniRecord.cooldownUntilMs = maxOf(sniRecord.cooldownUntilMs, nowMs + cooldown)
+            val sniKey = extractSniKey(node)
+            if (sniKey != null) {
+                val sniRecord = sniFailures.getOrPut(sniKey) { FailureRecord() }
+                sniRecord.count += 1
+                sniRecord.lastFailureMs = nowMs
+                sniRecord.cooldownUntilMs = maxOf(sniRecord.cooldownUntilMs, nowMs + cooldown)
+            }
+            return record.cooldownUntilMs
         }
-        return record.cooldownUntilMs
     }
 
     fun recordSuccess(node: Node) {
-        nodeFailures.remove(node.nodeId)
-        extractSniKey(node)?.let { sniFailures.remove(it) }
+        synchronized(lock) {
+            nodeFailures.remove(node.nodeId)
+            extractSniKey(node)?.let { sniFailures.remove(it) }
+        }
     }
 
-    fun isCoolingDown(node: Node, nowMs: Long): Boolean {
+    fun isCoolingDown(node: Node, nowMs: Long): Boolean = synchronized(lock) {
+        isCoolingDownLocked(node, nowMs)
+    }
+
+    private fun isCoolingDownLocked(node: Node, nowMs: Long): Boolean {
         val nodeUntil = nodeFailures[node.nodeId]?.cooldownUntilMs ?: 0L
         if (nodeUntil > nowMs) return true
         val sniKey = extractSniKey(node)
@@ -97,7 +106,11 @@ class AntiDpiFailoverController(
         return sniUntil > nowMs
     }
 
-    fun failurePenaltyMs(node: Node, nowMs: Long): Int {
+    fun failurePenaltyMs(node: Node, nowMs: Long): Int = synchronized(lock) {
+        failurePenaltyMsLocked(node, nowMs)
+    }
+
+    private fun failurePenaltyMsLocked(node: Node, nowMs: Long): Int {
         var penalty = 0
         val nodeRec = nodeFailures[node.nodeId]
         if (nodeRec != null && nodeRec.cooldownUntilMs > nowMs) {
@@ -119,7 +132,7 @@ class AntiDpiFailoverController(
         nowMs: Long,
     ): FailoverDecision? {
         val cooldownUntil = recordDpiFailure(failedNode, errorText, nowMs)
-        val failCount = nodeFailures[failedNode.nodeId]?.count ?: 1
+        val failCount = synchronized(lock) { nodeFailures[failedNode.nodeId]?.count ?: 1 }
         val quicBlocked = isQuicNode(failedNode) &&
             (networkKind == NetworkKind.CELLULAR || failCount >= dpiCutThreshold)
 
@@ -128,16 +141,17 @@ class AntiDpiFailoverController(
             .filter { it.latencyMs == null || it.latencyMs > 0 }
             .ifEmpty { return null }
 
-        val ranked = alternatives.sortedWith(
-            compareBy<Node>(
-                { if (isCoolingDown(it, nowMs)) 1 else 0 },
-                { if (quicBlocked && isQuicNode(it)) 1 else 0 },
-                { if (quicBlocked && isTcpOrXhttpNode(it)) 0 else 1 },
-                { (it.latencyMs?.takeIf { ms -> ms > 0 } ?: 10_000) + failurePenaltyMs(it, nowMs) },
-            ),
-        )
+        val target = synchronized(lock) {
+            alternatives.minWithOrNull(
+                compareBy<Node>(
+                    { if (isCoolingDownLocked(it, nowMs)) 1 else 0 },
+                    { if (quicBlocked && isQuicNode(it)) 1 else 0 },
+                    { if (quicBlocked && isTcpOrXhttpNode(it)) 0 else 1 },
+                    { (it.latencyMs?.takeIf { ms -> ms > 0 } ?: 10_000) + failurePenaltyMsLocked(it, nowMs) },
+                ),
+            )
+        } ?: return null
 
-        val target = ranked.firstOrNull() ?: return null
         val (reasonEn, reasonRu) = when {
             quicBlocked && isTcpOrXhttpNode(target) ->
                 "quic blocked on ${networkKind.name.lowercase(Locale.ROOT)} -> switched to ${target.protocol.name.lowercase(Locale.ROOT)}" to
@@ -159,12 +173,24 @@ class AntiDpiFailoverController(
     }
 
     fun reset() {
-        nodeFailures.clear()
-        sniFailures.clear()
+        synchronized(lock) {
+            nodeFailures.clear()
+            sniFailures.clear()
+        }
+    }
+
+    private fun pruneExpiredLocked(nowMs: Long) {
+        val retentionLimit = maxCooldownMs * 2
+        nodeFailures.entries.removeAll { nowMs - it.value.lastFailureMs > retentionLimit }
+        sniFailures.entries.removeAll { nowMs - it.value.lastFailureMs > retentionLimit }
     }
 
     private fun extractSniKey(node: Node): String? {
         val sni = node.rawParams["sni"] ?: node.rawParams["serverName"] ?: node.rawParams["peer"]
         return sni?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+    }
+
+    companion object {
+        private val EOF_WORD_REGEX = Regex("\\beof\\b")
     }
 }

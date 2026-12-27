@@ -115,19 +115,33 @@ object NodeGroupEngine {
         networkKind: NetworkKind,
         pinnedRuleId: String? = null,
     ): NodeGroupRule? {
-        val enabled = rules.filter { it.enabled }.sortedBy { it.sortOrder }
-        if (pinnedRuleId != null) {
-            enabled.firstOrNull { it.id == pinnedRuleId }?.let { return it }
-        }
         val desiredScope = when (networkKind) {
             NetworkKind.WIFI -> NetworkScope.WIFI_ONLY
             NetworkKind.CELLULAR -> NetworkScope.CELLULAR_ONLY
             NetworkKind.OTHER, NetworkKind.CAPTIVE_PORTAL -> null
         }
-        if (desiredScope != null) {
-            enabled.firstOrNull { it.networkScope == desiredScope }?.let { return it }
+        var pinnedBest: NodeGroupRule? = null
+        var scopedBest: NodeGroupRule? = null
+        var allBest: NodeGroupRule? = null
+        for (rule in rules) {
+            if (!rule.enabled) continue
+            if (pinnedRuleId != null && rule.id == pinnedRuleId) {
+                if (pinnedBest == null || rule.sortOrder < pinnedBest.sortOrder) {
+                    pinnedBest = rule
+                }
+            }
+            if (desiredScope != null && rule.networkScope == desiredScope) {
+                if (scopedBest == null || rule.sortOrder < scopedBest.sortOrder) {
+                    scopedBest = rule
+                }
+            }
+            if (rule.networkScope == NetworkScope.ALL) {
+                if (allBest == null || rule.sortOrder < allBest.sortOrder) {
+                    allBest = rule
+                }
+            }
         }
-        return enabled.firstOrNull { it.networkScope == NetworkScope.ALL }
+        return pinnedBest ?: scopedBest ?: allBest
     }
 
     /**
@@ -140,7 +154,7 @@ object NodeGroupEngine {
         nodes: List<Node>,
         enableFallback: Boolean = true,
     ): GroupEvaluationResult {
-        val matched = mutableListOf<Node>()
+        val matched = ArrayList<Node>(nodes.size)
         val excluded = LinkedHashMap<String, ExclusionReason>()
         for (node in nodes) {
             val reason = compiled.checkExclusion(node)
