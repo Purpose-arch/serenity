@@ -45,6 +45,9 @@ class SerenityApp : Application() {
         super.onCreate()
         val processName = currentProcessName()
         isBackgroundProcess = processName.endsWith(":bg")
+        runCatching {
+            rikka.shizuku.ShizukuProvider.enableMultiProcessSupport(!isBackgroundProcess)
+        }
         if (isBackgroundProcess) {
             initBackgroundProcess()
         } else {

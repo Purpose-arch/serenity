@@ -121,8 +121,14 @@ object ShizukuHelper {
     fun requestPermission(requestCode: Int = REQUEST_CODE_PERMISSION): Boolean = runCatching {
         if (!Shizuku.pingBinder() || Shizuku.isPreV11()) return@runCatching false
         if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) return@runCatching true
-        if (Shizuku.shouldShowRequestPermissionRationale()) return@runCatching false
         Shizuku.requestPermission(requestCode)
+        true
+    }.getOrDefault(false)
+
+    fun openShizukuApp(context: Context): Boolean = runCatching {
+        val launch = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE) ?: return@runCatching false
+        launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(launch)
         true
     }.getOrDefault(false)
 

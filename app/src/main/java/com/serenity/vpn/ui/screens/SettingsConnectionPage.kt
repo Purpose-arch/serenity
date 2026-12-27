@@ -554,7 +554,22 @@ internal fun SettingsConnectionPage(
                                 accent = palette.accent,
                                 active = true,
                                 onClick = {
-                                    com.serenity.vpn.vpn.privileged.ShizukuHelper.requestPermission()
+                                    val requested = com.serenity.vpn.vpn.privileged.ShizukuHelper.requestPermission()
+                                    if (!requested) {
+                                        val opened = com.serenity.vpn.vpn.privileged.ShizukuHelper.openShizukuApp(context)
+                                        if (!opened) {
+                                            shizukuNote = "shizuku binder unavailable"
+                                        }
+                                    }
+                                },
+                            )
+                        } else if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.NOT_RUNNING) {
+                            DialogMiniActionPill(
+                                label = "shizuku",
+                                accent = palette.accent,
+                                active = true,
+                                onClick = {
+                                    com.serenity.vpn.vpn.privileged.ShizukuHelper.openShizukuApp(context)
                                 },
                             )
                         } else if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.READY) {
