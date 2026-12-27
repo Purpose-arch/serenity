@@ -314,6 +314,8 @@
     <string name="settings_shizuku_protected_ok">ограничения фона сняты</string>
     <string name="settings_hev_tunnel">hev-socks5-tunnel (lwip)</string>
     <string name="settings_plugins_title">плагин-ядра</string>
+    <string name="settings_plugins_builtin">встроен</string>
+    <string name="settings_plugins_installed">установлен</string>
     <string name="settings_plugins_missing">не установлен</string>
     <string name="qr_title">qr-код</string>
     <string name="qr_scan">сканировать qr</string>

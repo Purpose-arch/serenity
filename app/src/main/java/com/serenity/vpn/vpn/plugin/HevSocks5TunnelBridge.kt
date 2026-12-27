@@ -16,6 +16,7 @@ data class HevTunnelStats(
  * Used when routing through an external plugin core to minimize RAM/CPU overhead.
  */
 class HevSocks5TunnelBridge : VpnCoreBackend {
+    private val stateLock = Any()
     private val running = AtomicBoolean(false)
 
     override val descriptor: CorePluginDescriptor = CorePluginDescriptor(
@@ -23,6 +24,7 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
         displayName = "hev-socks5-tunnel",
         supportedProtocols = setOf("socks", "socks5"),
         isBuiltIn = true,
+        nativeLibName = "libhev-socks5-tunnel.so",
     )
 
     override val isAvailable: Boolean
@@ -59,24 +61,28 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
         tmpFile.writeText(yaml, Charsets.UTF_8)
         if (!tmpFile.renameTo(cfgFile)) {
             cfgFile.writeText(yaml, Charsets.UTF_8)
-            tmpFile.delete()
+            runCatching { tmpFile.delete() }
         }
         startWithFd(cfgFile.absolutePath, tunFd).getOrThrow()
     }
 
     /** Starts `libhev-socks5-tunnel.so` using a YAML config file path and an open TUN [fd]. */
-    fun startWithFd(configPath: String, fd: Int): Result<Unit> {
+    fun startWithFd(configPath: String, fd: Int): Result<Unit> = synchronized(stateLock) {
         if (!isAvailable) {
-            return Result.failure(IllegalStateException("libhev-socks5-tunnel.so not loaded"))
+            return@synchronized Result.failure(IllegalStateException("libhev-socks5-tunnel.so not loaded"))
         }
         if (fd < 0) {
-            return Result.failure(IllegalArgumentException("invalid tun fd: $fd"))
+            return@synchronized Result.failure(IllegalArgumentException("invalid tun fd: $fd"))
         }
         val file = File(configPath)
         if (!file.isFile) {
-            return Result.failure(IllegalArgumentException("hev-socks5-tunnel config file missing: $configPath"))
+            return@synchronized Result.failure(IllegalArgumentException("hev-socks5-tunnel config file missing: $configPath"))
         }
-        return runCatching {
+        runCatching {
+            if (running.get() || TProxyService.TProxyIsRunning()) {
+                TProxyService.TProxyStopService()
+                running.set(false)
+            }
             val started = TProxyService.TProxyStartService(file.absolutePath, fd)
             if (!started) {
                 error("TProxyStartService returned false")
@@ -85,12 +91,12 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
         }
     }
 
-    override fun stop(): Result<Unit> {
+    override fun stop(): Result<Unit> = synchronized(stateLock) {
         if (!isAvailable) {
             running.set(false)
-            return Result.success(Unit)
+            return@synchronized Result.success(Unit)
         }
-        return runCatching {
+        runCatching {
             TProxyService.TProxyStopService()
         }.also {
             running.set(false)
@@ -98,7 +104,7 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
     }
 
     fun getStats(): HevTunnelStats? {
-        if (!isAvailable) return null
+        if (!isAvailable || !running.get()) return null
         return runCatching {
             val raw = TProxyService.TProxyGetStats()
             if (raw.size >= 4) {
@@ -121,6 +127,7 @@ class HevSocks5TunnelBridge : VpnCoreBackend {
 
     companion object {
         const val BACKEND_ID = "hev-socks5-tunnel"
+        const val DEFAULT_SOCKS5_PORT = 10808
 
         /**
          * Builds the YAML configuration file expected by `libhev-socks5-tunnel.so`

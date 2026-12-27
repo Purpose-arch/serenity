@@ -37,6 +37,9 @@ internal object VpnStateBroadcasts {
                 ComponentName(context, SereneTileService::class.java),
             )
         }
+        runCatching {
+            SerenityWidgetUpdater.updateAll(context)
+        }
     }
 
     fun broadcastDelays(

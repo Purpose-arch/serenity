@@ -194,6 +194,7 @@ object PipelineDiagnosticRunner {
                     )
                 }
             } finally {
+                runCatching { conn.errorStream?.close() }
                 conn.disconnect()
             }
         }.getOrElse {

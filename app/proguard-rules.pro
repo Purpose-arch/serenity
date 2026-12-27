@@ -22,3 +22,9 @@
 # Preserve hev-socks5-tunnel JNI bindings
 -keep class hev.htproxy.TProxyService { *; }
 -dontwarn hev.htproxy.**
+
+# Preserve Shizuku API / Provider and reflective newProcess method for R8 full mode
+-keep class rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+-dontwarn moe.shizuku.**

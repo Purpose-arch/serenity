@@ -471,13 +471,23 @@ internal fun SettingsConnectionPage(
                 mutableStateOf(com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context))
             }
             DisposableEffect(lifecycleOwner, context) {
+                val refreshStatus = {
+                    shizukuStatus = com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context)
+                }
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
-                        shizukuStatus = com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context)
+                        refreshStatus()
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
-                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                val unregisterShizuku = com.serenity.vpn.vpn.privileged.ShizukuHelper.registerListeners(
+                    onBinderChanged = { refreshStatus() },
+                    onPermissionResult = { _, _ -> refreshStatus() },
+                )
+                onDispose {
+                    unregisterShizuku()
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                }
             }
             var shizukuNote by remember { mutableStateOf<String?>(null) }
             val protectedOkMsg = stringResource(R.string.settings_shizuku_protected_ok).lowercase(Locale.ROOT)
@@ -559,10 +569,52 @@ internal fun SettingsConnectionPage(
         }
 
         item(key = "plugins_section") {
+            val lifecycleOwner = LocalLifecycleOwner.current
+            var hevReady by remember {
+                mutableStateOf(com.serenity.vpn.vpn.plugin.HevSocks5TunnelBridge.isNativeLibraryLoaded())
+            }
+            var pluginStatuses by remember(context) {
+                mutableStateOf(
+                    com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.all.associate { plugin ->
+                        plugin.id to com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.isInstalled(context, plugin)
+                    },
+                )
+            }
+            DisposableEffect(lifecycleOwner, context) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        hevReady = com.serenity.vpn.vpn.plugin.HevSocks5TunnelBridge.isNativeLibraryLoaded()
+                        pluginStatuses = com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.all.associate { plugin ->
+                            plugin.id to com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.isInstalled(context, plugin)
+                        }
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+            val builtInLabel = stringResource(R.string.settings_plugins_builtin).lowercase(Locale.ROOT)
+            val installedLabel = stringResource(R.string.settings_plugins_installed).lowercase(Locale.ROOT)
             val missingLabel = stringResource(R.string.settings_plugins_missing).lowercase(Locale.ROOT)
             SettingsCard(title = stringResource(R.string.settings_plugins_title)) {
-                com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.all.forEachIndexed { idx, plugin ->
-                    if (idx > 0) SettingsHairlineDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "hev-socks5-tunnel",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textPrimary,
+                    )
+                    Text(
+                        text = if (hevReady) builtInLabel else missingLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (hevReady) palette.connected else palette.textSecondary,
+                    )
+                }
+                com.serenity.vpn.vpn.plugin.ExternalPluginCatalog.all.forEach { plugin ->
+                    SettingsHairlineDivider()
+                    val isInstalled = pluginStatuses[plugin.id] == true
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -574,9 +626,9 @@ internal fun SettingsConnectionPage(
                             color = palette.textPrimary,
                         )
                         Text(
-                            text = missingLabel,
+                            text = if (isInstalled) installedLabel else missingLabel,
                             style = MaterialTheme.typography.labelMedium,
-                            color = palette.textSecondary,
+                            color = if (isInstalled) palette.connected else palette.textSecondary,
                         )
                     }
                 }

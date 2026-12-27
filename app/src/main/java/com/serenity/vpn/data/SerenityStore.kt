@@ -289,6 +289,8 @@ class SerenityStore(
         mtu: Int,
         activeGroupTag: String,
         nodeIdByTag: Map<String, String>,
+        hevTunnelEnabled: Boolean = false,
+        ipv6Enabled: Boolean = false,
     ) {
         val trimmed = configJson.trim()
         if (!trimmed.startsWith("{") || trimmed.length < 10) return
@@ -303,6 +305,8 @@ class SerenityStore(
                         mtu = mtu,
                         activeGroupTag = activeGroupTag,
                         nodeIdByTag = nodeIdByTag,
+                        hevTunnelEnabled = hevTunnelEnabled,
+                        ipv6Enabled = ipv6Enabled,
                     ),
                 )
                 val encoded = json.encodeToString(ActiveTunnelBundle.serializer(), bundle)
@@ -393,4 +397,6 @@ data class ActiveTunnelMeta(
     val mtu: Int = 1400,
     val activeGroupTag: String = "auto_all",
     val nodeIdByTag: Map<String, String> = emptyMap(),
+    val hevTunnelEnabled: Boolean = false,
+    val ipv6Enabled: Boolean = false,
 )

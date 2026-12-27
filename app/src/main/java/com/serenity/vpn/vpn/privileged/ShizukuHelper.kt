@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
 
 enum class ShizukuStatus {
     NOT_INSTALLED,
@@ -23,14 +24,14 @@ data class SystemPrivacyDiag(
 )
 
 /**
- * Opt-in Shizuku (`shell`/ADB privilege) helper (`P4-01`).
- * Detects Shizuku dynamically without bundling heavy API artifacts when unused,
- * and exposes safe one-tap commands for Doze whitelist, background `appops`,
- * and `private_dns` / `lockdown_vpn` diagnostics.
+ * Shizuku (`shell`/ADB privilege) helper using the official `dev.rikka.shizuku:api`
+ * and `ShizukuProvider`. Exposes safe one-tap commands for Doze whitelist, background
+ * `appops`, and `private_dns` / `lockdown_vpn` diagnostics.
  */
 object ShizukuHelper {
     const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
     const val APP_PACKAGE = "com.serenity.vpn"
+    const val REQUEST_CODE_PERMISSION = 1042
     private const val COMMAND_TIMEOUT_SECONDS = 15L
     private const val MAX_OUTPUT_BYTES = 64 * 1024
     private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z0-9._]+$")
@@ -58,34 +59,61 @@ object ShizukuHelper {
             context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
             true
         }.getOrDefault(false)
-        if (!installed) return ShizukuStatus.NOT_INSTALLED
+        val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        if (!binderAlive) {
+            return if (installed) ShizukuStatus.NOT_RUNNING else ShizukuStatus.NOT_INSTALLED
+        }
 
-        return runCatching {
-            val clazz = Class.forName("rikka.shizuku.Shizuku")
-            val pingBinder = clazz.getMethod("pingBinder").invoke(null) as? Boolean ?: false
-            if (!pingBinder) return@runCatching ShizukuStatus.NOT_RUNNING
-            val perm = clazz.getMethod("checkSelfPermission").invoke(null) as? Int
-                ?: PackageManager.PERMISSION_DENIED
-            if (perm == PackageManager.PERMISSION_GRANTED) {
-                ShizukuStatus.READY
-            } else {
-                ShizukuStatus.PERMISSION_REQUIRED
-            }
-        }.getOrElse {
-            ShizukuStatus.NOT_RUNNING
+        val isPreV11 = runCatching { Shizuku.isPreV11() }.getOrDefault(false)
+        if (isPreV11) return ShizukuStatus.NOT_RUNNING
+
+        val perm = runCatching { Shizuku.checkSelfPermission() }
+            .getOrDefault(PackageManager.PERMISSION_DENIED)
+        return if (perm == PackageManager.PERMISSION_GRANTED) {
+            ShizukuStatus.READY
+        } else {
+            ShizukuStatus.PERMISSION_REQUIRED
         }
     }
 
-    fun requestPermission(requestCode: Int = 1042): Boolean = runCatching {
-        val clazz = Class.forName("rikka.shizuku.Shizuku")
-        clazz.getMethod("requestPermission", Int::class.javaPrimitiveType).invoke(null, requestCode)
+    fun requestPermission(requestCode: Int = REQUEST_CODE_PERMISSION): Boolean = runCatching {
+        if (!Shizuku.pingBinder() || Shizuku.isPreV11()) return@runCatching false
+        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) return@runCatching true
+        if (Shizuku.shouldShowRequestPermissionRationale()) return@runCatching false
+        Shizuku.requestPermission(requestCode)
         true
     }.getOrDefault(false)
 
+    fun registerListeners(
+        onBinderChanged: () -> Unit,
+        onPermissionResult: (Int, Int) -> Unit,
+    ): () -> Unit {
+        val binderReceivedListener = Shizuku.OnBinderReceivedListener { onBinderChanged() }
+        val binderDeadListener = Shizuku.OnBinderDeadListener { onBinderChanged() }
+        val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            onPermissionResult(requestCode, grantResult)
+        }
+        runCatching {
+            Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+            Shizuku.addBinderDeadListener(binderDeadListener)
+            Shizuku.addRequestPermissionResultListener(permissionListener)
+        }
+        return {
+            runCatching {
+                Shizuku.removeBinderReceivedListener(binderReceivedListener)
+                Shizuku.removeBinderDeadListener(binderDeadListener)
+                Shizuku.removeRequestPermissionResultListener(permissionListener)
+            }
+        }
+    }
+
     suspend fun runShellCommand(command: String): Result<String> = withContext(Dispatchers.IO) {
         runCatchingNonCancelable {
-            val clazz = Class.forName("rikka.shizuku.Shizuku")
-            val newProcess = clazz.getDeclaredMethod(
+            if (!Shizuku.pingBinder()) error("shizuku binder is not running")
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                error("shizuku permission denied")
+            }
+            val newProcess = Shizuku::class.java.getDeclaredMethod(
                 "newProcess",
                 Array<String>::class.java,
                 Array<String>::class.java,

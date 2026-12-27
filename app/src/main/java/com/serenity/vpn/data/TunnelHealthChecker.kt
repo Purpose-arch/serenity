@@ -7,6 +7,8 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -31,11 +33,12 @@ object TunnelHealthChecker {
         fetchIpWhoIs() ?: fetchIpifyFallback() ?: TunnelCheckResult(error = "unreachable")
     }
 
-    private fun readBoundedText(stream: InputStream): String {
+    private suspend fun readBoundedText(stream: InputStream): String {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(4096)
         var total = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
             val n = stream.read(buf)
             if (n < 0) break
             total += n
@@ -45,7 +48,7 @@ object TunnelHealthChecker {
         return out.toString(Charsets.UTF_8.name())
     }
 
-    private fun fetchIpWhoIs(): TunnelCheckResult? = runCatchingNonCancelable {
+    private suspend fun fetchIpWhoIs(): TunnelCheckResult? = runCatchingNonCancelable {
         val conn = (URL("https://ipwho.is/").openConnection() as HttpURLConnection).apply {
             connectTimeout = TIMEOUT_MS
             readTimeout = TIMEOUT_MS
@@ -67,11 +70,12 @@ object TunnelHealthChecker {
                 isp = isp,
             )
         } finally {
+            runCatching { conn.errorStream?.close() }
             conn.disconnect()
         }
     }.getOrNull()
 
-    private fun fetchIpifyFallback(): TunnelCheckResult? = runCatchingNonCancelable {
+    private suspend fun fetchIpifyFallback(): TunnelCheckResult? = runCatchingNonCancelable {
         val conn = (URL("https://api.ipify.org?format=json").openConnection() as HttpURLConnection).apply {
             connectTimeout = TIMEOUT_MS
             readTimeout = TIMEOUT_MS
@@ -83,6 +87,7 @@ object TunnelHealthChecker {
             val ip = JSONObject(body).optString("ip").takeIf { it.isNotBlank() } ?: return@runCatchingNonCancelable null
             TunnelCheckResult(ip = ip)
         } finally {
+            runCatching { conn.errorStream?.close() }
             conn.disconnect()
         }
     }.getOrNull()

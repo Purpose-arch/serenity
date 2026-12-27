@@ -1,5 +1,7 @@
 package com.serenity.vpn.vpn.plugin
 
+import android.content.Context
+import java.io.File
 import java.util.Locale
 
 /**
@@ -12,6 +14,7 @@ object ExternalPluginCatalog {
         displayName = "amneziawg 3.1",
         supportedProtocols = setOf("awg", "amneziawg"),
         isBuiltIn = false,
+        nativeLibName = "libamneziawg.so",
     )
 
     val naiveProxy = CorePluginDescriptor(
@@ -19,6 +22,8 @@ object ExternalPluginCatalog {
         displayName = "naiveproxy",
         supportedProtocols = setOf("naive", "naiveproxy"),
         isBuiltIn = false,
+        nativeLibName = "libnaive.so",
+        packageCandidates = setOf("moe.matsuri.plugin.naive", "io.nekohasekai.sfa.plugin.naive"),
     )
 
     val mieru = CorePluginDescriptor(
@@ -26,6 +31,8 @@ object ExternalPluginCatalog {
         displayName = "mieru",
         supportedProtocols = setOf("mieru"),
         isBuiltIn = false,
+        nativeLibName = "libmieru.so",
+        packageCandidates = setOf("moe.matsuri.plugin.mieru", "io.nekohasekai.sfa.plugin.mieru"),
     )
 
     val finalMask = CorePluginDescriptor(
@@ -33,6 +40,7 @@ object ExternalPluginCatalog {
         displayName = "finalmask",
         supportedProtocols = setOf("finalmask"),
         isBuiltIn = false,
+        nativeLibName = "libfinalmask.so",
     )
 
     val all: List<CorePluginDescriptor> = listOf(
@@ -45,6 +53,27 @@ object ExternalPluginCatalog {
     fun findByProtocol(protocol: String): CorePluginDescriptor? {
         val normalized = protocol.trim().lowercase(Locale.ROOT)
         return all.firstOrNull { normalized in it.supportedProtocols }
+    }
+
+    /**
+     * Checks whether [descriptor]'s native library is bundled in `nativeLibraryDir`
+     * or any of its candidate Android plugin packages is installed.
+     */
+    fun isInstalled(context: Context, descriptor: CorePluginDescriptor): Boolean {
+        val libName = descriptor.nativeLibName
+        if (!libName.isNullOrBlank()) {
+            val nativeDir = context.applicationInfo?.nativeLibraryDir
+            if (!nativeDir.isNullOrBlank() && File(nativeDir, libName).isFile) {
+                return true
+            }
+        }
+        val pm = context.packageManager
+        return descriptor.packageCandidates.any { pkg ->
+            runCatching {
+                pm.getPackageInfo(pkg, 0)
+                true
+            }.getOrDefault(false)
+        }
     }
 }
 

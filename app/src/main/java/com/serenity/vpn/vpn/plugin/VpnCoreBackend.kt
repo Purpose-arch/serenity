@@ -9,6 +9,8 @@ data class CorePluginDescriptor(
     val displayName: String,
     val supportedProtocols: Set<String>,
     val isBuiltIn: Boolean = false,
+    val nativeLibName: String? = null,
+    val packageCandidates: Set<String> = emptySet(),
 )
 
 interface VpnCoreBackend {
@@ -21,6 +23,7 @@ interface VpnCoreBackend {
 class CoreBackendRegistry(
     backends: List<VpnCoreBackend> = emptyList(),
 ) {
+    private val lock = Any()
     private val registered = LinkedHashMap<String, VpnCoreBackend>()
     private var activeId: String? = null
 
@@ -29,36 +32,51 @@ class CoreBackendRegistry(
     }
 
     fun register(backend: VpnCoreBackend) {
-        registered[backend.descriptor.id] = backend
+        synchronized(lock) {
+            registered[backend.descriptor.id] = backend
+        }
     }
 
-    fun listAll(): List<CorePluginDescriptor> = registered.values.map { it.descriptor }
+    fun listAll(): List<CorePluginDescriptor> = synchronized(lock) {
+        registered.values.map { it.descriptor }
+    }
 
-    fun activeBackend(): VpnCoreBackend? = activeId?.let { registered[it] }
+    fun activeBackend(): VpnCoreBackend? = synchronized(lock) {
+        activeId?.let { registered[it] }
+    }
 
     /**
      * Switches to [backendId], stopping any previously active backend first so only
      * a single proxy core runs at any time.
      */
-    fun activate(backendId: String, configJson: String): Result<Unit> {
+    fun activate(backendId: String, configJson: String): Result<Unit> = synchronized(lock) {
         val next = registered[backendId]
-            ?: return Result.failure(IllegalArgumentException("unknown backend: $backendId"))
+            ?: return@synchronized Result.failure(IllegalArgumentException("unknown backend: $backendId"))
         if (!next.isAvailable) {
-            return Result.failure(IllegalStateException("backend unavailable: $backendId"))
+            return@synchronized Result.failure(IllegalStateException("backend unavailable: $backendId"))
         }
-        val current = activeBackend()
-        if (current != null && current.descriptor.id != backendId) {
-            current.stop()
+        val current = activeId?.let { registered[it] }
+        if (current != null) {
+            val stopRes = current.stop()
+            if (stopRes.isFailure) {
+                return@synchronized Result.failure(
+                    stopRes.exceptionOrNull()
+                        ?: IllegalStateException("failed to stop active backend: ${current.descriptor.id}"),
+                )
+            }
             activeId = null
         }
-        return next.start(configJson).onSuccess {
+        next.start(configJson).onSuccess {
             activeId = backendId
         }
     }
 
-    fun stopActive(): Result<Unit> {
-        val current = activeBackend() ?: return Result.success(Unit)
-        activeId = null
-        return current.stop()
+    fun stopActive(): Result<Unit> = synchronized(lock) {
+        val current = activeId?.let { registered[it] } ?: return@synchronized Result.success(Unit)
+        val res = current.stop()
+        if (res.isSuccess) {
+            activeId = null
+        }
+        res
     }
 }

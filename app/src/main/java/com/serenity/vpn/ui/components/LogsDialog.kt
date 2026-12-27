@@ -394,14 +394,18 @@ fun LogsDialog(
 private val REDACT_URL_REGEX = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
 private val REDACT_UUID_REGEX = Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}""")
 private val RAW_EPOCH_PREFIX = Regex("""^(\d{13})\s*\|\s*""")
+private val LOG_TIME_FORMATTER: java.time.format.DateTimeFormatter =
+    java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
 
 private fun formatCompactLogLine(raw: String): String {
     val match = RAW_EPOCH_PREFIX.find(raw)
     return if (match != null) {
         val millis = match.groupValues[1].toLongOrNull() ?: return raw
-        val fmt = java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT)
+        val formattedTime = java.time.Instant.ofEpochMilli(millis)
+            .atZone(java.time.ZoneId.systemDefault())
+            .format(LOG_TIME_FORMATTER)
         val rest = raw.substring(match.range.last + 1).replace(" | ", " · ")
-        "${fmt.format(java.util.Date(millis))}  $rest"
+        "$formattedTime  $rest"
     } else {
         raw.replace(" | ", " · ")
     }

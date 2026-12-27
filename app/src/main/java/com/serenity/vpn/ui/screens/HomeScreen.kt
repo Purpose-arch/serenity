@@ -55,6 +55,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.serenity.vpn.R
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeDisplaySettings
@@ -493,18 +496,25 @@ fun HomeScreen(
             }
             var downBps by remember { mutableLongStateOf(0L) }
             var upBps by remember { mutableLongStateOf(0L) }
-            LaunchedEffect(isConnected, isActiveTab, ui.showHomeSpeedStrip, showNodePill) {
+            val lifecycleOwner = LocalLifecycleOwner.current
+            LaunchedEffect(lifecycleOwner, isConnected, isActiveTab, ui.showHomeSpeedStrip, showNodePill) {
                 if (!isConnected || !isActiveTab || !ui.showHomeSpeedStrip || !showNodePill) {
                     downBps = 0L
                     upBps = 0L
                     return@LaunchedEffect
                 }
                 val socketFile = File(context.filesDir, "clash_api.sock")
-                var prevDown = -1L
-                var prevUp = -1L
-                var prevAt = 0L
-                while (true) {
-                    if (socketFile.exists()) {
+                if (!socketFile.exists()) {
+                    downBps = 0L
+                    upBps = 0L
+                    return@LaunchedEffect
+                }
+                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    var prevDown = -1L
+                    var prevUp = -1L
+                    var prevAt = 0L
+                    while (true) {
+                        if (!socketFile.exists()) break
                         val res = ClashApiSocketClient.fetchConnections(socketFile.absolutePath)
                         res.getOrNull()?.let { conns ->
                             val totalDown = conns.sumOf { it.downloadBytes }
@@ -519,8 +529,8 @@ fun HomeScreen(
                             prevUp = totalUp
                             prevAt = now
                         }
+                        delay(1500L)
                     }
-                    delay(1500L)
                 }
             }
 

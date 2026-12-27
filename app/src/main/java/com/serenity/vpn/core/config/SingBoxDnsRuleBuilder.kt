@@ -114,6 +114,8 @@ internal object SingBoxDnsRuleBuilder {
         settings: AppSettings,
         safeMtu: Int,
         useSingBox115Stack: Boolean = false,
+        useHevSocks5Inbound: Boolean = false,
+        hevSocks5Port: Int = 10808,
     ) {
         val stackValue = when (settings.tunStack) {
             TunStack.AUTO -> if (useSingBox115Stack) null else "mixed"
@@ -122,32 +124,41 @@ internal object SingBoxDnsRuleBuilder {
             TunStack.GVISOR -> "gvisor"
         }
         putJsonArray("inbounds") {
-            addJsonObject {
-                put("type", "tun")
-                put("tag", "tun-in")
-                put("mtu", safeMtu)
-                if (stackValue != null) {
-                    put("stack", stackValue)
+            if (useHevSocks5Inbound) {
+                addJsonObject {
+                    put("type", "socks")
+                    put("tag", "hev-socks-in")
+                    put("listen", "127.0.0.1")
+                    put("listen_port", hevSocks5Port.coerceIn(1024, 65535))
                 }
-                put("auto_route", true)
-                put("strict_route", settings.strictRouteEnabled)
-                if (settings.endpointIndependentNat) {
-                    put("endpoint_independent_nat", true)
-                }
-                putJsonArray("address") {
-                    add("172.19.0.1/30")
-                    if (settings.ipv6Mode != Ipv6Mode.OFF) {
-                        add("fdfe:dcba:9876::1/126")
+            } else {
+                addJsonObject {
+                    put("type", "tun")
+                    put("tag", "tun-in")
+                    put("mtu", safeMtu)
+                    if (stackValue != null) {
+                        put("stack", stackValue)
                     }
-                }
-                putJsonArray("route_exclude_address") {
-                    add("10.0.0.0/8")
-                    add("192.168.0.0/16")
-                    add("169.254.0.0/16")
-                    add("224.0.0.0/4")
-                    if (settings.ipv6Mode != Ipv6Mode.OFF) {
-                        add("fe80::/10")
-                        add("ff00::/8")
+                    put("auto_route", true)
+                    put("strict_route", settings.strictRouteEnabled)
+                    if (settings.endpointIndependentNat) {
+                        put("endpoint_independent_nat", true)
+                    }
+                    putJsonArray("address") {
+                        add("172.19.0.1/30")
+                        if (settings.ipv6Mode != Ipv6Mode.OFF) {
+                            add("fdfe:dcba:9876::1/126")
+                        }
+                    }
+                    putJsonArray("route_exclude_address") {
+                        add("10.0.0.0/8")
+                        add("192.168.0.0/16")
+                        add("169.254.0.0/16")
+                        add("224.0.0.0/4")
+                        if (settings.ipv6Mode != Ipv6Mode.OFF) {
+                            add("fe80::/10")
+                            add("ff00::/8")
+                        }
                     }
                 }
             }

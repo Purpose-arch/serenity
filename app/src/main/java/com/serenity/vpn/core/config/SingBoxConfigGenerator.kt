@@ -112,6 +112,8 @@ object SingBoxConfigGenerator {
         groupDetourTag: String? = null,
         clashApiSocketPath: String? = null,
         includeClashApi: Boolean = false,
+        useHevSocks5Inbound: Boolean = false,
+        hevSocks5Port: Int = 10808,
     ): String {
         val sourceNodes = if (includeOnlyActiveGroup && activeGroupNodes.isNotEmpty()) {
             val manualMatch = preferredDefaultTag?.let { pref ->
@@ -196,6 +198,8 @@ object SingBoxConfigGenerator {
                 settings = settings,
                 safeMtu = safeMtu,
                 useSingBox115Stack = useSingBox115Stack,
+                useHevSocks5Inbound = useHevSocks5Inbound,
+                hevSocks5Port = hevSocks5Port,
             )
 
             putJsonArray("outbounds") {

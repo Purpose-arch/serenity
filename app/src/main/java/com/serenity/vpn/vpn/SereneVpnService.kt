@@ -22,6 +22,7 @@ import com.serenity.vpn.R
 import com.serenity.vpn.data.ActiveTunnelMeta
 import com.serenity.vpn.data.SerenityStore
 import com.serenity.vpn.ui.i18n.localizedFor
+import com.serenity.vpn.vpn.plugin.HevSocks5TunnelBridge
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -66,6 +67,9 @@ class SereneVpnService : VpnService() {
 
     @Volatile
     private var cachedNodeIdByTag: Map<String, String> = emptyMap()
+    private val hevBridge by lazy { HevSocks5TunnelBridge() }
+    @Volatile
+    private var hevActive: Boolean = false
     private var tunInterface: ParcelFileDescriptor? = null
 
     @Volatile
@@ -290,7 +294,22 @@ class SereneVpnService : VpnService() {
 
             tunInterface?.close()
             tunInterface = null
+            val useHev = persistedMeta?.hevTunnelEnabled == true && hevBridge.isAvailable
+            val effectiveMtu = persistedMeta?.mtu?.takeIf { it in 1280..9000 } ?: configSummary.mtu
             coreBridge.start(configJson, -1).getOrThrow()
+
+            if (startGeneration.get() != gen) {
+                stopTunnel(broadcast = false)
+                return
+            }
+
+            if (useHev) {
+                startHevTun(
+                    mtu = effectiveMtu,
+                    ipv6Enabled = persistedMeta?.ipv6Enabled == true,
+                    bypass = bypass,
+                )
+            }
 
             if (startGeneration.get() != gen) {
                 stopTunnel(broadcast = false)
@@ -301,7 +320,10 @@ class SereneVpnService : VpnService() {
             connectedSinceMs = System.currentTimeMillis()
             lastPingCheckElapsedMs = SystemClock.elapsedRealtime()
             crashBreaker.reset()
-            lifecycleLog.record("TUN_STARTED", "mtu=${configSummary.mtu} bypass=${bypass.size}")
+            lifecycleLog.record(
+                "TUN_STARTED",
+                "mode=${if (useHev) "hev" else "libbox"} mtu=$effectiveMtu bypass=${bypass.size}",
+            )
 
             val label = activeLabel.ifBlank { locCtx.getString(R.string.mode_auto) }
             ensureForeground(
@@ -481,9 +503,50 @@ class SereneVpnService : VpnService() {
         VpnStateBroadcasts.broadcastDelays(this, selectedTag, delaysByTag, cachedNodeIdByTag)
     }
 
+    private fun startHevTun(mtu: Int, ipv6Enabled: Boolean, bypass: List<String>) {
+        val builder = Builder()
+            .setSession("serenity")
+            .setMtu(mtu.coerceIn(1280, 9000))
+            .addAddress("198.18.0.1", 30)
+            .addDnsServer("198.18.0.2")
+            .addRoute("0.0.0.0", 0)
+        if (ipv6Enabled) {
+            runCatching {
+                builder.addAddress("fdfe:dcba:9876::1", 126)
+                builder.addRoute("::", 0)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setMetered(false)
+        }
+        val excluded = LinkedHashSet<String>().apply {
+            add(packageName)
+            bypass.filter { it.isNotBlank() }.forEach(::add)
+        }
+        for (pkg in excluded) {
+            runCatching { builder.addDisallowedApplication(pkg) }
+                .onFailure { Log.w(LOG_TAG, "hev addDisallowedApplication($pkg) failed: ${it.message}") }
+        }
+        val pfd = builder.establish()
+            ?: throw IllegalStateException("VpnService.Builder.establish() returned null for hev-socks5-tunnel")
+        tunInterface = pfd
+        hevBridge.startForVpn(
+            filesDir = filesDir,
+            tunFd = pfd.fd,
+            socks5Port = HevSocks5TunnelBridge.DEFAULT_SOCKS5_PORT,
+            mtu = mtu,
+            ipv6Address = if (ipv6Enabled) "fdfe:dcba:9876::1" else null,
+        ).getOrThrow()
+        hevActive = true
+    }
+
     private fun stopTunnel(broadcast: Boolean) {
         isRunning = false
         connectedSinceMs = 0L
+        if (hevActive) {
+            runCatching { hevBridge.stop() }.onFailure { Log.w(LOG_TAG, "hevBridge.stop failed: ${it.message}") }
+            hevActive = false
+        }
         runCatching { coreBridge.stop() }.onFailure { Log.w(LOG_TAG, "coreBridge.stop failed: ${it.message}") }
         runCatching { tunInterface?.close() }
         tunInterface = null

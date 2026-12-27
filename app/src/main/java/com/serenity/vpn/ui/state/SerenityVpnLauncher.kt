@@ -6,6 +6,7 @@ import androidx.core.content.ContextCompat
 import com.serenity.vpn.BuildConfig
 import com.serenity.vpn.core.config.LibboxVersionPolicy
 import com.serenity.vpn.core.config.SingBoxConfigGenerator
+import com.serenity.vpn.core.model.Ipv6Mode
 import com.serenity.vpn.core.model.NetworkKind
 import com.serenity.vpn.core.model.Node
 import com.serenity.vpn.core.model.NodeGroupRule
@@ -18,6 +19,7 @@ import com.serenity.vpn.data.SerenitySnapshot
 import com.serenity.vpn.data.SerenityStore
 import com.serenity.vpn.vpn.ClashApiSocketHelper
 import com.serenity.vpn.vpn.SereneVpnService
+import com.serenity.vpn.vpn.plugin.HevSocks5TunnelBridge
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,6 +59,8 @@ internal object SerenityVpnLauncher {
         } else {
             snap.settings
         }
+        val useHevTunnel = effectiveSettings.hevTunnelEnabled && HevSocks5TunnelBridge.isNativeLibraryLoaded()
+        val ipv6Enabled = effectiveSettings.ipv6Mode != Ipv6Mode.OFF
         val groupDetourTag = SingBoxConfigGenerator.resolveGroupDetourTag(rule, snap.groups)
         val clashApiSocketPath = ClashApiSocketHelper.socketPath(context.filesDir)
         val configNodes = buildConfigNodes(snap, evalNodes)
@@ -78,6 +82,8 @@ internal object SerenityVpnLauncher {
             clashApiSocketPath = clashApiSocketPath,
             useSingBox115TlsFragment = isSingBox115,
             useSingBox115Stack = isSingBox115,
+            useHevSocks5Inbound = useHevTunnel,
+            hevSocks5Port = HevSocks5TunnelBridge.DEFAULT_SOCKS5_PORT,
         )
         store.saveActiveTunnelBundle(
             configJson = configJson,
@@ -86,6 +92,8 @@ internal object SerenityVpnLauncher {
             mtu = effectiveMtu,
             activeGroupTag = activeTag,
             nodeIdByTag = nodeIdByTag,
+            hevTunnelEnabled = useHevTunnel,
+            ipv6Enabled = ipv6Enabled,
         )
 
         val intent = Intent(context, SereneVpnService::class.java).apply {

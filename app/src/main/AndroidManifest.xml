@@ -177,6 +177,15 @@
                 android:resource="@xml/widget_serenity_wide_info" />
         </receiver>
 
+        <!-- Shizuku binder provider for optional shell/ADB diagnostics & background protection -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
     </application>
 
 </manifest>
