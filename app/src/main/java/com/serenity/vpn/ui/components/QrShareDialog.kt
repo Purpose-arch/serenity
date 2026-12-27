@@ -229,17 +229,20 @@ fun QrShareDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = SereneDialogTokens.FooterTopGap),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.FooterButtonGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
                     text = stringResource(R.string.action_close).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
+                    modifier = Modifier.weight(1f),
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
                     text = stringResource(R.string.qr_share).lowercase(Locale.ROOT),
                     enabled = payload.isNotBlank(),
+                    modifier = Modifier.weight(1f),
+                    fillWidth = true,
                     onClick = {
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"

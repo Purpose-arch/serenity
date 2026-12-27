@@ -73,11 +73,11 @@ object SereneTokens {
     val RowMinHeight = 48.dp
     val ProgressBarHeight = 6.dp
 
-    // Modal / dialog law — balanced compact Liquid Glass density
+    // Modal / dialog law — unified v3 Liquid Glass density (28dp outer / 20dp pad / 14dp gap)
     val DialogMarginH = 14.dp
-    val DialogPadding = 16.dp
-    val DialogGap = 12.dp
-    val DialogRadius = 24.dp
+    val DialogPadding = 20.dp
+    val DialogGap = 14.dp
+    val DialogRadius = 28.dp
 
     // Controls & icons (Apple HIG 44.dp minimum touch target)
     val IconButtonSize = 44.dp

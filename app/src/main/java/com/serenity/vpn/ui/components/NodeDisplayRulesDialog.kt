@@ -298,17 +298,20 @@ fun NodeDisplayRulesDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = SereneDialogTokens.FooterTopGap),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.FooterButtonGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
                     text = stringResource(R.string.action_cancel).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
+                    modifier = Modifier.weight(1f),
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
                     text = stringResource(R.string.action_save).lowercase(Locale.ROOT),
                     enabled = true,
+                    modifier = Modifier.weight(1f),
+                    fillWidth = true,
                     onClick = {
                         val toSave = draft
                         dismissWithMorph { onSave(toSave) }

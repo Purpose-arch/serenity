@@ -189,7 +189,6 @@ fun AddSubscriptionDialog(
                     },
                 )
 
-                DialogHairlineDivider()
 
                 DialogInsetTextField(
                     value = payload,
@@ -226,17 +225,20 @@ fun AddSubscriptionDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = SereneDialogTokens.FooterTopGap),
-                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.FooterButtonGap, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.FooterButtonGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
                     text = stringResource(R.string.action_cancel).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
+                    modifier = Modifier.weight(1f),
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
                     text = stringResource(R.string.action_import).lowercase(Locale.ROOT),
                     enabled = canImport,
+                    modifier = Modifier.weight(1f),
+                    fillWidth = true,
                     onClick = {
                         if (canImport) {
                             val t = title

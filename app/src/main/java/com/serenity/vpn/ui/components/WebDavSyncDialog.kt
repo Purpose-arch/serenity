@@ -88,26 +88,31 @@ fun WebDavSyncDialog(
                         autoCorrectEnabled = false,
                     ),
                 )
-                DialogHairlineDivider()
-                DialogInsetTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    placeholder = stringResource(R.string.webdav_user_hint).lowercase(Locale.ROOT),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                )
-                DialogInsetTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    placeholder = stringResource(R.string.webdav_pass_hint).lowercase(Locale.ROOT),
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        autoCorrectEnabled = false,
-                    ),
-                )
-                DialogHairlineDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DialogInsetTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        placeholder = stringResource(R.string.webdav_user_hint).lowercase(Locale.ROOT),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                    )
+                    DialogInsetTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        placeholder = stringResource(R.string.webdav_pass_hint).lowercase(Locale.ROOT),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                        ),
+                    )
+                }
                 DialogInsetTextField(
                     value = encryptionPassword,
                     onValueChange = { encryptionPassword = it },
@@ -259,6 +264,7 @@ fun WebDavSyncDialog(
                 enabled = !busy,
                 onClick = { dismissWithMorph() },
                 modifier = Modifier.fillMaxWidth(),
+                fillWidth = true,
             )
         }
     }

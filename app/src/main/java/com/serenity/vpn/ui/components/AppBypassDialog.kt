@@ -387,6 +387,7 @@ fun AppBypassDialog(
 
             // Clean full-width footer button with zero dead empty space
             DialogFooterPrimaryButton(
+                fillWidth = true,
                 text = stringResource(R.string.action_done, selectedPackages.size).lowercase(Locale.ROOT),
                 enabled = true,
                 onClick = { dismissWithMorph() },

@@ -111,6 +111,7 @@ object SingBoxConfigGenerator {
         useSingBox115Stack: Boolean = false,
         groupDetourTag: String? = null,
         clashApiSocketPath: String? = null,
+        includeClashApi: Boolean = false,
     ): String {
         val sourceNodes = if (includeOnlyActiveGroup && activeGroupNodes.isNotEmpty()) {
             val manualMatch = preferredDefaultTag?.let { pref ->
@@ -177,7 +178,7 @@ object SingBoxConfigGenerator {
                     put("store_fakeip", useFakeIp)
                     put("store_dns", true)
                 }
-                if (settings.diagnosticsApiEnabled && !clashApiSocketPath.isNullOrBlank()) {
+                if (includeClashApi && settings.diagnosticsApiEnabled && !clashApiSocketPath.isNullOrBlank()) {
                     putJsonObject("clash_api") {
                         put("external_controller", "unix:$clashApiSocketPath")
                     }

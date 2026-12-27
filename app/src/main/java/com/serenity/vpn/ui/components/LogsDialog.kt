@@ -349,7 +349,7 @@ fun LogsDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = SereneDialogTokens.FooterTopGap),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.FooterButtonGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
@@ -404,6 +404,8 @@ fun LogsDialog(
                 DialogFooterPrimaryButton(
                     text = stringResource(R.string.action_close).lowercase(Locale.ROOT),
                     enabled = true,
+                    modifier = Modifier.weight(1f),
+                    fillWidth = true,
                     onClick = { dismissWithMorph() },
                 )
             }

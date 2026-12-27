@@ -71,7 +71,7 @@ fun EditSubscriptionDialog(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.FooterButtonGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -116,7 +116,6 @@ fun EditSubscriptionDialog(
                     },
                 )
                 if (subscription.url.isNotBlank()) {
-                    DialogHairlineDivider()
                     DialogInsetTextField(
                         value = url,
                         onValueChange = { url = it },
@@ -144,17 +143,20 @@ fun EditSubscriptionDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = SereneDialogTokens.FooterTopGap),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.FooterButtonGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
                     text = stringResource(R.string.action_cancel).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
+                    modifier = Modifier.weight(1f),
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
                     text = stringResource(R.string.action_save).lowercase(Locale.ROOT),
                     enabled = canSave,
+                    modifier = Modifier.weight(1f),
+                    fillWidth = true,
                     onClick = {
                         if (canSave) {
                             dismissWithMorph { onSave(title.trim(), url.trim()) }

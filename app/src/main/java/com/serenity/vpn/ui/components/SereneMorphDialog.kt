@@ -122,8 +122,8 @@ internal fun SereneMorphMenu(
     onDismiss: () -> Unit,
     anchorBoundsInRoot: Rect?,
     onDismissStart: (() -> Unit)? = null,
-    minWidth: Dp = 188.dp,
-    maxWidth: Dp = 264.dp,
+    minWidth: Dp = 176.dp,
+    maxWidth: Dp = 248.dp,
     content: @Composable SereneMorphDialogScope.() -> Unit,
 ) {
     SereneMorphSurface(
@@ -131,7 +131,7 @@ internal fun SereneMorphMenu(
         anchorBoundsInRoot = anchorBoundsInRoot,
         onDismissStart = onDismissStart,
         cardRadius = 18.dp,
-        scrimMaxAlpha = 0.22f,
+        scrimMaxAlpha = 0.28f,
         anchoredMenuMode = true,
         cardModifier = Modifier.widthIn(min = minWidth, max = maxWidth),
         padding = 6.dp,
@@ -170,8 +170,8 @@ private fun SereneMorphSurface(
     val screenW = with(density) { config.screenWidthDp.dp.toPx() }.coerceAtLeast(1f)
     val screenH = with(density) { config.screenHeightDp.dp.toPx() }.coerceAtLeast(1f)
     val cardRadiusPx = with(density) { cardRadius.toPx() }
-    val rimWidthPx = with(density) { 0.8.dp.toPx() }
-    val menuGapPx = with(density) { 6.dp.toPx() }
+    val rimWidthPx = with(density) { 0.75.dp.toPx() }
+    val menuGapPx = with(density) { 4.dp.toPx() }
     val screenEdgeMarginPx = with(density) { 12.dp.toPx() }
     val safeAnchor = remember(anchorBoundsInRoot, screenW, screenH) {
         if (anchorBoundsInRoot != null && anchorBoundsInRoot.width > 0f && anchorBoundsInRoot.height > 0f) {
@@ -349,7 +349,7 @@ private fun SereneMorphSurface(
                             val topLeft = Offset(frame.platter.left, frame.platter.top)
                             val sz = Size(frame.platter.width, frame.platter.height)
                             val fillBaseAlpha = if (anchoredMenuMode) {
-                                if (palette.isDark) 0.96f else 0.98f
+                                if (palette.isDark) 0.985f else 0.995f
                             } else {
                                 palette.surfaceElevated.alpha
                             }
@@ -470,7 +470,7 @@ internal fun SereneMorphMenuItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 38.dp)
+            .defaultMinSize(minHeight = 40.dp)
             .clip(itemShape)
             .background(bg, itemShape)
             .semantics { role = Role.Button }
@@ -479,13 +479,13 @@ internal fun SereneMorphMenuItem(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leadingIcon != null) {
@@ -506,7 +506,7 @@ internal fun SereneMorphMenuItem(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = fg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -514,9 +514,9 @@ internal fun SereneMorphMenuItem(
         }
         if (countText != null || (trailingActionIcon != null && onTrailingAction != null)) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 8.dp),
+                modifier = Modifier.padding(start = 6.dp),
             ) {
                 if (countText != null) {
                     Text(
@@ -541,7 +541,7 @@ internal fun SereneMorphMenuItem(
                         Icon(
                             imageVector = trailingActionIcon,
                             contentDescription = trailingActionDesc,
-                            tint = palette.textSecondary,
+                            tint = palette.textPrimary,
                             modifier = Modifier.size(13.dp),
                         )
                     }

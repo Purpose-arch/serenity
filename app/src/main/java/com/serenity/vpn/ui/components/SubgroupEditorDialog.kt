@@ -497,13 +497,14 @@ fun SubgroupEditorDialog(
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = SereneDialogTokens.FooterTopGap),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.FooterButtonGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val isEditing = initial != null && onDelete != null
                 DialogFooterGhostButton(
                     text = stringResource(if (isEditing) R.string.action_delete else R.string.action_cancel).lowercase(Locale.ROOT),
                     color = if (isEditing) palette.danger else palette.textSecondary,
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         dismissWithMorph { if (isEditing) onDelete(initial.id) }
                     },
@@ -511,6 +512,8 @@ fun SubgroupEditorDialog(
                 DialogFooterPrimaryButton(
                     text = stringResource(R.string.action_save).lowercase(Locale.ROOT),
                     enabled = !hasCycleError,
+                    modifier = Modifier.weight(1f),
+                    fillWidth = true,
                     onClick = {
                         if (!hasCycleError) {
                             val ruleToSave = draftRule

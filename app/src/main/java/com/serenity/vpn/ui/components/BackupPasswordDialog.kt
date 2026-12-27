@@ -98,12 +98,13 @@ fun BackupPasswordDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = SereneDialogTokens.FooterTopGap),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(SereneDialogTokens.FooterButtonGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogFooterGhostButton(
                     text = stringResource(R.string.action_cancel).lowercase(Locale.ROOT),
                     color = palette.textSecondary,
+                    modifier = Modifier.weight(1f),
                     onClick = { dismissWithMorph() },
                 )
                 DialogFooterPrimaryButton(
@@ -111,6 +112,8 @@ fun BackupPasswordDialog(
                         if (isExport) R.string.action_save else R.string.action_import,
                     ).lowercase(Locale.ROOT),
                     enabled = canConfirm,
+                    modifier = Modifier.weight(1f),
+                    fillWidth = true,
                     onClick = {
                         val pwd = password.takeIf { it.isNotEmpty() }
                         dismissWithMorph { onConfirm(pwd) }

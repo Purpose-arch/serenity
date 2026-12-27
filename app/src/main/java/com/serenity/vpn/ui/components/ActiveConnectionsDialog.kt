@@ -250,6 +250,8 @@ fun ActiveConnectionsDialog(
                 DialogFooterPrimaryButton(
                     text = stringResource(R.string.action_close).lowercase(Locale.ROOT),
                     enabled = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    fillWidth = true,
                     onClick = { dismissWithMorph() },
                 )
             }

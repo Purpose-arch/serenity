@@ -53,15 +53,15 @@ import com.serenity.vpn.theme.SereneShapes
  */
 internal object SereneDialogTokens {
     val SectionRadius = com.serenity.vpn.theme.SereneShapes.InnerRadius
-    val FieldRadius = com.serenity.vpn.theme.SereneShapes.SmallRadius
+    val FieldRadius = 999.dp
     val SectionShape = RoundedCornerShape(SectionRadius)
-    val FieldShape = RoundedCornerShape(FieldRadius)
+    val FieldShape = SereneShapes.Capsule
     val SectionPadding = 12.dp
-    val SectionGap = 10.dp
-    val ItemGap = 8.dp
-    val FooterTopGap = 2.dp
-    val FooterButtonGap = 8.dp
-    val DividerAlpha = 0.55f
+    val SectionGap = 12.dp
+    val ItemGap = 10.dp
+    val FooterTopGap = 4.dp
+    val FooterButtonGap = 10.dp
+    val DividerAlpha = 0.40f
 }
 
 /**
@@ -73,17 +73,17 @@ internal fun DialogInsetCard(
     borderColor: Color? = null,
     fillColor: Color? = null,
     contentPadding: Dp = SereneDialogTokens.SectionPadding,
-    contentSpacing: Dp = 8.dp,
+    contentSpacing: Dp = SereneDialogTokens.ItemGap,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalSerenePalette.current
-    val resolvedFill = fillColor ?: palette.surfaceSubtle.copy(alpha = if (palette.isDark) 0.58f else 0.72f)
-    val resolvedBorder = borderColor ?: palette.rimTop.copy(alpha = if (palette.isDark) 0.55f else 0.75f)
+    val resolvedFill = fillColor ?: palette.surfaceSubtle.copy(alpha = if (palette.isDark) 0.74f else 0.80f)
+    val resolvedBorder = borderColor ?: palette.rimTop.copy(alpha = if (palette.isDark) 0.28f else 0.55f)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(resolvedFill, SereneDialogTokens.SectionShape)
-            .border(0.75.dp, resolvedBorder, SereneDialogTokens.SectionShape)
+            .border(0.6.dp, resolvedBorder, SereneDialogTokens.SectionShape)
             .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(contentSpacing),
         content = content,
@@ -117,7 +117,7 @@ internal fun DialogInsetTextField(
     placeholder: String,
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
-    minHeight: Dp = 40.dp,
+    minHeight: Dp = 46.dp,
     maxLines: Int = if (singleLine) 1 else 5,
     isError: Boolean = false,
     accentColor: Color? = null,
@@ -170,8 +170,8 @@ internal fun DialogInsetTextField(
                 indication = null,
             ) { runCatching { focusRequester.requestFocus() } }
             .padding(
-                horizontal = if (shape == SereneShapes.Capsule) 14.dp else 12.dp,
-                vertical = if (singleLine) 9.dp else 10.dp,
+                horizontal = if (shape == SereneShapes.Capsule && singleLine) 18.dp else 14.dp,
+                vertical = if (singleLine) 10.dp else 12.dp,
             ),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -189,7 +189,7 @@ internal fun DialogInsetTextField(
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
-                    style = resolvedStyle.copy(color = palette.textSecondary.copy(alpha = 0.72f)),
+                    style = resolvedStyle.copy(color = palette.textSecondary.copy(alpha = 0.82f)),
                     maxLines = if (singleLine) 1 else 2,
                 )
             }
@@ -226,7 +226,7 @@ internal fun DialogInsetTextFieldValue(
     placeholder: String,
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
-    minHeight: Dp = 40.dp,
+    minHeight: Dp = 46.dp,
     maxLines: Int = if (singleLine) 1 else 5,
     isError: Boolean = false,
     accentColor: Color? = null,
@@ -267,7 +267,7 @@ internal fun DialogInsetTextFieldValue(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) { runCatching { focusRequester.requestFocus() } }
-            .padding(horizontal = 12.dp, vertical = if (singleLine) 9.dp else 10.dp),
+            .padding(horizontal = if (singleLine) 18.dp else 14.dp, vertical = if (singleLine) 10.dp else 12.dp),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
     ) {
         Box(modifier = Modifier.weight(1f)) {
@@ -381,21 +381,24 @@ internal fun DialogFooterGhostButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalSerenePalette.current
     Box(
         modifier = modifier
-            .heightIn(min = com.serenity.vpn.theme.SereneTokens.IconButtonSize)
+            .heightIn(min = 44.dp)
             .sereneTactileCapsule(
                 shape = SereneShapes.Capsule,
-                pressScale = 1.06f,
+                pressScale = 1.04f,
                 glowColor = color,
                 glowAlpha = 0.14f,
             )
+            .background(palette.surfaceSubtle.copy(alpha = if (palette.isDark) 0.85f else 0.90f), SereneShapes.Capsule)
+            .clip(SereneShapes.Capsule)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -416,6 +419,7 @@ internal fun DialogFooterPrimaryButton(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    fillWidth: Boolean = false,
 ) {
     val palette = LocalSerenePalette.current
     Box(
@@ -424,8 +428,9 @@ internal fun DialogFooterPrimaryButton(
         SereneGlassPrimaryButton(
             text = text,
             onClick = { if (enabled) onClick() },
+            modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier,
             containerColor = if (enabled) palette.accent else palette.surfaceSubtle,
-            contentColor = if (enabled) Color.White else palette.textSecondary,
+            contentColor = if (enabled) (if (palette.isDark) Color(0xFF19142B) else Color.White) else palette.textSecondary,
         )
     }
 }
