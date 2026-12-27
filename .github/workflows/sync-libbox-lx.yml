@@ -178,31 +178,37 @@ jobs:
             echo "==> Ensuring required build tags (with_clash_api) in cmd/internal/build_libbox"
           fi
           python3 - << 'PY'
-          import pathlib, re
+          import pathlib, re, sys
           main_go = pathlib.Path("cmd/internal/build_libbox/main.go")
           if main_go.exists():
               src = main_go.read_text(encoding="utf-8")
-              if "with_clash_api" not in src:
+              if "with_clash_api" in src:
+                  print("with_clash_api already present in cmd/internal/build_libbox/main.go")
+              else:
+                  # Handle comma-separated tag strings: "with_gvisor,...,with_utls" -> "...,with_clash_api"
+                  def add_to_csv_tag(m):
+                      val = m.group(1)
+                      if "with_clash_api" in val:
+                          return m.group(0)
+                      return f'"{val},with_clash_api"'
+
                   patched, count = re.subn(
-                      r'("with_utls")',
-                      r'\1, "with_clash_api"',
+                      r'"([^"]*(?:with_gvisor|with_utls)[^"]*)"',
+                      lambda m: (
+                          add_to_csv_tag(m)
+                          if "," in m.group(1)
+                          else f'{m.group(0)}, "with_clash_api"'
+                      ),
                       src,
-                      count=1,
                   )
                   if count == 0:
-                      patched, count = re.subn(
-                          r'("with_gvisor")',
-                          r'\1, "with_clash_api"',
-                          src,
-                          count=1,
-                      )
-                  if count > 0:
-                      main_go.write_text(patched, encoding="utf-8")
-                      print("Injected with_clash_api into cmd/internal/build_libbox/main.go")
-                  else:
-                      print("WARNING: Could not auto-inject with_clash_api; inspect main.go manually.")
-              else:
-                  print("with_clash_api already present in cmd/internal/build_libbox/main.go")
+                      print("ERROR: Could not inject with_clash_api into cmd/internal/build_libbox/main.go")
+                      for i, line in enumerate(src.splitlines(), 1):
+                          if any(k in line for k in ("with_gvisor", "with_utls", "with_quic", "-tags", "sharedTags", "Tags")):
+                              print(f"  {i}: {line}")
+                      sys.exit(1)
+                  main_go.write_text(patched, encoding="utf-8")
+                  print(f"Injected with_clash_api ({count} place(s)) into cmd/internal/build_libbox/main.go")
           PY
           if [ -d "./cmd/internal/build_libbox" ]; then
             echo "==> Building via cmd/internal/build_libbox"
