@@ -42,21 +42,29 @@ jobs:
           - name: mieru
             repo: https://github.com/enfein/mieru.git
             output: libmieru.so
-    if: >
-      github.event_name == 'push' ||
-      inputs.plugin == 'all' ||
-      inputs.plugin == matrix.name
     steps:
+      - name: Check whether this plugin is selected
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.plugin || 'all' }}" = "all" ] || [ "${{ inputs.plugin }}" = "${{ matrix.name }}" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout Serenity
+        if: steps.filter.outputs.build == 'true'
         uses: actions/checkout@v4
 
       - name: Set up Go
+        if: steps.filter.outputs.build == 'true'
         uses: actions/setup-go@v5
         with:
           go-version: "1.24.x"
           check-latest: true
 
       - name: Install Android NDK r28
+        if: steps.filter.outputs.build == 'true'
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           NDK_DIR="${SDK_ROOT}/ndk/28.0.13004108"
@@ -67,10 +75,12 @@ jobs:
           echo "CC=${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
 
       - name: Clone ${{ matrix.name }}
+        if: steps.filter.outputs.build == 'true'
         run: |
           git clone --depth 1 "${{ matrix.repo }}" "${{ runner.temp }}/${{ matrix.name }}"
 
       - name: Build ${{ matrix.output }} (arm64-v8a, 16 KB ELF aligned)
+        if: steps.filter.outputs.build == 'true'
         env:
           CGO_ENABLED: "1"
           GOOS: "android"
@@ -93,15 +103,18 @@ jobs:
           ls -lh "dist/${{ matrix.output }}"
 
       - name: Check 16 KB ELF alignment
+        if: steps.filter.outputs.build == 'true'
         run: python3 scripts/check_16kb_alignment.py "dist/${{ matrix.output }}"
 
       - name: Generate SHA-256 checksum
+        if: steps.filter.outputs.build == 'true'
         run: |
           cd dist
           sha256sum "${{ matrix.output }}" > "${{ matrix.name }}.sha256"
           cat "${{ matrix.name }}.sha256"
 
       - name: Upload plugin artifact
+        if: steps.filter.outputs.build == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: plugin-${{ matrix.name }}-arm64-v8a
