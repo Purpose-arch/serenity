@@ -250,12 +250,13 @@ fun AppBypassDialog(
                 }
             }
 
-            // Sleek lag-free search input matching all other dialogs
+            // Sleek capsule search input matching the Liquid Glass pill language
             DialogInsetTextField(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = stringResource(R.string.bypass_search_hint).lowercase(Locale.ROOT),
                 singleLine = true,
+                shape = SereneShapes.Capsule,
                 trailing = if (query.isNotEmpty()) {
                     {
                         DialogMiniActionPill(
@@ -384,26 +385,15 @@ fun AppBypassDialog(
                 }
             }
 
-            // Unified Apple-style footer
-            Row(
+            // Clean full-width footer button with zero dead empty space
+            DialogFooterPrimaryButton(
+                text = stringResource(R.string.action_done, selectedPackages.size).lowercase(Locale.ROOT),
+                enabled = true,
+                onClick = { dismissWithMorph() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = SereneDialogTokens.FooterTopGap),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "${filtered.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-                DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_done, selectedPackages.size).lowercase(Locale.ROOT),
-                    enabled = true,
-                    onClick = { dismissWithMorph() },
-                )
-            }
+            )
         }
     }
 }

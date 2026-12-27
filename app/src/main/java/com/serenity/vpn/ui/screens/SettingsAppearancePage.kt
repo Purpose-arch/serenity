@@ -89,7 +89,7 @@ internal fun SettingsAppearancePage(
         }
 
         item(key = "theme_mode") {
-            SettingsCard(title = stringResource(R.string.settings_theme)) {
+            SettingsCard {
                 SereneLiquidSegmentedControl(
                     items = themeModeItems,
                     selected = if (brightnessLocked) ThemeMode.DARK else settings.themeMode,
@@ -141,7 +141,7 @@ internal fun SettingsAppearancePage(
         }
 
         item(key = "language") {
-            SettingsCard(title = stringResource(R.string.settings_language)) {
+            SettingsCard {
                 SereneLiquidSegmentedControl(
                     items = languageItems,
                     selected = settings.language,

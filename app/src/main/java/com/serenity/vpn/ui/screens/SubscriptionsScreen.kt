@@ -36,8 +36,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -73,6 +71,9 @@ import androidx.compose.ui.platform.LocalContext
 import com.serenity.vpn.ui.components.SereneEmptyStateCard
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneGlassIconButton
+import com.serenity.vpn.ui.components.SereneGlassPopover
+import com.serenity.vpn.ui.components.SereneGlassPopoverDivider
+import com.serenity.vpn.ui.components.SereneGlassPopoverItem
 import com.serenity.vpn.ui.components.SereneGlassPillChip
 import com.serenity.vpn.ui.components.SereneHairlineDivider
 import com.serenity.vpn.ui.components.SereneMotion
@@ -500,77 +501,37 @@ fun SubscriptionsScreen(
                                             }
                                         }
                                     }
-                                    DropdownMenu(
+                                    SereneGlassPopover(
                                         expanded = openMenuSubId == sub.id,
                                         onDismissRequest = { openMenuSubId = null },
-                                        shape = SereneShapes.Inner,
-                                        containerColor = palette.surfaceElevated,
-                                        tonalElevation = 0.dp,
-                                        shadowElevation = 10.dp,
-                                        border = BorderStroke(0.65.dp, palette.rimTop),
-                                        modifier = Modifier.widthIn(min = 168.dp),
+                                        alignment = Alignment.TopEnd,
+                                        offset = androidx.compose.ui.unit.IntOffset(0, 96),
+                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f),
+                                        minWidth = 178.dp,
                                     ) {
                                         if (sub.url.isNotBlank()) {
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = stringResource(R.string.qr_title).lowercase(Locale.ROOT),
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = palette.textPrimary,
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = SereneIcons.QrCode,
-                                                        contentDescription = null,
-                                                        tint = palette.textSecondary,
-                                                        modifier = Modifier.size(16.dp),
-                                                    )
-                                                },
+                                            SereneGlassPopoverItem(
+                                                label = stringResource(R.string.qr_title).lowercase(Locale.ROOT),
+                                                leadingIcon = SereneIcons.QrCode,
                                                 onClick = {
                                                     openMenuSubId = null
                                                     qrSub = sub
                                                 },
                                             )
                                         }
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = stringResource(R.string.action_edit).lowercase(Locale.ROOT),
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = palette.textPrimary,
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = SereneIcons.Edit,
-                                                    contentDescription = null,
-                                                    tint = palette.textSecondary,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                            },
+                                        SereneGlassPopoverItem(
+                                            label = stringResource(R.string.action_edit).lowercase(Locale.ROOT),
+                                            leadingIcon = SereneIcons.Edit,
                                             onClick = {
                                                 openMenuSubId = null
                                                 editingSub = sub
                                             },
                                         )
-                                        SereneHairlineDivider()
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = stringResource(R.string.action_delete).lowercase(Locale.ROOT),
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = palette.danger,
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = SereneIcons.Trash,
-                                                    contentDescription = null,
-                                                    tint = palette.danger,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                            },
+                                        SereneGlassPopoverDivider()
+                                        SereneGlassPopoverItem(
+                                            label = stringResource(R.string.action_delete).lowercase(Locale.ROOT),
+                                            leadingIcon = SereneIcons.Trash,
+                                            destructive = true,
                                             onClick = {
                                                 openMenuSubId = null
                                                 onDeleteSubscription(sub.id)

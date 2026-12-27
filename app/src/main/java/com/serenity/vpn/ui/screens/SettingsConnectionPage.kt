@@ -160,7 +160,7 @@ internal fun SettingsConnectionPage(
         }
 
         item(key = "routing") {
-            SettingsCard(title = stringResource(R.string.settings_routing)) {
+            SettingsCard {
                 SereneLiquidSegmentedControl(
                     items = routeModeItems,
                     selected = settings.routeMode,
@@ -184,27 +184,29 @@ internal fun SettingsConnectionPage(
         }
 
         item(key = "automation") {
-            SettingsCard(title = stringResource(R.string.settings_section_automation)) {
+            SettingsCard {
                 ToggleRow(stringResource(R.string.settings_auto_connect), settings.autoConnectOnLaunch) {
                     onToggleAutoConnect()
                 }
                 SettingsHairlineDivider()
-                Text(
-                    text = stringResource(R.string.settings_auto_ping).lowercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary,
-                )
-                AdaptiveSegmentedControl(
-                    items = autoPingItems,
-                    selected = settings.autoLatencyCheckMinutes,
-                    onSelect = onSelectAutoPingMinutes,
-                    height = SereneTokens.SegmentedCompactHeight,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_auto_ping).lowercase(Locale.ROOT),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                    )
+                    SereneLiquidSegmentedControl(
+                        items = autoPingItems,
+                        selected = settings.autoLatencyCheckMinutes,
+                        onSelect = onSelectAutoPingMinutes,
+                        height = SereneTokens.SegmentedCompactHeight,
+                    )
+                }
             }
         }
 
         item(key = "tunnel_dns") {
-            SettingsCard(title = stringResource(R.string.settings_section_tunnel)) {
+            SettingsCard {
                 ToggleRow(stringResource(R.string.settings_fakeip), settings.fakeIpEnabled) {
                     onToggleFakeIp()
                 }
@@ -217,23 +219,29 @@ internal fun SettingsConnectionPage(
                     onToggleTlsFragment()
                 }
                 SettingsHairlineDivider()
-                ToggleRow(stringResource(R.string.settings_full_cone_nat), settings.endpointIndependentNat) {
-                    onToggleEndpointIndependentNat()
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ToggleRow(stringResource(R.string.settings_full_cone_nat), settings.endpointIndependentNat) {
+                        onToggleEndpointIndependentNat()
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_full_cone_nat_hint).lowercase(Locale.ROOT),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.settings_full_cone_nat_hint).lowercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary,
-                )
                 SettingsHairlineDivider()
-                ToggleRow(stringResource(R.string.settings_strict_route), settings.strictRouteEnabled) {
-                    onToggleStrictRoute()
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ToggleRow(stringResource(R.string.settings_strict_route), settings.strictRouteEnabled) {
+                        onToggleStrictRoute()
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_strict_route_hint).lowercase(Locale.ROOT),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.settings_strict_route_hint).lowercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary,
-                )
                 SettingsHairlineDivider()
                 Row(
                     modifier = Modifier
@@ -289,61 +297,72 @@ internal fun SettingsConnectionPage(
                     }
                 }
                 SettingsHairlineDivider()
-                Text(
-                    text = stringResource(R.string.settings_tun_stack).lowercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary,
-                )
-                AdaptiveSegmentedControl(
-                    items = tunStackItems,
-                    selected = settings.tunStack,
-                    onSelect = onSelectTunStack,
-                    height = SereneTokens.SegmentedCompactHeight,
-                )
-                Text(
-                    text = stringResource(R.string.settings_ipv6).lowercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary,
-                )
-                AdaptiveSegmentedControl(
-                    items = ipv6Items,
-                    selected = settings.ipv6Mode,
-                    onSelect = onSelectIpv6Mode,
-                    height = SereneTokens.SegmentedCompactHeight,
-                )
-                Text(
-                    text = stringResource(R.string.settings_tun_mtu).lowercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary,
-                )
-                AdaptiveSegmentedControl(
-                    items = mtuItems,
-                    selected = settings.tunMtu,
-                    onSelect = onSelectMtu,
-                    height = SereneTokens.SegmentedCompactHeight,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_tun_stack).lowercase(Locale.ROOT),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                    )
+                    SereneLiquidSegmentedControl(
+                        items = tunStackItems,
+                        selected = settings.tunStack,
+                        onSelect = onSelectTunStack,
+                        height = SereneTokens.SegmentedCompactHeight,
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_ipv6).lowercase(Locale.ROOT),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                    )
+                    SereneLiquidSegmentedControl(
+                        items = ipv6Items,
+                        selected = settings.ipv6Mode,
+                        onSelect = onSelectIpv6Mode,
+                        height = SereneTokens.SegmentedCompactHeight,
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_tun_mtu).lowercase(Locale.ROOT),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                    )
+                    SereneLiquidSegmentedControl(
+                        items = mtuItems,
+                        selected = settings.tunMtu,
+                        onSelect = onSelectMtu,
+                        height = SereneTokens.SegmentedCompactHeight,
+                    )
+                }
                 SettingsHairlineDivider()
                 ToggleRow(stringResource(R.string.settings_auto_cellular_mtu), settings.autoCellularMtuEnabled) {
                     onToggleAutoCellularMtu()
                 }
                 SettingsHairlineDivider()
-                ToggleRow(stringResource(R.string.settings_diagnostics_api), settings.diagnosticsApiEnabled) {
-                    onToggleDiagnosticsApi()
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ToggleRow(stringResource(R.string.settings_diagnostics_api), settings.diagnosticsApiEnabled) {
+                        onToggleDiagnosticsApi()
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_diagnostics_api_hint).lowercase(Locale.ROOT),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.settings_diagnostics_api_hint).lowercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary,
-                )
                 SettingsHairlineDivider()
-                ToggleRow(stringResource(R.string.settings_hev_tunnel), settings.hevTunnelEnabled) {
-                    onToggleHevTunnel()
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ToggleRow(stringResource(R.string.settings_hev_tunnel), settings.hevTunnelEnabled) {
+                        onToggleHevTunnel()
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(Locale.ROOT),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary,
-                )
             }
         }
 

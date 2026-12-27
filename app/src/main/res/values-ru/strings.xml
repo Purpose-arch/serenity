@@ -79,7 +79,6 @@
     <string name="subgroup_sched_weekly">раз в неделю</string>
     <string name="subgroup_dynamic_hint">жёсткий отбор: только стабильные и быстрые ноды без просадки скорости на живых сайтах</string>
 
-    <string name="settings_routing">маршруты</string>
     <string name="settings_route_rule">правила</string>
     <string name="settings_route_global">весь трафик</string>
     <string name="settings_route_direct">напрямую</string>
@@ -134,7 +133,6 @@
     <string name="theme_material_you">material you</string>
     <string name="theme_oled_pure">oled black</string>
 
-    <string name="settings_language">язык</string>
     <string name="settings_lang_auto">авто</string>
     <string name="settings_lang_ru">ru</string>
     <string name="settings_lang_en">en</string>
@@ -204,8 +202,6 @@
     <string name="settings_liquid_glass">liquid glass</string>
     <string name="settings_liquid_glass_desc">стеклянные блики и полупрозрачность</string>
     <string name="settings_back">назад</string>
-    <string name="settings_section_automation">автоматизация</string>
-    <string name="settings_section_tunnel">туннель и dns</string>
     <string name="servers_sort_ping">пинг</string>
     <string name="servers_sort_country">страна</string>
     <string name="servers_sort_protocol">протокол</string>

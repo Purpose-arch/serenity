@@ -197,7 +197,7 @@ fun QrShareDialog(
                 ) {
                     Text(
                         text = payload,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = com.serenity.vpn.theme.SereneMonoFontFamily),
                         color = palette.textSecondary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,

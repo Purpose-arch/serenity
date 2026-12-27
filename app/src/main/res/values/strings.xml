@@ -77,7 +77,6 @@
     <string name="subgroup_sched_weekly">weekly</string>
     <string name="subgroup_dynamic_hint">strict selection: only fast, stable nodes without throttling on real websites</string>
 
-    <string name="settings_routing">routing</string>
     <string name="settings_route_rule">rule</string>
     <string name="settings_route_global">global</string>
     <string name="settings_route_direct">direct</string>
@@ -132,7 +131,6 @@
     <string name="theme_material_you">material you</string>
     <string name="theme_oled_pure">oled black</string>
 
-    <string name="settings_language">language</string>
     <string name="settings_lang_auto">auto</string>
     <string name="settings_lang_ru">ru</string>
     <string name="settings_lang_en">en</string>
@@ -200,8 +198,6 @@
     <string name="settings_liquid_glass">liquid glass</string>
     <string name="settings_liquid_glass_desc">translucent sheen and optical rim</string>
     <string name="settings_back">back</string>
-    <string name="settings_section_automation">automation</string>
-    <string name="settings_section_tunnel">tunnel &amp; dns</string>
     <string name="servers_sort_ping">ping</string>
     <string name="servers_sort_country">country</string>
     <string name="servers_sort_protocol">protocol</string>

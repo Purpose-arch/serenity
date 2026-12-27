@@ -123,6 +123,7 @@ internal fun DialogInsetTextField(
     accentColor: Color? = null,
     textStyle: TextStyle? = null,
     leadingDotColor: Color? = null,
+    shape: androidx.compose.ui.graphics.Shape = SereneDialogTokens.FieldShape,
     trailing: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
@@ -161,14 +162,17 @@ internal fun DialogInsetTextField(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = minHeight)
-            .clip(SereneDialogTokens.FieldShape)
-            .background(bg, SereneDialogTokens.FieldShape)
-            .border(if (focused || isError) 1.dp else 0.65.dp, border, SereneDialogTokens.FieldShape)
+            .clip(shape)
+            .background(bg, shape)
+            .border(if (focused || isError) 1.dp else 0.65.dp, border, shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) { runCatching { focusRequester.requestFocus() } }
-            .padding(horizontal = 14.dp, vertical = if (singleLine) 11.dp else 12.dp),
+            .padding(
+                horizontal = if (shape == SereneShapes.Capsule) 16.dp else 14.dp,
+                vertical = if (singleLine) 11.dp else 12.dp,
+            ),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

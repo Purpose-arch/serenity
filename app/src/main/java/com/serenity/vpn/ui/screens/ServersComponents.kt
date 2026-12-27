@@ -327,7 +327,10 @@ internal fun LatencyBadge(
                     } else {
                         SmoothRollingText(
                             text = text,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = com.serenity.vpn.theme.SereneMonoFontFamily,
+                                fontFeatureSettings = "tnum",
+                            ),
                             color = animColor,
                             coalesceMs = 90L,
                         )

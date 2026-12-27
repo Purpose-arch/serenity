@@ -197,7 +197,7 @@ fun ActiveConnectionsDialog(
                                         Text(
                                             text = conn.displayTarget.lowercase(Locale.ROOT),
                                             style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontFamily = FontFamily.Monospace,
+                                                fontFamily = com.serenity.vpn.theme.SereneMonoFontFamily,
                                                 fontWeight = FontWeight.Medium,
                                             ),
                                             color = palette.textPrimary,
@@ -218,7 +218,7 @@ fun ActiveConnectionsDialog(
                                         )
                                         Text(
                                             text = "↑ ${ClashApiSocketClient.formatBytes(conn.uploadBytes)}  ↓ ${ClashApiSocketClient.formatBytes(conn.downloadBytes)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = com.serenity.vpn.theme.SereneMonoFontFamily),
                                             color = palette.accent,
                                         )
                                     }

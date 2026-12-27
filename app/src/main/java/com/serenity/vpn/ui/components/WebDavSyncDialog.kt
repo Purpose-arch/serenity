@@ -121,14 +121,15 @@ fun WebDavSyncDialog(
                 )
             }
 
-            FlowRow(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 DialogMiniActionPill(
                     label = stringResource(R.string.webdav_test).lowercase(Locale.ROOT),
                     accent = palette.textSecondary,
+                    modifier = Modifier.weight(1f),
                     onClick = if (busy) null else {
                         {
                             busy = true
@@ -154,6 +155,7 @@ fun WebDavSyncDialog(
                     label = stringResource(R.string.webdav_upload).lowercase(Locale.ROOT),
                     accent = palette.accent,
                     active = true,
+                    modifier = Modifier.weight(1f),
                     onClick = if (busy) null else {
                         {
                             busy = true
@@ -197,6 +199,7 @@ fun WebDavSyncDialog(
                     label = stringResource(R.string.webdav_download).lowercase(Locale.ROOT),
                     accent = palette.connected,
                     active = true,
+                    modifier = Modifier.weight(1f),
                     onClick = if (busy) null else {
                         {
                             busy = true
@@ -251,19 +254,12 @@ fun WebDavSyncDialog(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = SereneDialogTokens.FooterTopGap),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DialogFooterPrimaryButton(
-                    text = stringResource(R.string.action_close).lowercase(Locale.ROOT),
-                    enabled = !busy,
-                    onClick = { dismissWithMorph() },
-                )
-            }
+            DialogFooterPrimaryButton(
+                text = stringResource(R.string.action_close).lowercase(Locale.ROOT),
+                enabled = !busy,
+                onClick = { dismissWithMorph() },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

@@ -182,7 +182,7 @@ fun LogsDialog(
             DialogInsetCard(contentPadding = 10.dp, contentSpacing = 8.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     pipelineSteps.forEach { step ->
@@ -209,6 +209,7 @@ fun LogsDialog(
                             onClick = null,
                             accent = stepColor,
                             active = step.status != PipelineStepStatus.IDLE,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
@@ -223,6 +224,7 @@ fun LogsDialog(
                         ).lowercase(Locale.ROOT),
                         accent = palette.accent,
                         active = checkingPipeline,
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             if (!checkingPipeline) {
                                 checkingPipeline = true
@@ -239,6 +241,7 @@ fun LogsDialog(
                         DialogMiniActionPill(
                             label = stringResource(R.string.logs_open_connections).lowercase(Locale.ROOT),
                             accent = palette.textSecondary,
+                            modifier = Modifier.weight(1f),
                             onClick = onOpenActiveConnections,
                         )
                     }
@@ -265,7 +268,7 @@ fun LogsDialog(
             }
 
             DialogInsetCard(
-                contentPadding = 14.dp,
+                contentPadding = 12.dp,
             ) {
                 if (filteredEntries.isEmpty()) {
                     Text(
@@ -274,40 +277,33 @@ fun LogsDialog(
                         color = palette.textSecondary,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 140.dp),
+                            .heightIn(min = 120.dp),
                     )
                 } else {
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 140.dp, max = 340.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                            .heightIn(min = 140.dp, max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        item(key = "header") {
-                            Text(
-                                text = "serenity ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                ),
-                                color = palette.textSecondary,
-                                modifier = Modifier.padding(bottom = 4.dp),
-                            )
-                        }
                         itemsIndexed(
                             items = filteredEntries,
                             key = { index, line -> "$index:${line.hashCode()}" },
                         ) { _, line ->
+                            val compactLine = remember(line) { formatCompactLogLine(line) }
                             Text(
-                                text = line,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = FontFamily.Monospace,
+                                text = compactLine,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = com.serenity.vpn.theme.SereneMonoFontFamily,
+                                    fontFeatureSettings = "tnum",
+                                    lineHeight = 16.sp,
                                 ),
                                 color = when {
                                     line.contains("ERR", ignoreCase = true) ||
                                         line.contains("FAIL", ignoreCase = true) ||
                                         line.contains("CRASH", ignoreCase = true) -> palette.danger
                                     line.contains("WARN", ignoreCase = true) -> palette.warning
-                                    else -> palette.textPrimary
+                                    else -> palette.textPrimary.copy(alpha = 0.90f)
                                 },
                             )
                         }
@@ -383,6 +379,19 @@ fun LogsDialog(
 
 private val REDACT_URL_REGEX = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
 private val REDACT_UUID_REGEX = Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}""")
+private val RAW_EPOCH_PREFIX = Regex("""^(\d{13})\s*\|\s*""")
+
+private fun formatCompactLogLine(raw: String): String {
+    val match = RAW_EPOCH_PREFIX.find(raw)
+    return if (match != null) {
+        val millis = match.groupValues[1].toLongOrNull() ?: return raw
+        val fmt = java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT)
+        val rest = raw.substring(match.range.last + 1).replace(" | ", " · ")
+        "${fmt.format(java.util.Date(millis))}  $rest"
+    } else {
+        raw.replace(" | ", " · ")
+    }
+}
 
 internal fun buildDiagnosticReport(entries: List<String>): String = buildString {
     appendLine("Serenity Diagnostic Report")

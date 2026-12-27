@@ -38,8 +38,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +78,9 @@ import com.serenity.vpn.theme.SereneTokens
 import com.serenity.vpn.ui.components.SereneEmptyStateCard
 import com.serenity.vpn.ui.components.SereneFadingText
 import com.serenity.vpn.ui.components.SereneGlassIconButton
+import com.serenity.vpn.ui.components.SereneGlassPopover
+import com.serenity.vpn.ui.components.SereneGlassPopoverDivider
+import com.serenity.vpn.ui.components.SereneGlassPopoverItem
 import com.serenity.vpn.ui.components.SereneLiquidSegmentedControl
 import com.serenity.vpn.ui.components.SereneMotion
 import com.serenity.vpn.ui.components.SerenePullToRefreshIndicator
@@ -414,87 +415,38 @@ fun ServersScreen(
                         )
                     }
                 }
-                DropdownMenu(
+                SereneGlassPopover(
                     expanded = showGroupMenu,
                     onDismissRequest = { showGroupMenu = false },
-                    shape = SereneShapes.Inner,
-                    containerColor = palette.surfaceElevated,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 10.dp,
-                    border = BorderStroke(0.65.dp, palette.rimTop),
-                    modifier = Modifier.widthIn(min = 210.dp),
+                    alignment = Alignment.TopStart,
+                    offset = androidx.compose.ui.unit.IntOffset(0, 128),
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f),
+                    minWidth = 224.dp,
                 ) {
                     val allSelected = pinnedGroupId == null
-                    DropdownMenuItem(
-                        text = {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.net_all).lowercase(Locale.ROOT),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (allSelected) palette.accent else palette.textPrimary,
-                                )
-                                Text(
-                                    text = "${uniqueNodes.size}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (allSelected) palette.accent else palette.textSecondary,
-                                )
-                            }
-                        },
+                    SereneGlassPopoverItem(
+                        label = stringResource(R.string.net_all).lowercase(Locale.ROOT),
+                        selected = allSelected,
+                        countText = "${uniqueNodes.size}",
                         onClick = {
                             onPinGroup(null)
                             showGroupMenu = false
                         },
                     )
+                    SereneGlassPopoverDivider()
                     groups.forEach { group ->
                         val isGroupSelected = pinnedGroupId == group.id
                         val count = groupCounts[group.id] ?: 0
-                        DropdownMenuItem(
-                            text = {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = group.name.lowercase(Locale.ROOT),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (isGroupSelected) palette.accent else palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f).padding(end = 10.dp),
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            text = "$count",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (isGroupSelected) palette.accent else palette.textSecondary,
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .size(26.dp)
-                                                .sereneClickable {
-                                                    showGroupMenu = false
-                                                    editingGroup = group
-                                                    showEditor = true
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = SereneIcons.Edit,
-                                                contentDescription = stringResource(R.string.action_edit),
-                                                tint = palette.textSecondary.copy(alpha = 0.72f),
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                        }
-                                    }
-                                }
+                        SereneGlassPopoverItem(
+                            label = group.name.lowercase(Locale.ROOT),
+                            selected = isGroupSelected,
+                            countText = "$count",
+                            trailingActionIcon = SereneIcons.Edit,
+                            trailingActionDesc = stringResource(R.string.action_edit),
+                            onTrailingAction = {
+                                showGroupMenu = false
+                                editingGroup = group
+                                showEditor = true
                             },
                             onClick = {
                                 onPinGroup(group.id)

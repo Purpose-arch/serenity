@@ -333,10 +333,14 @@ fun HomeScreen(
         val auraColor = if (isConnected) palette.connected else palette.accent
 
         // Honest optical centering in the free vertical space between header and bottom dock
+        val hasBottomDock = ui.showHomeRouteCapsule || (ui.showHomeNodePill && activeNodeLabel.isNotBlank())
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .padding(
+                    bottom = if (hasBottomDock) 0.dp else (SereneTokens.BottomBarHeight + SereneTokens.BottomBarMarginV * 2),
+                )
                 .drawBehind {
                     val effectiveAlpha = (auraAlpha * connectingPulse).coerceIn(0f, 0.24f)
                     if (effectiveAlpha > 0.004f) {

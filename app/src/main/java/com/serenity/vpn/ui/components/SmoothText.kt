@@ -128,9 +128,11 @@ fun SmoothOdometerText(
         }
     }
 
-    val numericStyle = remember(style) {
+    val resolvedWeight = fontWeight ?: style.fontWeight
+    val numericStyle = remember(style, resolvedWeight) {
         style.copy(
             fontFamily = SereneMonoFontFamily,
+            fontWeight = resolvedWeight,
             fontFeatureSettings = "tnum",
         )
     }
