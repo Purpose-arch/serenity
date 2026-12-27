@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Downloads official fallback .srs rule sets into app/src/main/assets/rules/
-# so RULE mode works immediately offline on first launch.
+# Downloads lightweight fallback .srs rule sets into app/src/main/assets/rules/.
+# Heavy antizapret.srs (~6.6 MB) is omitted by default and downloaded at runtime
+# by RuleSetUpdater; pass --include-antizapret to bundle it offline.
+
+INCLUDE_ANTIZAPRET=false
+if [[ "${1:-}" == "--include-antizapret" ]]; then
+    INCLUDE_ANTIZAPRET=true
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT_DIR="${SCRIPT_DIR}/../app/src/main/assets/rules"
@@ -26,8 +32,13 @@ fetch_one() {
     return 1
 }
 
-fetch_one "antizapret.srs" \
-    "https://github.com/savely-krasovsky/antizapret-sing-box/releases/latest/download/antizapret.srs"
+if [[ "${INCLUDE_ANTIZAPRET}" == true ]]; then
+    fetch_one "antizapret.srs" \
+        "https://github.com/savely-krasovsky/antizapret-sing-box/releases/latest/download/antizapret.srs"
+else
+    echo "Skipping antizapret.srs (~6.6 MB); downloaded on demand by RuleSetUpdater. Pass --include-antizapret to bundle."
+fi
+
 fetch_one "russia-blocked-geoip.srs" \
     "https://cdn.jsdelivr.net/gh/runetfreedom/russia-v2ray-rules-dat@release/sing-box/rule-set-geoip/geoip-ru-blocked.srs" \
     "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/sing-box/rule-set-geoip/geoip-ru-blocked.srs"
@@ -35,4 +46,4 @@ fetch_one "russia-domains.srs" \
     "https://cdn.jsdelivr.net/gh/runetfreedom/russia-v2ray-rules-dat@release/sing-box/rule-set-geosite/geosite-category-ru.srs" \
     "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/sing-box/rule-set-geosite/geosite-category-ru.srs"
 
-echo "Done. All fallback .srs files saved to ${OUT_DIR}."
+echo "Done. Fallback .srs files saved to ${OUT_DIR}."
