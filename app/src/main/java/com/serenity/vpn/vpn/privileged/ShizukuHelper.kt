@@ -34,6 +34,9 @@ data class SystemPrivacyDiag(
  */
 object ShizukuHelper {
     const val SHIZUKU_PERMISSION = "moe.shizuku.manager.permission.API_V23"
+    private const val SHIZUKU_LEGACY_PACKAGE = "moe.shizuku.privileged.api"
+    private const val ACTION_REQUEST_BINDER = "rikka.shizuku.intent.action.REQUEST_BINDER"
+    private const val ACTION_REQUEST_PERMISSION = "moe.shizuku.privileged.api.intent.action.REQUEST_PERMISSION"
     const val APP_PACKAGE = "com.serenity.vpn"
     const val REQUEST_CODE_PERMISSION = 1042
     private const val PREFS_NAME = "serenity_diag"
@@ -97,18 +100,49 @@ object ShizukuHelper {
     }
 
     /**
-     * Dynamically discovers whichever app declares the canonical Shizuku API permission
-     * (`moe.shizuku.manager.permission.API_V23`) without hardcoding fork package names.
+     * Dynamically discovers installed Shizuku-compatible manager packages via standard
+     * protocol contracts (`REQUEST_BINDER`, `REQUEST_PERMISSION`, `API_V23` permission owner,
+     * and the legacy package fallback) without hardcoding any fork package names.
      */
-    fun findInstalledManagerPackage(context: Context): String? = runCatching {
-        context.packageManager.getPermissionInfo(SHIZUKU_PERMISSION, 0).packageName
-            ?.takeIf { it.isNotBlank() }
-    }.getOrNull()
+    fun findInstalledManagerPackages(context: Context): List<String> {
+        val pm = context.packageManager
+        val found = linkedSetOf<String>()
+
+        runCatching {
+            pm.queryBroadcastReceivers(android.content.Intent(ACTION_REQUEST_BINDER), 0)
+                .mapNotNull { it.activityInfo?.packageName?.takeIf(String::isNotBlank) }
+                .forEach(found::add)
+        }
+        runCatching {
+            pm.queryIntentActivities(android.content.Intent(ACTION_REQUEST_PERMISSION), 0)
+                .mapNotNull { it.activityInfo?.packageName?.takeIf(String::isNotBlank) }
+                .forEach(found::add)
+        }
+        runCatching {
+            pm.getPermissionInfo(SHIZUKU_PERMISSION, 0).packageName
+                ?.takeIf(String::isNotBlank)
+                ?.let(found::add)
+        }
+        runCatching {
+            pm.getPackageInfo(SHIZUKU_LEGACY_PACKAGE, 0)
+            found.add(SHIZUKU_LEGACY_PACKAGE)
+        }
+
+        return found.toList()
+    }
+
+    fun findInstalledManagerPackage(context: Context): String? {
+        val pm = context.packageManager
+        val candidates = findInstalledManagerPackages(context)
+        return candidates.firstOrNull { pkg ->
+            runCatching { pm.getLaunchIntentForPackage(pkg) != null }.getOrDefault(false)
+        } ?: candidates.firstOrNull()
+    }
 
     fun checkStatus(context: Context): ShizukuStatus {
         val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         if (!binderAlive) {
-            return if (findInstalledManagerPackage(context) != null) {
+            return if (findInstalledManagerPackages(context).isNotEmpty()) {
                 ShizukuStatus.NOT_RUNNING
             } else {
                 ShizukuStatus.NOT_INSTALLED
@@ -135,8 +169,10 @@ object ShizukuHelper {
     }.getOrDefault(false)
 
     fun openShizukuApp(context: Context): Boolean = runCatching {
-        val pkg = findInstalledManagerPackage(context) ?: return@runCatching false
-        val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: return@runCatching false
+        val pm = context.packageManager
+        val launch = findInstalledManagerPackages(context).firstNotNullOfOrNull { pkg ->
+            runCatching { pm.getLaunchIntentForPackage(pkg) }.getOrNull()
+        } ?: return@runCatching false
         launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launch)
         true

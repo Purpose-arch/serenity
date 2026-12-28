@@ -538,6 +538,7 @@ internal fun SettingsConnectionPage(
                         }
                     },
                 )
+                refreshStatus(false)
                 onDispose {
                     unregisterShizuku()
                     lifecycleOwner.lifecycle.removeObserver(observer)
