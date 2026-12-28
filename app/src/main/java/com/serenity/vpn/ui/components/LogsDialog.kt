@@ -60,6 +60,7 @@ fun LogsDialog(
 ) {
     val palette = LocalSerenePalette.current
     val context = LocalContext.current
+    val notice = LocalSereneNotice.current
     val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -94,21 +95,6 @@ fun LogsDialog(
         }
     }
 
-    val noEntriesLabel = stringResource(R.string.logs_no_entries)
-    val fullText = remember(filteredEntries, noEntriesLabel) {
-        buildString {
-            append("serenity ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n")
-            if (filteredEntries.isEmpty()) {
-                append(noEntriesLabel)
-            } else {
-                filteredEntries.forEach { append(it).append('\n') }
-            }
-        }.trimEnd()
-    }
-
-    val diagnosticReport = remember(entries) {
-        buildDiagnosticReport(entries)
-    }
     var reportCopied by remember { mutableStateOf(false) }
 
     LaunchedEffect(reportCopied) {
@@ -375,8 +361,14 @@ fun LogsDialog(
                     modifier = Modifier.weight(1f),
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("serenity_diagnostic_report", diagnosticReport))
+                        cm?.setPrimaryClip(
+                            ClipData.newPlainText("serenity_diagnostic_report", buildDiagnosticReport(entries)),
+                        )
                         reportCopied = true
+                        notice?.show(
+                            context.getString(R.string.logs_report).lowercase(Locale.ROOT) + " · ok",
+                            SereneNoticeKind.SUCCESS,
+                        )
                     },
                 )
                 DialogFooterPrimaryButton(

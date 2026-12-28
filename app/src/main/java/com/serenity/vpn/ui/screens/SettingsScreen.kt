@@ -152,14 +152,7 @@ fun SettingsScreen(
     var showWebDavDialog by remember { mutableStateOf(false) }
     var showCustomRulesDialog by remember { mutableStateOf(false) }
 
-    var backupStatus by remember { mutableStateOf<String?>(null) }
-    var backupStatusIsError by remember { mutableStateOf(false) }
-    LaunchedEffect(backupStatus) {
-        if (backupStatus != null) {
-            kotlinx.coroutines.delay(if (backupStatusIsError) 4500L else 2800L)
-            backupStatus = null
-        }
-    }
+    val notice = com.serenity.vpn.ui.components.LocalSereneNotice.current
     var pendingExportPassword by remember { mutableStateOf<String?>(null) }
     var showExportPwdDialog by remember { mutableStateOf(false) }
     var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
@@ -187,8 +180,10 @@ fun SettingsScreen(
                         } ?: error("no output stream")
                     }.isSuccess
                 }
-                backupStatusIsError = !ok
-                backupStatus = if (ok) exportSavedMsg else backupErrMsg
+                notice?.show(
+                    if (ok) exportSavedMsg else backupErrMsg,
+                    if (ok) com.serenity.vpn.ui.components.SereneNoticeKind.SUCCESS else com.serenity.vpn.ui.components.SereneNoticeKind.ERROR,
+                )
             }
         }
     }
@@ -211,16 +206,17 @@ fun SettingsScreen(
                             pendingEncryptedImport = raw
                         } else {
                             val imp = onImportFullBackup(raw)
-                            backupStatusIsError = imp.isFailure
-                            backupStatus = imp.fold(
-                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase(Locale.ROOT) },
-                                onFailure = { backupErrMsg },
+                            notice?.show(
+                                imp.fold(
+                                    onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase(Locale.ROOT) },
+                                    onFailure = { backupErrMsg },
+                                ),
+                                if (imp.isSuccess) com.serenity.vpn.ui.components.SereneNoticeKind.SUCCESS else com.serenity.vpn.ui.components.SereneNoticeKind.ERROR,
                             )
                         }
                     },
                     onFailure = {
-                        backupStatusIsError = true
-                        backupStatus = backupErrMsg
+                        notice?.show(backupErrMsg, com.serenity.vpn.ui.components.SereneNoticeKind.ERROR)
                     },
                 )
             }
@@ -252,6 +248,7 @@ fun SettingsScreen(
     }
     var resumeTick by remember { mutableIntStateOf(0) }
     var installedRuleCount by remember { mutableIntStateOf(0) }
+    var lastRuleSignature by remember { mutableStateOf("") }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -268,11 +265,26 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(context, resumeTick) {
-        installedRuleCount = withContext(Dispatchers.IO) {
+        val (sig, count) = withContext(Dispatchers.IO) {
             val rulesDir = File(context.filesDir, "rules")
-            RuleSetValidator.BUNDLED_RULE_SETS.count { name ->
-                RuleSetValidator.isValidSrsFile(File(rulesDir, name))
+            val sigBuilder = StringBuilder(RuleSetValidator.BUNDLED_RULE_SETS.size * 24)
+            for (name in RuleSetValidator.BUNDLED_RULE_SETS) {
+                val f = File(rulesDir, name)
+                sigBuilder.append(name).append(':').append(f.length()).append(':').append(f.lastModified()).append(';')
             }
+            val currentSig = sigBuilder.toString()
+            if (currentSig == lastRuleSignature) {
+                currentSig to -1
+            } else {
+                val valid = RuleSetValidator.BUNDLED_RULE_SETS.count { name ->
+                    RuleSetValidator.isValidSrsFile(File(rulesDir, name))
+                }
+                currentSig to valid
+            }
+        }
+        if (count >= 0) {
+            lastRuleSignature = sig
+            installedRuleCount = count
         }
     }
 
@@ -482,54 +494,40 @@ fun SettingsScreen(
 
                     // Backup & Sync section
                     item(key = "hub_backup") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                SettingsNavRow(
-                                    icon = SereneIcons.Document,
-                                    label = stringResource(R.string.settings_backup_export),
-                                    shape = SereneShapes.expressiveGroupShape(0, 3),
-                                    modifier = Modifier.onGloballyPositioned { coords ->
-                                        exportRowBounds = coords.boundsInRoot()
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            SettingsNavRow(
+                                icon = SereneIcons.Document,
+                                label = stringResource(R.string.settings_backup_export),
+                                shape = SereneShapes.expressiveGroupShape(0, 3),
+                                modifier = Modifier.onGloballyPositioned { coords ->
+                                    exportRowBounds = coords.boundsInRoot()
+                                },
+                                onClick = { showExportPwdDialog = true },
+                            )
+                            SettingsNavRow(
+                                icon = SereneIcons.Document,
+                                label = stringResource(R.string.settings_backup_import),
+                                shape = SereneShapes.expressiveGroupShape(1, 3),
+                                modifier = Modifier
+                                    .padding(top = SereneTokens.GroupGap)
+                                    .onGloballyPositioned { coords ->
+                                        importRowBounds = coords.boundsInRoot()
                                     },
-                                    onClick = { showExportPwdDialog = true },
-                                )
-                                SettingsNavRow(
-                                    icon = SereneIcons.Document,
-                                    label = stringResource(R.string.settings_backup_import),
-                                    shape = SereneShapes.expressiveGroupShape(1, 3),
-                                    modifier = Modifier
-                                        .padding(top = SereneTokens.GroupGap)
-                                        .onGloballyPositioned { coords ->
-                                            importRowBounds = coords.boundsInRoot()
-                                        },
-                                    onClick = {
-                                        importLauncher.launch(arrayOf("application/json", "*/*"))
+                                onClick = {
+                                    importLauncher.launch(arrayOf("application/json", "*/*"))
+                                },
+                            )
+                            SettingsNavRow(
+                                icon = SereneIcons.Refresh,
+                                label = stringResource(R.string.settings_backup_webdav),
+                                shape = SereneShapes.expressiveGroupShape(2, 3),
+                                modifier = Modifier
+                                    .padding(top = SereneTokens.GroupGap)
+                                    .onGloballyPositioned { coords ->
+                                        webDavRowBounds = coords.boundsInRoot()
                                     },
-                                )
-                                SettingsNavRow(
-                                    icon = SereneIcons.Refresh,
-                                    label = stringResource(R.string.settings_backup_webdav),
-                                    shape = SereneShapes.expressiveGroupShape(2, 3),
-                                    modifier = Modifier
-                                        .padding(top = SereneTokens.GroupGap)
-                                        .onGloballyPositioned { coords ->
-                                            webDavRowBounds = coords.boundsInRoot()
-                                        },
-                                    onClick = { showWebDavDialog = true },
-                                )
-                            }
-                            AnimatedVisibility(
-                                visible = backupStatus != null,
-                                enter = fadeIn(tween(180, easing = SereneMotion.ButterEase)),
-                                exit = fadeOut(tween(240, easing = SereneMotion.ButterEase)),
-                            ) {
-                                Text(
-                                    text = backupStatus.orEmpty(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (backupStatusIsError) palette.danger else palette.accent,
-                                    modifier = Modifier.padding(horizontal = SereneTokens.RowPaddingH),
-                                )
-                            }
+                                onClick = { showWebDavDialog = true },
+                            )
                         }
                     }
 
@@ -650,10 +648,12 @@ fun SettingsScreen(
                     decrypted.fold(
                         onSuccess = { plain ->
                             val imp = onImportFullBackup(plain)
-                            backupStatusIsError = imp.isFailure
-                            backupStatus = imp.fold(
-                                onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase(Locale.ROOT) },
-                                onFailure = { backupErrMsg },
+                            notice?.show(
+                                imp.fold(
+                                    onSuccess = { count -> context.getString(R.string.backup_imported, count).lowercase(Locale.ROOT) },
+                                    onFailure = { backupErrMsg },
+                                ),
+                                if (imp.isSuccess) com.serenity.vpn.ui.components.SereneNoticeKind.SUCCESS else com.serenity.vpn.ui.components.SereneNoticeKind.ERROR,
                             )
                             pendingEncryptedImport = null
                             decryptError = null

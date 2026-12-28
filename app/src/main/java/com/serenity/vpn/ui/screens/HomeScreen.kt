@@ -94,7 +94,6 @@ fun HomeScreen(
     vpnState: VpnState,
     activeCountryCode: String?,
     activeLatencyMs: Int?,
-    statusBanner: String?,
     connectedSinceMs: Long?,
     onToggleConnection: () -> Unit,
     modifier: Modifier = Modifier,
@@ -320,7 +319,8 @@ fun HomeScreen(
             animationSpec = tween(320, easing = SereneMotion.ButterEase),
             label = "HomeAuraConnectingWeight",
         )
-        val rawPulse = if (isConnecting && isActiveTab) {
+        val reducedMotion = com.serenity.vpn.ui.components.rememberPrefersReducedMotion()
+        val rawPulse = if (isConnecting && isActiveTab && !reducedMotion) {
             val inf = rememberInfiniteTransition(label = "HomeAuraPulse")
             inf.animateFloat(
                 initialValue = 0.72f,
@@ -372,20 +372,6 @@ fun HomeScreen(
                 isActiveTab = isActiveTab,
                 onToggleConnection = onToggleConnection,
             )
-
-            // Optional status banner positioned underneath without ever displacing the toggle
-            if (!statusBanner.isNullOrBlank()) {
-                SereneFadingText(
-                    text = statusBanner.lowercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (vpnState == VpnState.ERROR) palette.warning else palette.textSecondary,
-                    maxLines = 2,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .fillMaxWidth(0.92f)
-                        .padding(top = 176.dp),
-                )
-            }
         }
 
         val context = LocalContext.current
@@ -492,7 +478,7 @@ fun HomeScreen(
         val showNodePill = ui.showHomeNodePill && pillNodeTitle.isNotBlank()
         val showRouteCapsule = ui.showHomeRouteCapsule
         AnimatedVisibility(
-            visible = oemKillEvent == null && (showNodePill || showRouteCapsule),
+            visible = showNodePill || showRouteCapsule,
             enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(220, easing = SereneMotion.ButterEase)),
             exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
         ) {
@@ -516,7 +502,7 @@ fun HomeScreen(
                     return@LaunchedEffect
                 }
                 val socketFile = File(context.filesDir, "clash_api.sock")
-                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     var prevDown = -1L
                     var prevUp = -1L
                     var prevAt = 0L
@@ -709,12 +695,15 @@ private fun UptimeText(
     val initialOffsetMs = remember(connectedSinceMs) {
         (System.currentTimeMillis() - connectedSinceMs).coerceAtLeast(0L)
     }
+    val lifecycleOwner = LocalLifecycleOwner.current
     var elapsedMs by remember(connectedSinceMs) { mutableLongStateOf(initialOffsetMs) }
-    LaunchedEffect(connectedSinceMs, isActiveTab) {
+    LaunchedEffect(lifecycleOwner, connectedSinceMs, isActiveTab) {
         if (!isActiveTab) return@LaunchedEffect
-        while (true) {
-            elapsedMs = initialOffsetMs + (android.os.SystemClock.elapsedRealtime() - anchorElapsedMs).coerceAtLeast(0L)
-            delay(1000L)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                elapsedMs = initialOffsetMs + (android.os.SystemClock.elapsedRealtime() - anchorElapsedMs).coerceAtLeast(0L)
+                delay(1000L)
+            }
         }
     }
     SmoothOdometerText(

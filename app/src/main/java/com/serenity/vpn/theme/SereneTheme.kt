@@ -486,42 +486,47 @@ fun SerenityTheme(
     val targetPalette = remember(context, themePreset, useDark) {
         resolveSerenePalette(context, themePreset, useDark)
     }
-    val paletteSpring = remember { spring<Color>(dampingRatio = 0.88f, stiffness = 280f) }
-    val animBg = animateColorAsState(targetPalette.background, paletteSpring, label = "PaletteBg").value
-    val animGlass = animateColorAsState(targetPalette.surfaceGlass, paletteSpring, label = "PaletteGlass").value
-    val animRow = animateColorAsState(targetPalette.surfaceRow, paletteSpring, label = "PaletteRow").value
-    val animSubtle = animateColorAsState(targetPalette.surfaceSubtle, paletteSpring, label = "PaletteSubtle").value
-    val animElevated = animateColorAsState(targetPalette.surfaceElevated, paletteSpring, label = "PaletteElevated").value
-    val animRimTop = animateColorAsState(targetPalette.rimTop, paletteSpring, label = "PaletteRimTop").value
-    val animRimBottom = animateColorAsState(targetPalette.rimBottom, paletteSpring, label = "PaletteRimBottom").value
-    val animSpecular = animateColorAsState(targetPalette.specularLine, paletteSpring, label = "PaletteSpecular").value
-    val animTextPrimary = animateColorAsState(targetPalette.textPrimary, paletteSpring, label = "PaletteTextPrimary").value
-    val animTextSecondary = animateColorAsState(targetPalette.textSecondary, paletteSpring, label = "PaletteTextSecondary").value
-    val animAccent = animateColorAsState(targetPalette.accent, paletteSpring, label = "PaletteAccent").value
-    val animAccentSoft = animateColorAsState(targetPalette.accentSoft, paletteSpring, label = "PaletteAccentSoft").value
-    val animConnected = animateColorAsState(targetPalette.connected, paletteSpring, label = "PaletteConnected").value
-    val animWarning = animateColorAsState(targetPalette.warning, paletteSpring, label = "PaletteWarning").value
-    val animDanger = animateColorAsState(targetPalette.danger, paletteSpring, label = "PaletteDanger").value
-    val animGlow = animateColorAsState(targetPalette.glow, paletteSpring, label = "PaletteGlow").value
-    val palette = SerenePalette(
-        isDark = targetPalette.isDark,
-        background = animBg,
-        surfaceGlass = animGlass,
-        surfaceRow = animRow,
-        surfaceSubtle = animSubtle,
-        surfaceElevated = animElevated,
-        rimTop = animRimTop,
-        rimBottom = animRimBottom,
-        specularLine = animSpecular,
-        textPrimary = animTextPrimary,
-        textSecondary = animTextSecondary,
-        accent = animAccent,
-        accentSoft = animAccentSoft,
-        connected = animConnected,
-        warning = animWarning,
-        danger = animDanger,
-        glow = animGlow,
-    )
+    val reducedMotion = com.serenity.vpn.ui.components.rememberPrefersReducedMotion()
+    val palette = if (reducedMotion) {
+        targetPalette
+    } else {
+        val paletteSpring = remember { spring<Color>(dampingRatio = 0.88f, stiffness = 280f) }
+        val animBg = animateColorAsState(targetPalette.background, paletteSpring, label = "PaletteBg").value
+        val animGlass = animateColorAsState(targetPalette.surfaceGlass, paletteSpring, label = "PaletteGlass").value
+        val animRow = animateColorAsState(targetPalette.surfaceRow, paletteSpring, label = "PaletteRow").value
+        val animSubtle = animateColorAsState(targetPalette.surfaceSubtle, paletteSpring, label = "PaletteSubtle").value
+        val animElevated = animateColorAsState(targetPalette.surfaceElevated, paletteSpring, label = "PaletteElevated").value
+        val animRimTop = animateColorAsState(targetPalette.rimTop, paletteSpring, label = "PaletteRimTop").value
+        val animRimBottom = animateColorAsState(targetPalette.rimBottom, paletteSpring, label = "PaletteRimBottom").value
+        val animSpecular = animateColorAsState(targetPalette.specularLine, paletteSpring, label = "PaletteSpecular").value
+        val animTextPrimary = animateColorAsState(targetPalette.textPrimary, paletteSpring, label = "PaletteTextPrimary").value
+        val animTextSecondary = animateColorAsState(targetPalette.textSecondary, paletteSpring, label = "PaletteTextSecondary").value
+        val animAccent = animateColorAsState(targetPalette.accent, paletteSpring, label = "PaletteAccent").value
+        val animAccentSoft = animateColorAsState(targetPalette.accentSoft, paletteSpring, label = "PaletteAccentSoft").value
+        val animConnected = animateColorAsState(targetPalette.connected, paletteSpring, label = "PaletteConnected").value
+        val animWarning = animateColorAsState(targetPalette.warning, paletteSpring, label = "PaletteWarning").value
+        val animDanger = animateColorAsState(targetPalette.danger, paletteSpring, label = "PaletteDanger").value
+        val animGlow = animateColorAsState(targetPalette.glow, paletteSpring, label = "PaletteGlow").value
+        SerenePalette(
+            isDark = targetPalette.isDark,
+            background = animBg,
+            surfaceGlass = animGlass,
+            surfaceRow = animRow,
+            surfaceSubtle = animSubtle,
+            surfaceElevated = animElevated,
+            rimTop = animRimTop,
+            rimBottom = animRimBottom,
+            specularLine = animSpecular,
+            textPrimary = animTextPrimary,
+            textSecondary = animTextSecondary,
+            accent = animAccent,
+            accentSoft = animAccentSoft,
+            connected = animConnected,
+            warning = animWarning,
+            danger = animDanger,
+            glow = animGlow,
+        )
+    }
     val colorScheme = remember(palette, useDark) {
         if (useDark) {
             darkColorScheme(

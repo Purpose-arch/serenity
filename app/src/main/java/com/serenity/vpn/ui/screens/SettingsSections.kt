@@ -365,12 +365,16 @@ internal fun SettingsNavRow(
                     text = label.lowercase(Locale.ROOT),
                     style = MaterialTheme.typography.bodyLarge,
                     color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle.lowercase(Locale.ROOT),
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
             }

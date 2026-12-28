@@ -76,6 +76,7 @@ fun QrShareDialog(
 ) {
     val palette = LocalSerenePalette.current
     val context = LocalContext.current
+    val notice = LocalSereneNotice.current
     val reducedMotion = rememberPrefersReducedMotion()
     var qrBitmap by remember(payload) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(payload) { mutableStateOf(false) }
@@ -218,6 +219,10 @@ fun QrShareDialog(
                                 }
                                 cm.setPrimaryClip(clip)
                                 copied = true
+                                notice?.show(
+                                    context.getString(R.string.qr_copied).lowercase(Locale.ROOT),
+                                    SereneNoticeKind.SUCCESS,
+                                )
                             }
                         },
                     )

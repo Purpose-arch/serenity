@@ -93,6 +93,7 @@ internal fun SettingsConnectionPage(
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
+    val notice = com.serenity.vpn.ui.components.LocalSereneNotice.current
 
     val routeRuleLabel = stringResource(R.string.settings_route_rule).lowercase(Locale.ROOT)
     val routeGlobalLabel = stringResource(R.string.settings_route_global).lowercase(Locale.ROOT)
@@ -353,15 +354,8 @@ internal fun SettingsConnectionPage(
                     )
                 }
                 SettingsHairlineDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    ToggleRow(stringResource(R.string.settings_hev_tunnel), settings.hevTunnelEnabled) {
-                        onToggleHevTunnel()
-                    }
-                    Text(
-                        text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(Locale.ROOT),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary,
-                    )
+                ToggleRow(stringResource(R.string.settings_hev_tunnel), settings.hevTunnelEnabled) {
+                    onToggleHevTunnel()
                 }
             }
         }
@@ -376,11 +370,25 @@ internal fun SettingsConnectionPage(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = stringResource(R.string.custom_rules_title).lowercase(Locale.ROOT),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.textPrimary,
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.custom_rules_title).lowercase(Locale.ROOT),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_rules_info, installedRuleCount).lowercase(Locale.ROOT),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -417,10 +425,13 @@ internal fun SettingsConnectionPage(
                         fadeOut(SereneMotion.ExitFadeTween),
                 ) {
                     val lifecycleOwner = LocalLifecycleOwner.current
+                    val lanScope = rememberCoroutineScope()
                     var localIp by remember { mutableStateOf("0.0.0.0") }
                     DisposableEffect(lifecycleOwner, settings.lanSharingEnabled) {
+                        var ipJob: kotlinx.coroutines.Job? = null
                         val refreshIp = {
-                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            ipJob?.cancel()
+                            ipJob = lanScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                 val resolved = LanSharingHelper.getLocalIpv4Address() ?: "0.0.0.0"
                                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                                     localIp = resolved
@@ -432,7 +443,10 @@ internal fun SettingsConnectionPage(
                             if (event == Lifecycle.Event.ON_RESUME) refreshIp()
                         }
                         lifecycleOwner.lifecycle.addObserver(observer)
-                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                        onDispose {
+                            ipJob?.cancel()
+                            lifecycleOwner.lifecycle.removeObserver(observer)
+                        }
                     }
                     val effectivePort = LanSharingHelper.resolveEffectivePort(
                         requestedPort = settings.lanSharingPort,
@@ -452,8 +466,12 @@ internal fun SettingsConnectionPage(
                     ) {
                         Text(
                             text = credsSummary,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = com.serenity.vpn.theme.SereneMonoFontFamily,
+                            ),
                             color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -469,6 +487,10 @@ internal fun SettingsConnectionPage(
                                         }
                                     }
                                     cm?.setPrimaryClip(clip)
+                                    notice?.show(
+                                        context.getString(R.string.action_copy).lowercase(Locale.ROOT) + " · ok",
+                                        com.serenity.vpn.ui.components.SereneNoticeKind.SUCCESS,
+                                    )
                                 },
                             )
                             DialogMiniActionPill(
@@ -490,17 +512,6 @@ internal fun SettingsConnectionPage(
                 mutableStateOf(com.serenity.vpn.vpn.privileged.ShizukuHelper.checkStatus(context))
             }
             val protectedOkMsg = stringResource(R.string.settings_shizuku_protected_ok).lowercase(Locale.ROOT)
-            var shizukuNote by remember(context) {
-                mutableStateOf<String?>(
-                    if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.READY &&
-                        com.serenity.vpn.vpn.privileged.ShizukuHelper.isStabilityAppliedRecently(context)
-                    ) {
-                        protectedOkMsg
-                    } else {
-                        null
-                    },
-                )
-            }
             DisposableEffect(lifecycleOwner, context) {
                 val applyAuto = { force: Boolean ->
                     scope.launch {
@@ -509,11 +520,16 @@ internal fun SettingsConnectionPage(
                             force = force,
                         ).fold(
                             onSuccess = { applied ->
-                                if (applied || com.serenity.vpn.vpn.privileged.ShizukuHelper.isStabilityAppliedRecently(context)) {
-                                    shizukuNote = protectedOkMsg
+                                if (applied && force) {
+                                    notice?.show(protectedOkMsg, com.serenity.vpn.ui.components.SereneNoticeKind.SUCCESS)
                                 }
                             },
-                            onFailure = { e -> shizukuNote = e.message?.lowercase(Locale.ROOT) },
+                            onFailure = { e ->
+                                notice?.show(
+                                    e.message?.lowercase(Locale.ROOT) ?: "shizuku error",
+                                    com.serenity.vpn.ui.components.SereneNoticeKind.ERROR,
+                                )
+                            },
                         )
                     }
                 }
@@ -564,7 +580,9 @@ internal fun SettingsConnectionPage(
                         } else {
                             palette.textSecondary
                         },
-                        modifier = Modifier.padding(end = SereneTokens.Space8),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = SereneTokens.Space8),
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -580,7 +598,7 @@ internal fun SettingsConnectionPage(
                                     if (!requested) {
                                         val opened = com.serenity.vpn.vpn.privileged.ShizukuHelper.openShizukuApp(context)
                                         if (!opened) {
-                                            shizukuNote = "shizuku binder unavailable"
+                                            notice?.show("shizuku binder unavailable", com.serenity.vpn.ui.components.SereneNoticeKind.ERROR)
                                         }
                                     }
                                 },
@@ -593,7 +611,7 @@ internal fun SettingsConnectionPage(
                                 onClick = {
                                     val opened = com.serenity.vpn.vpn.privileged.ShizukuHelper.openShizukuApp(context)
                                     if (!opened) {
-                                        shizukuNote = "shizuku manager has no launcher activity"
+                                        notice?.show("shizuku manager has no launcher activity", com.serenity.vpn.ui.components.SereneNoticeKind.WARNING)
                                     }
                                 },
                             )
@@ -608,8 +626,13 @@ internal fun SettingsConnectionPage(
                                             context = context,
                                             force = true,
                                         ).fold(
-                                            onSuccess = { shizukuNote = protectedOkMsg },
-                                            onFailure = { e -> shizukuNote = e.message?.lowercase(Locale.ROOT) },
+                                            onSuccess = { notice?.show(protectedOkMsg, com.serenity.vpn.ui.components.SereneNoticeKind.SUCCESS) },
+                                            onFailure = { e ->
+                                                notice?.show(
+                                                    e.message?.lowercase(Locale.ROOT) ?: "shizuku error",
+                                                    com.serenity.vpn.ui.components.SereneNoticeKind.ERROR,
+                                                )
+                                            },
                                         )
                                     }
                                 },
@@ -620,10 +643,16 @@ internal fun SettingsConnectionPage(
                                     scope.launch {
                                         com.serenity.vpn.vpn.privileged.ShizukuHelper.querySystemDiag().fold(
                                             onSuccess = { diag ->
-                                                shizukuNote = "dns=${diag.privateDnsMode} · lockdown=${diag.lockdownVpn}"
+                                                notice?.show(
+                                                    "dns=${diag.privateDnsMode} · lockdown=${diag.lockdownVpn}",
+                                                    com.serenity.vpn.ui.components.SereneNoticeKind.INFO,
+                                                )
                                             },
                                             onFailure = { e ->
-                                                shizukuNote = e.message?.lowercase(Locale.ROOT)
+                                                notice?.show(
+                                                    e.message?.lowercase(Locale.ROOT) ?: "shizuku error",
+                                                    com.serenity.vpn.ui.components.SereneNoticeKind.ERROR,
+                                                )
                                             },
                                         )
                                     }
@@ -631,13 +660,6 @@ internal fun SettingsConnectionPage(
                             )
                         }
                     }
-                }
-                if (!shizukuNote.isNullOrBlank()) {
-                    Text(
-                        text = shizukuNote.orEmpty(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.accent,
-                    )
                 }
             }
         }

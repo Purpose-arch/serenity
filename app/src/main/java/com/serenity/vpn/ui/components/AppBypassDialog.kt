@@ -82,6 +82,7 @@ fun AppBypassDialog(
 ) {
     val context = LocalContext.current
     val palette = LocalSerenePalette.current
+    val notice = LocalSereneNotice.current
     var query by remember { mutableStateOf("") }
     var showSystemApps by remember { mutableStateOf(false) }
     val currentLocaleTag = context.resources.configuration.locales.get(0)?.toLanguageTag().orEmpty()
@@ -104,7 +105,35 @@ fun AppBypassDialog(
         )
     }
 
-    LaunchedEffect(context, currentLocaleTag) {
+    var packageRefreshTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: android.content.Intent?) {
+                synchronized(appCacheLock) {
+                    cachedAllApps = null
+                    cachedAppsLocale = null
+                }
+                packageRefreshTick++
+            }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_PACKAGE_ADDED)
+            addAction(android.content.Intent.ACTION_PACKAGE_REMOVED)
+            addAction(android.content.Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+
+    LaunchedEffect(context, currentLocaleTag, packageRefreshTick) {
         val cached = synchronized(appCacheLock) {
             if (cachedAppsLocale == currentLocaleTag) cachedAllApps else null
         }
@@ -133,14 +162,26 @@ fun AppBypassDialog(
         apps = loaded
     }
 
-    val filtered = remember(query, apps, selectedPackages, showSystemApps) {
+    val trimmedQuery = query.trim().lowercase(Locale.ROOT)
+    val baseMatching = remember(trimmedQuery, apps, showSystemApps) {
         val current = apps ?: return@remember emptyList()
-        val q = query.trim().lowercase(Locale.ROOT)
-        val visible = current.filter { showSystemApps || !it.isSystem || it.packageName in selectedPackages }
-        val list = if (q.isEmpty()) visible else visible.filter {
-            it.labelLower.contains(q) || it.packageLower.contains(q)
+        if (trimmedQuery.isEmpty()) {
+            current
+        } else {
+            current.filter {
+                it.labelLower.contains(trimmedQuery) || it.packageLower.contains(trimmedQuery)
+            }
+        }.let { list ->
+            if (showSystemApps) list else list
         }
-        list.sortedByDescending { it.packageName in selectedPackages }
+    }
+    val filtered = remember(baseMatching, selectedPackages, showSystemApps) {
+        val visible = if (showSystemApps) {
+            baseMatching
+        } else {
+            baseMatching.filter { !it.isSystem || it.packageName in selectedPackages }
+        }
+        visible.sortedByDescending { it.packageName in selectedPackages }
     }
 
     SereneMorphDialog(
@@ -226,6 +267,10 @@ fun AppBypassDialog(
                         val arr = JSONArray().apply { selectedPackages.sorted().forEach { put(it) } }
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("serenity_apps", arr.toString()))
+                        notice?.show(
+                            context.getString(R.string.bypass_export).lowercase(Locale.ROOT) + " · ok",
+                            SereneNoticeKind.SUCCESS,
+                        )
                     },
                 )
                 DialogMiniActionPill(

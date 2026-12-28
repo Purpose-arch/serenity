@@ -46,6 +46,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,11 +114,25 @@ fun ServersScreen(
     modifier: Modifier = Modifier,
     liveLatencies: Map<String, Int> = emptyMap(),
     pingProgress: Pair<Int, Int>? = null,
+    liveLatenciesFlow: kotlinx.coroutines.flow.StateFlow<Map<String, Int>>? = null,
+    pingProgressFlow: kotlinx.coroutines.flow.StateFlow<Pair<Int, Int>?>? = null,
     displaySettings: NodeDisplaySettings = NodeDisplaySettings(),
     coreSelectedNodeId: String? = null,
     isActiveTab: Boolean = true,
     ui: com.serenity.vpn.core.model.UiCustomizationSettings = com.serenity.vpn.core.model.UiCustomizationSettings(),
 ) {
+    val resolvedLiveLatencies = if (liveLatenciesFlow != null) {
+        val collected by liveLatenciesFlow.collectAsState()
+        collected
+    } else {
+        liveLatencies
+    }
+    val resolvedPingProgress = if (pingProgressFlow != null) {
+        val collected by pingProgressFlow.collectAsState()
+        collected
+    } else {
+        pingProgress
+    }
     val palette = LocalSerenePalette.current
     val haptics = LocalHapticFeedback.current
     val pullToRefreshState = rememberPullToRefreshState()
@@ -179,12 +194,18 @@ fun ServersScreen(
     val activeRule = remember(groups, pinnedGroupId) {
         groups.firstOrNull { it.id == pinnedGroupId }
     }
-    val evaluation = remember(activeRule, uniqueNodes) {
-        activeRule?.let {
-            NodeGroupEngine.evaluate(CompiledNodeGroupRule(it), uniqueNodes, enableFallback = true)
+    val compiledRulesById = remember(groups) {
+        groups.associate { it.id to CompiledNodeGroupRule(it) }
+    }
+    val evaluation = remember(activeRule, compiledRulesById, uniqueNodes) {
+        activeRule?.let { rule ->
+            val compiled = compiledRulesById[rule.id] ?: CompiledNodeGroupRule(rule)
+            NodeGroupEngine.evaluate(compiled, uniqueNodes, enableFallback = true)
         }
     }
-    val groupNodes = evaluation?.matched ?: uniqueNodes
+    val groupNodes = remember(evaluation, uniqueNodes) {
+        evaluation?.matched ?: uniqueNodes
+    }
     // Freeze row order during latency sweeps so badges update live in place without
     // triggering a placement-spring storm across dozens of rows on every partial emit.
     // Once the sweep completes, the list sorts and glides smoothly in one clean wave.
@@ -196,22 +217,22 @@ fun ServersScreen(
             }
         }
     }
+    val trimmedQuery = searchQuery.trim()
     val sortedNodes = remember(
         groupNodes,
-        if (isTestingLatency) Unit else liveLatencies,
+        if (isTestingLatency) Unit else resolvedLiveLatencies,
         isTestingLatency,
         manualNodeId,
-        searchQuery,
+        trimmedQuery,
         sortMode,
-        subTitleById,
-        frozenRankMap,
+        if (trimmedQuery.isEmpty()) Unit else subTitleById,
+        if (isTestingLatency) frozenRankMap else Unit,
     ) {
         val healthy = groupNodes.filter { node ->
-            val ms = if (isTestingLatency) node.latencyMs else (liveLatencies[node.nodeId] ?: node.latencyMs)
+            val ms = if (isTestingLatency) node.latencyMs else (resolvedLiveLatencies[node.nodeId] ?: node.latencyMs)
             isTestingLatency || ms == null || ms > 0 || node.nodeId == manualNodeId
         }
         val base = if (healthy.isNotEmpty() || groupNodes.isEmpty()) healthy else groupNodes
-        val trimmedQuery = searchQuery.trim()
         val filtered = if (trimmedQuery.isEmpty()) {
             base
         } else {
@@ -227,7 +248,7 @@ fun ServersScreen(
         } else {
             when (sortMode) {
                 ServerSortMode.PING -> filtered.sortedBy { node ->
-                    val ms = liveLatencies[node.nodeId] ?: node.latencyMs
+                    val ms = resolvedLiveLatencies[node.nodeId] ?: node.latencyMs
                     if (ms != null && ms > 0) ms else Int.MAX_VALUE
                 }
                 ServerSortMode.COUNTRY -> filtered.sortedWith(
@@ -251,11 +272,11 @@ fun ServersScreen(
         }
     }
 
-    val autoBestNode = remember(sortedNodes, if (isTestingLatency) Unit else liveLatencies, selectionMode, isTestingLatency) {
+    val autoBestNode = remember(sortedNodes, if (isTestingLatency) Unit else resolvedLiveLatencies, selectionMode, isTestingLatency) {
         if (selectionMode == SelectionMode.AUTO_URLTEST) {
             val fastest = sortedNodes
                 .mapNotNull { n ->
-                    val ms = if (isTestingLatency) n.latencyMs else (liveLatencies[n.nodeId] ?: n.latencyMs)
+                    val ms = if (isTestingLatency) n.latencyMs else (resolvedLiveLatencies[n.nodeId] ?: n.latencyMs)
                     if (ms != null && ms > 0) n to ms else null
                 }
                 .minByOrNull { it.second }
@@ -336,10 +357,11 @@ fun ServersScreen(
         }
     }
 
-    val groupCounts = remember(groups, uniqueNodes) {
+    val groupCounts = remember(groups, compiledRulesById, uniqueNodes) {
         groups.associate { group ->
+            val compiled = compiledRulesById[group.id] ?: CompiledNodeGroupRule(group)
             group.id to NodeGroupEngine.evaluate(
-                CompiledNodeGroupRule(group),
+                compiled,
                 uniqueNodes,
                 enableFallback = false,
             ).matched.size
@@ -474,7 +496,7 @@ fun ServersScreen(
                     )
                     SereneRefreshProgressButton(
                         isTestingLatency = isTestingLatency,
-                        pingProgress = pingProgress,
+                        pingProgress = resolvedPingProgress,
                         pullProgress = pullToRefreshState.distanceFraction.coerceIn(0f, 1.35f),
                         contentDescription = stringResource(R.string.action_refresh),
                         onClick = { onPingNodes(groupNodes) },
@@ -532,22 +554,12 @@ fun ServersScreen(
                 )
             }
 
-            AnimatedVisibility(
-                visible = evaluation?.usedFallback == true,
-                enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180)),
-                exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(SereneMotion.ExitFadeTween),
-            ) {
-                SereneFadingText(
-                    text = stringResource(R.string.servers_fallback_notice).lowercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.warning,
-                    maxLines = 1,
-                    modifier = Modifier.padding(
-                        top = SereneTokens.ItemGap,
-                        start = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset,
-                        end = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset,
-                    ),
-                )
+            val notice = com.serenity.vpn.ui.components.LocalSereneNotice.current
+            val fallbackMsg = stringResource(R.string.servers_fallback_notice).lowercase(Locale.ROOT)
+            LaunchedEffect(evaluation?.usedFallback, pinnedGroupId) {
+                if (evaluation?.usedFallback == true) {
+                    notice?.show(fallbackMsg, com.serenity.vpn.ui.components.SereneNoticeKind.WARNING)
+                }
             }
         }
 
@@ -610,9 +622,9 @@ fun ServersScreen(
                         ),
                         verticalArrangement = Arrangement.spacedBy(SereneTokens.GroupGap),
                     ) {
+                        val hasSeparatedHero = ui.highlightActiveServerCard && selectedNodeId != null &&
+                            visibleNodes.firstOrNull()?.nodeId == selectedNodeId
                         itemsIndexed(visibleNodes, key = { _, node -> node.nodeId }) { index, node ->
-                            val hasSeparatedHero = ui.highlightActiveServerCard && selectedNodeId != null &&
-                                visibleNodes.firstOrNull()?.nodeId == selectedNodeId
                             val isHeroSelected = hasSeparatedHero && index == 0
                             val rowShape = if (isHeroSelected) {
                                 SereneShapes.Outer
@@ -625,9 +637,9 @@ fun ServersScreen(
                                 node = node,
                                 isSelected = selectedNodeId == node.nodeId,
                                 itemShape = rowShape,
-                                nodeLatency = liveLatencies[node.nodeId] ?: node.latencyMs,
+                                nodeLatency = resolvedLiveLatencies[node.nodeId] ?: node.latencyMs,
                                 displaySettings = displaySettings,
-                                isPending = isTestingLatency && node.nodeId !in liveLatencies,
+                                isPending = isTestingLatency && node.nodeId !in resolvedLiveLatencies,
                                 compactRows = ui.compactServerRows,
                                 onSelect = { onSelectNode(node.nodeId) },
                                 modifier = Modifier

@@ -54,8 +54,7 @@ fun WebDavSyncDialog(
     var password by remember { mutableStateOf("") }
     var encryptionPassword by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-    var statusIsError by remember { mutableStateOf(false) }
+    val notice = LocalSereneNotice.current
 
     val okUpload = stringResource(R.string.webdav_upload_ok).lowercase(Locale.ROOT)
     val okTest = stringResource(R.string.webdav_test_ok).lowercase(Locale.ROOT)
@@ -126,134 +125,119 @@ fun WebDavSyncDialog(
                 )
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DialogFooterGhostButton(
+                        text = stringResource(R.string.webdav_upload).lowercase(Locale.ROOT),
+                        color = palette.accent,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (!busy) {
+                                busy = true
+                                scope.launch {
+                                    val cfg = WebDavConfig(url.trim(), username.trim(), password)
+                                    val plain = onExportJson()
+                                    val payloadRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        com.serenity.vpn.core.util.runCatchingNonCancelable {
+                                            if (encryptionPassword.isNotEmpty()) {
+                                                EncryptedBackupCrypto.encrypt(plain, encryptionPassword)
+                                            } else {
+                                                plain
+                                            }
+                                        }
+                                    }
+                                    payloadRes.fold(
+                                        onSuccess = { payload ->
+                                            WebDavClient.uploadBackup(cfg, payload).fold(
+                                                onSuccess = {
+                                                    notice?.show(okUpload, SereneNoticeKind.SUCCESS)
+                                                },
+                                                onFailure = { e ->
+                                                    notice?.show(e.message?.lowercase(Locale.ROOT) ?: "error", SereneNoticeKind.ERROR)
+                                                },
+                                            )
+                                        },
+                                        onFailure = { e ->
+                                            notice?.show(e.message?.lowercase(Locale.ROOT) ?: "error", SereneNoticeKind.ERROR)
+                                        },
+                                    )
+                                    busy = false
+                                }
+                            }
+                        },
+                    )
+                    DialogFooterGhostButton(
+                        text = stringResource(R.string.webdav_download).lowercase(Locale.ROOT),
+                        color = palette.connected,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (!busy) {
+                                busy = true
+                                scope.launch {
+                                    val cfg = WebDavConfig(url.trim(), username.trim(), password)
+                                    WebDavClient.downloadBackup(cfg).fold(
+                                        onSuccess = { raw ->
+                                            val plainRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                if (raw.trimStart().startsWith("serenity-backup-v1:")) {
+                                                    EncryptedBackupCrypto.decrypt(raw, encryptionPassword)
+                                                } else {
+                                                    Result.success(raw)
+                                                }
+                                            }
+                                            plainRes.fold(
+                                                onSuccess = { plain ->
+                                                    onImportJson(plain).fold(
+                                                        onSuccess = { count ->
+                                                            notice?.show("$okDownloadPrefix ($count)", SereneNoticeKind.SUCCESS)
+                                                        },
+                                                        onFailure = { e ->
+                                                            notice?.show(e.message?.lowercase(Locale.ROOT) ?: "error", SereneNoticeKind.ERROR)
+                                                        },
+                                                    )
+                                                },
+                                                onFailure = {
+                                                    notice?.show(errWrongPwd, SereneNoticeKind.ERROR)
+                                                },
+                                            )
+                                        },
+                                        onFailure = { e ->
+                                            notice?.show(e.message?.lowercase(Locale.ROOT) ?: "error", SereneNoticeKind.ERROR)
+                                        },
+                                    )
+                                    busy = false
+                                }
+                            }
+                        },
+                    )
+                }
                 DialogFooterGhostButton(
                     text = stringResource(R.string.webdav_test).lowercase(Locale.ROOT),
                     color = palette.textPrimary,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         if (!busy) {
                             busy = true
-                            statusText = null
                             scope.launch {
                                 val cfg = WebDavConfig(url.trim(), username.trim(), password)
                                 WebDavClient.testConnection(cfg).fold(
                                     onSuccess = { code ->
-                                        statusIsError = false
-                                        statusText = "$okTest ($code)"
+                                        notice?.show("$okTest ($code)", SereneNoticeKind.SUCCESS)
                                     },
                                     onFailure = { e ->
-                                        statusIsError = true
-                                        statusText = e.message?.lowercase(Locale.ROOT) ?: "error"
+                                        notice?.show(e.message?.lowercase(Locale.ROOT) ?: "error", SereneNoticeKind.ERROR)
                                     },
                                 )
                                 busy = false
                             }
                         }
                     },
-                )
-                DialogFooterGhostButton(
-                    text = stringResource(R.string.webdav_upload).lowercase(Locale.ROOT),
-                    color = palette.accent,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        if (!busy) {
-                            busy = true
-                            statusText = null
-                            scope.launch {
-                                val cfg = WebDavConfig(url.trim(), username.trim(), password)
-                                val plain = onExportJson()
-                                val payloadRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                    com.serenity.vpn.core.util.runCatchingNonCancelable {
-                                        if (encryptionPassword.isNotEmpty()) {
-                                            EncryptedBackupCrypto.encrypt(plain, encryptionPassword)
-                                        } else {
-                                            plain
-                                        }
-                                    }
-                                }
-                                payloadRes.fold(
-                                    onSuccess = { payload ->
-                                        WebDavClient.uploadBackup(cfg, payload).fold(
-                                            onSuccess = {
-                                                statusIsError = false
-                                                statusText = okUpload
-                                            },
-                                            onFailure = { e ->
-                                                statusIsError = true
-                                                statusText = e.message?.lowercase(Locale.ROOT) ?: "error"
-                                            },
-                                        )
-                                    },
-                                    onFailure = { e ->
-                                        statusIsError = true
-                                        statusText = e.message?.lowercase(Locale.ROOT) ?: "error"
-                                    },
-                                )
-                                busy = false
-                            }
-                        }
-                    },
-                )
-                DialogFooterGhostButton(
-                    text = stringResource(R.string.webdav_download).lowercase(Locale.ROOT),
-                    color = palette.connected,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        if (!busy) {
-                            busy = true
-                            statusText = null
-                            scope.launch {
-                                val cfg = WebDavConfig(url.trim(), username.trim(), password)
-                                WebDavClient.downloadBackup(cfg).fold(
-                                    onSuccess = { raw ->
-                                        val plainRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                            if (raw.trimStart().startsWith("serenity-backup-v1:")) {
-                                                EncryptedBackupCrypto.decrypt(raw, encryptionPassword)
-                                            } else {
-                                                Result.success(raw)
-                                            }
-                                        }
-                                        plainRes.fold(
-                                            onSuccess = { plain ->
-                                                onImportJson(plain).fold(
-                                                    onSuccess = { count ->
-                                                        statusIsError = false
-                                                        statusText = "$okDownloadPrefix ($count)"
-                                                    },
-                                                    onFailure = { e ->
-                                                        statusIsError = true
-                                                        statusText = e.message?.lowercase(Locale.ROOT) ?: "error"
-                                                    },
-                                                )
-                                            },
-                                            onFailure = {
-                                                statusIsError = true
-                                                statusText = errWrongPwd
-                                            },
-                                        )
-                                    },
-                                    onFailure = { e ->
-                                        statusIsError = true
-                                        statusText = e.message?.lowercase(Locale.ROOT) ?: "error"
-                                    },
-                                )
-                                busy = false
-                            }
-                        }
-                    },
-                )
-            }
-
-            if (!statusText.isNullOrBlank()) {
-                Text(
-                    text = statusText.orEmpty(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (statusIsError) palette.danger else palette.connected,
                 )
             }
 

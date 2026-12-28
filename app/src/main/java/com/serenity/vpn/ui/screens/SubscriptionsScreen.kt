@@ -92,7 +92,6 @@ import kotlinx.coroutines.delay
 fun SubscriptionsScreen(
     subscriptions: List<Subscription>,
     isBusy: Boolean,
-    statusBanner: String?,
     onAddSubscription: (title: String, payload: String) -> Unit,
     onRefreshSubscription: (Subscription) -> Unit,
     onToggleHwid: (String) -> Unit,
@@ -120,12 +119,10 @@ fun SubscriptionsScreen(
             onAddSubscription("", contents)
         }
     }
-    val editButtonBounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
-    val qrButtonBounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
+    val actionMenuBounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
     LaunchedEffect(subscriptions) {
         val validIds = subscriptions.mapTo(HashSet(subscriptions.size)) { it.id }
-        editButtonBounds.keys.retainAll(validIds)
-        qrButtonBounds.keys.retainAll(validIds)
+        actionMenuBounds.keys.retainAll(validIds)
         if (openMenuSubId != null && openMenuSubId !in validIds) {
             openMenuSubId = null
         }
@@ -210,45 +207,26 @@ fun SubscriptionsScreen(
             }
         }
 
-        AnimatedContent(
-            targetState = when {
-                isBusy -> "busy"
-                !statusBanner.isNullOrBlank() -> "banner:$statusBanner"
-                else -> "none"
-            },
-            transitionSpec = {
-                fadeIn(tween(180, easing = SereneMotion.ButterEase)) togetherWith fadeOut(tween(120))
-            },
-            label = "SubsBannerAnim",
-        ) { stateKey ->
-            when {
-                stateKey == "busy" -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
-                        modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset),
-                    ) {
-                        SpinningRefreshIcon(
-                            spinning = true,
-                            contentDescription = null,
-                            tint = palette.accent,
-                        )
-                        Text(
-                            text = stringResource(R.string.status_loading).lowercase(Locale.ROOT),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = palette.accent,
-                        )
-                    }
-                }
-                stateKey.startsWith("banner:") -> {
-                    Text(
-                        text = stateKey.removePrefix("banner:").lowercase(Locale.ROOT),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.textSecondary,
-                        modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset),
-                    )
-                }
-                else -> Unit
+        AnimatedVisibility(
+            visible = isBusy,
+            enter = expandVertically(SereneMotion.ResizeSpring) + fadeIn(tween(180, easing = SereneMotion.ButterEase)),
+            exit = shrinkVertically(SereneMotion.CollapseVerticalTween) + fadeOut(tween(120)),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SereneTokens.Space8),
+                modifier = Modifier.padding(horizontal = SereneTokens.ScreenPaddingH + SereneTokens.HeaderTitleInset),
+            ) {
+                SpinningRefreshIcon(
+                    spinning = true,
+                    contentDescription = null,
+                    tint = palette.accent,
+                )
+                Text(
+                    text = stringResource(R.string.status_loading).lowercase(Locale.ROOT),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.accent,
+                )
             }
         }
 
@@ -486,8 +464,7 @@ fun SubscriptionsScreen(
                                             .size(34.dp)
                                             .semantics(mergeDescendants = true) { role = Role.Button }
                                             .onGloballyPositioned { coords ->
-                                                editButtonBounds[sub.id] = coords.boundsInRoot()
-                                                qrButtonBounds[sub.id] = coords.boundsInRoot()
+                                                actionMenuBounds[sub.id] = coords.boundsInRoot()
                                             }
                                             .sereneTactileCapsule(
                                                 shape = SereneShapes.Capsule,
@@ -519,7 +496,7 @@ fun SubscriptionsScreen(
                                     if (openMenuSubId == sub.id) {
                                         SereneMorphMenu(
                                             onDismiss = { openMenuSubId = null },
-                                            anchorBoundsInRoot = editButtonBounds[sub.id],
+                                            anchorBoundsInRoot = actionMenuBounds[sub.id],
                                             width = 176.dp,
                                         ) {
                                             if (sub.url.isNotBlank()) {
@@ -622,7 +599,7 @@ fun SubscriptionsScreen(
         com.serenity.vpn.ui.components.QrShareDialog(
             title = sub.title,
             payload = sub.url,
-            anchorBoundsInRoot = qrButtonBounds[sub.id],
+            anchorBoundsInRoot = actionMenuBounds[sub.id],
             onDismiss = { qrSub = null },
         )
     }
@@ -630,7 +607,7 @@ fun SubscriptionsScreen(
     editingSub?.let { sub ->
         EditSubscriptionDialog(
             subscription = sub,
-            anchorBoundsInRoot = editButtonBounds[sub.id],
+            anchorBoundsInRoot = actionMenuBounds[sub.id],
             onDismiss = { editingSub = null },
             onSave = { title, url ->
                 onUpdateSubscription(sub.id, title, url)

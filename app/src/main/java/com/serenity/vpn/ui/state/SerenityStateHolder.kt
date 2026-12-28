@@ -669,7 +669,7 @@ class SerenityStateHolder(
                 snap = currentSnap,
                 rule = rule,
                 evalNodes = evalNodes,
-                label = activeNodeLabel(currentSnap),
+                label = notificationNodeLabel(currentSnap),
                 networkKind = _networkKind.value,
             )
             if (started.isFailure) {
@@ -701,6 +701,49 @@ class SerenityStateHolder(
         _vpnState.value = VpnState.DISCONNECTING
         if (SerenityVpnLauncher.sendStopIntent(context).isFailure) {
             _vpnState.value = VpnState.DISCONNECTED
+        }
+    }
+
+    private fun countryCodeToEmojiFlag(countryCode: String?): String {
+        val code = countryCode?.trim()?.uppercase(java.util.Locale.ROOT) ?: return ""
+        if (code.length != 2 || !code[0].isLetter() || !code[1].isLetter()) return ""
+        val first = 0x1F1E6 + (code[0] - 'A')
+        val second = 0x1F1E6 + (code[1] - 'A')
+        return String(Character.toChars(first)) + String(Character.toChars(second))
+    }
+
+    /**
+     * Builds the foreground VPN notification subtitle using the server's country flag emoji
+     * and the display-filtered title from [NodeDisplayFormatter] (never the raw unfiltered name).
+     */
+    fun notificationNodeLabel(
+        snap: SerenitySnapshot = snapshot.value,
+        live: Map<String, Int> = _liveLatencies.value,
+        currentNodeId: String? = _coreSelectedNodeId.value,
+    ): String {
+        val ctx = loc()
+        val chosen = activeNode(snap, live, currentNodeId = currentNodeId)
+        if (chosen != null) {
+            val formatted = com.serenity.vpn.core.subgroup.NodeDisplayFormatter.format(
+                chosen,
+                snap.settings.display,
+            )
+            val code = chosen.countryCode?.uppercase(java.util.Locale.ROOT)?.takeIf { it.isNotBlank() }
+                ?: com.serenity.vpn.core.subgroup.CountryDictionary.detectCountryCode(chosen.name)
+            val flag = countryCodeToEmojiFlag(code)
+            val title = formatted.title.ifBlank { chosen.name }
+            val ms = effectiveLatency(chosen, live)
+            val base = if (flag.isNotEmpty()) "$flag $title" else title
+            return if (ms != null && ms > 0) {
+                "$base · ${ctx.getString(R.string.servers_ms, ms)}"
+            } else {
+                base
+            }
+        }
+        return if (snap.nodes.isNotEmpty()) {
+            ctx.getString(R.string.status_auto_count, snap.nodes.size)
+        } else {
+            ctx.getString(R.string.status_no_subs)
         }
     }
 

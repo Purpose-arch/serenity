@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -201,8 +202,10 @@ class MainActivity : ComponentActivity() {
                     liquidGlassEnabled = appearance.liquidGlassEnabled,
                 ) {
                     val overlayController = remember { com.serenity.vpn.ui.components.SereneOverlayController() }
+                    val noticeController = remember { com.serenity.vpn.ui.components.SereneNoticeController() }
                     androidx.compose.runtime.CompositionLocalProvider(
                         com.serenity.vpn.ui.components.LocalSereneOverlayController provides overlayController,
+                        com.serenity.vpn.ui.components.LocalSereneNotice provides noticeController,
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             SerenityRoot(
@@ -211,6 +214,14 @@ class MainActivity : ComponentActivity() {
                             )
                             com.serenity.vpn.ui.components.SereneOverlayLayer(
                                 controller = overlayController,
+                            )
+                            com.serenity.vpn.ui.components.SereneNoticeHost(
+                                controller = noticeController,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .zIndex(50f)
+                                    .windowInsetsPadding(WindowInsets.statusBars)
+                                    .padding(top = 8.dp, start = 16.dp, end = 16.dp),
                             )
                         }
                     }
@@ -346,11 +357,25 @@ private fun SerenityRoot(
     val privateDnsConflict by stateHolder.privateDnsConflict.collectAsState()
     val isBusy by stateHolder.isBusy.collectAsState()
     val isTestingLatency by stateHolder.isTestingLatency.collectAsState()
-    val liveLatencies by stateHolder.liveLatencies.collectAsState()
     val coreSelectedNodeId by stateHolder.coreSelectedNodeId.collectAsState()
-    val pingProgress by stateHolder.pingProgress.collectAsState()
     val statusBanner by stateHolder.statusBanner.collectAsState()
     val networkKind by stateHolder.networkKind.collectAsState()
+    val notice = com.serenity.vpn.ui.components.LocalSereneNotice.current
+    LaunchedEffect(statusBanner, vpnState) {
+        val msg = statusBanner?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val kind = when {
+            vpnState == VpnState.ERROR ||
+                msg.contains("error", ignoreCase = true) ||
+                msg.contains("ошиб", ignoreCase = true) ||
+                msg.contains("failed", ignoreCase = true) -> com.serenity.vpn.ui.components.SereneNoticeKind.ERROR
+            msg.contains("missing", ignoreCase = true) ||
+                msg.contains("empty", ignoreCase = true) ||
+                msg.contains("пуст", ignoreCase = true) ||
+                msg.contains("нет ", ignoreCase = true) -> com.serenity.vpn.ui.components.SereneNoticeKind.WARNING
+            else -> com.serenity.vpn.ui.components.SereneNoticeKind.INFO
+        }
+        notice?.show(msg, kind)
+    }
 
     var selectedTab by remember { mutableStateOf(SereneTab.HOME) }
     var visitedTabs by remember { mutableStateOf(setOf(SereneTab.HOME)) }
@@ -361,8 +386,8 @@ private fun SerenityRoot(
         }
     }
 
-    val activeNode = remember(snapshot, liveLatencies, networkKind, coreSelectedNodeId) {
-        stateHolder.activeNode(snapshot, liveLatencies, currentNodeId = coreSelectedNodeId)
+    val activeNode = remember(snapshot, networkKind, coreSelectedNodeId) {
+        stateHolder.activeNode(snapshot, currentNodeId = coreSelectedNodeId)
     }
     val activeCountryCode = remember(activeNode) {
         activeNode?.let { node ->
@@ -370,8 +395,8 @@ private fun SerenityRoot(
                 ?: com.serenity.vpn.core.subgroup.CountryDictionary.detectCountryCode(node.name)
         }
     }
-    val activeLatencyMs = remember(activeNode, liveLatencies) {
-        activeNode?.let { stateHolder.effectiveLatency(it, liveLatencies) }
+    val activeLatencyMs = remember(activeNode) {
+        activeNode?.let { stateHolder.effectiveLatency(it) }
     }
 
     // Periodic latency check strictly while lifecycle is STARTED, screen is interactive, and scoped to the selected group.
@@ -429,8 +454,8 @@ private fun SerenityRoot(
         label = "RootHomeAccentColor",
     )
 
-    val activeNodeLabel = remember(snapshot, liveLatencies, networkKind, coreSelectedNodeId) {
-        stateHolder.activeNodeLabel(snapshot, liveLatencies, currentNodeId = coreSelectedNodeId)
+    val activeNodeLabel = remember(snapshot, networkKind, coreSelectedNodeId) {
+        stateHolder.activeNodeLabel(snapshot, currentNodeId = coreSelectedNodeId)
     }
     Box(
         modifier = Modifier
@@ -492,7 +517,6 @@ private fun SerenityRoot(
                                 vpnState = vpnState,
                                 activeCountryCode = activeCountryCode,
                                 activeLatencyMs = activeLatencyMs,
-                                statusBanner = statusBanner,
                                 connectedSinceMs = connectedSinceMs,
                                 onToggleConnection = {
                                     if (!onToggleConnection()) {
@@ -524,8 +548,8 @@ private fun SerenityRoot(
                                 selectionMode = snapshot.globalSelectionMode,
                                 manualNodeId = snapshot.manualNodeId,
                                 isTestingLatency = isTestingLatency,
-                                liveLatencies = liveLatencies,
-                                pingProgress = pingProgress,
+                                liveLatenciesFlow = stateHolder.liveLatencies,
+                                pingProgressFlow = stateHolder.pingProgress,
                                 displaySettings = snapshot.settings.display,
                                 onSetSelectionMode = stateHolder::setSelectionMode,
                                 onSelectNode = stateHolder::selectManualNode,
@@ -540,7 +564,6 @@ private fun SerenityRoot(
                             SereneTab.SUBSCRIPTIONS -> SubscriptionsScreen(
                                 subscriptions = snapshot.subscriptions,
                                 isBusy = isBusy,
-                                statusBanner = statusBanner,
                                 onAddSubscription = stateHolder::importSubscription,
                                 onRefreshSubscription = stateHolder::refreshSubscription,
                                 onRefreshAll = stateHolder::refreshAllSubscriptions,
