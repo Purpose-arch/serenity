@@ -243,23 +243,33 @@ object ShizukuHelper {
                     isDaemon = true
                     start()
                 }
-                val finished = process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                if (!finished) {
-                    process.destroyForcibly()
+                val exitRef = AtomicReference<Int?>(null)
+                val waitThread = Thread {
+                    runCatching { exitRef.set(process.waitFor()) }
+                }.apply {
+                    isDaemon = true
+                    start()
+                }
+                waitThread.join(TimeUnit.SECONDS.toMillis(COMMAND_TIMEOUT_SECONDS))
+                val exit = exitRef.get()
+                if (exit == null) {
+                    runCatching { process.destroyForcibly() }
+                    waitThread.join(1_000L)
                     outThread.join(1_000L)
                     errThread.join(1_000L)
                     error("shizuku command timed out after ${COMMAND_TIMEOUT_SECONDS}s")
                 }
                 outThread.join(2_000L)
                 errThread.join(2_000L)
-                val exit = process.exitValue()
                 if (exit != 0) error(errRef.get().ifBlank { "shizuku exited with $exit" })
                 outRef.get().trim()
             } finally {
-                if (process.isAlive) {
-                    process.destroyForcibly()
-                } else {
-                    process.destroy()
+                runCatching {
+                    if (process.isAlive) {
+                        process.destroyForcibly()
+                    } else {
+                        process.destroy()
+                    }
                 }
             }
         }
