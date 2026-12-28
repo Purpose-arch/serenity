@@ -531,9 +531,11 @@ internal fun SettingsConnectionPage(
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
                 val unregisterShizuku = com.serenity.vpn.vpn.privileged.ShizukuHelper.registerListeners(
-                    onBinderChanged = { refreshStatus(false) },
+                    onBinderChanged = { scope.launch { refreshStatus(false) } },
                     onPermissionResult = { _, grantResult ->
-                        refreshStatus(grantResult == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                        scope.launch {
+                            refreshStatus(grantResult == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                        }
                     },
                 )
                 onDispose {

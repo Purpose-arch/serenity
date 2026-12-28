@@ -1,6 +1,7 @@
 package com.serenity.vpn
 
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import com.serenity.vpn.data.AndroidKeystoreCipher
 import com.serenity.vpn.data.SerenityStore
@@ -41,13 +42,18 @@ class SerenityApp : Application() {
 
     fun tryClaimAutoConnect(): Boolean = autoConnectChecked.compareAndSet(false, true)
 
-    override fun onCreate() {
-        super.onCreate()
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
         val processName = currentProcessName()
         isBackgroundProcess = processName.endsWith(":bg")
+        // Must run before ContentProvider.onCreate() so ShizukuProvider receives the right mode.
         runCatching {
             rikka.shizuku.ShizukuProvider.enableMultiProcessSupport(!isBackgroundProcess)
         }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
         if (isBackgroundProcess) {
             initBackgroundProcess()
         } else {
