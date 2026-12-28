@@ -590,7 +590,10 @@ internal fun SettingsConnectionPage(
                                 accent = palette.accent,
                                 active = true,
                                 onClick = {
-                                    com.serenity.vpn.vpn.privileged.ShizukuHelper.openShizukuApp(context)
+                                    val opened = com.serenity.vpn.vpn.privileged.ShizukuHelper.openShizukuApp(context)
+                                    if (!opened) {
+                                        shizukuNote = "shizuku manager has no launcher activity"
+                                    }
                                 },
                             )
                         } else if (shizukuStatus == com.serenity.vpn.vpn.privileged.ShizukuStatus.READY) {

@@ -33,7 +33,7 @@ data class SystemPrivacyDiag(
  * while keeping `private_dns` / `lockdown_vpn` diagnostics strictly opt-in.
  */
 object ShizukuHelper {
-    const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+    const val SHIZUKU_PERMISSION = "moe.shizuku.manager.permission.API_V23"
     const val APP_PACKAGE = "com.serenity.vpn"
     const val REQUEST_CODE_PERMISSION = 1042
     private const val PREFS_NAME = "serenity_diag"
@@ -96,14 +96,23 @@ object ShizukuHelper {
             .apply()
     }
 
+    /**
+     * Dynamically discovers whichever app declares the canonical Shizuku API permission
+     * (`moe.shizuku.manager.permission.API_V23`) without hardcoding fork package names.
+     */
+    fun findInstalledManagerPackage(context: Context): String? = runCatching {
+        context.packageManager.getPermissionInfo(SHIZUKU_PERMISSION, 0).packageName
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
     fun checkStatus(context: Context): ShizukuStatus {
-        val installed = runCatching {
-            context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
-            true
-        }.getOrDefault(false)
         val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         if (!binderAlive) {
-            return if (installed) ShizukuStatus.NOT_RUNNING else ShizukuStatus.NOT_INSTALLED
+            return if (findInstalledManagerPackage(context) != null) {
+                ShizukuStatus.NOT_RUNNING
+            } else {
+                ShizukuStatus.NOT_INSTALLED
+            }
         }
 
         val isPreV11 = runCatching { Shizuku.isPreV11() }.getOrDefault(false)
@@ -126,7 +135,8 @@ object ShizukuHelper {
     }.getOrDefault(false)
 
     fun openShizukuApp(context: Context): Boolean = runCatching {
-        val launch = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE) ?: return@runCatching false
+        val pkg = findInstalledManagerPackage(context) ?: return@runCatching false
+        val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: return@runCatching false
         launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launch)
         true
