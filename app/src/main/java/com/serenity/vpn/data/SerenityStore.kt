@@ -49,7 +49,7 @@ data class SerenitySnapshot(
     val pinnedGroupId: String? = null,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }
 
@@ -235,6 +235,15 @@ class SerenityStore(
             // v0 -> v1: normalize schemaVersion tag without dropping legacy records.
             current = current.copy(schemaVersion = 1)
             version = 1
+        }
+        if (version < 2) {
+            val nextSettings = if (current.settings.tunStack == com.serenity.vpn.core.model.TunStack.MIXED) {
+                current.settings.copy(tunStack = com.serenity.vpn.core.model.TunStack.GVISOR)
+            } else {
+                current.settings
+            }
+            current = current.copy(schemaVersion = 2, settings = nextSettings)
+            version = 2
         }
         return if (current.schemaVersion != SerenitySnapshot.CURRENT_SCHEMA_VERSION && version <= SerenitySnapshot.CURRENT_SCHEMA_VERSION) {
             current.copy(schemaVersion = SerenitySnapshot.CURRENT_SCHEMA_VERSION)

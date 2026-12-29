@@ -296,7 +296,19 @@ class SereneVpnService : VpnService() {
             tunInterface = null
             val useHev = persistedMeta?.hevTunnelEnabled == true && hevBridge.isAvailable
             val effectiveMtu = persistedMeta?.mtu?.takeIf { it in 1280..9000 } ?: configSummary.mtu
-            coreBridge.start(configJson, -1).getOrThrow()
+            val runtimeConfigJson = injectStrictPrivateDnsBypass(configJson)
+            val startResult = coreBridge.start(runtimeConfigJson, -1)
+            if (startResult.isFailure &&
+                (runtimeConfigJson.contains("\"stack\":\"mixed\"") || runtimeConfigJson.contains("\"stack\":\"system\""))
+            ) {
+                val gvisorConfig = runtimeConfigJson
+                    .replace("\"stack\":\"mixed\"", "\"stack\":\"gvisor\"")
+                    .replace("\"stack\":\"system\"", "\"stack\":\"gvisor\"")
+                lifecycleLog.record("TUN_FALLBACK_GVISOR", startResult.exceptionOrNull()?.message.orEmpty())
+                coreBridge.start(gvisorConfig, -1).getOrThrow()
+            } else {
+                startResult.getOrThrow()
+            }
 
             if (startGeneration.get() != gen) {
                 stopTunnel(broadcast = false)
@@ -356,6 +368,49 @@ class SereneVpnService : VpnService() {
     }
 
     private data class ConfigSummary(val hasProxyOutbounds: Boolean, val mtu: Int)
+
+    private fun injectStrictPrivateDnsBypass(configJson: String): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return configJson
+        return runCatching {
+            val cm = getSystemService(ConnectivityManager::class.java) ?: return configJson
+            val physical = AndroidNetworkHelper.findUnderlyingNetwork(cm) ?: return configJson
+            val dnsHost = cm.getLinkProperties(physical)?.privateDnsServerName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return configJson
+            val root = JSONObject(configJson)
+            val dnsObj = root.optJSONObject("dns")
+            val dnsRules = dnsObj?.optJSONArray("rules")
+            if (dnsRules != null) {
+                val bypassDns = JSONObject()
+                    .put("domain", org.json.JSONArray().put(dnsHost))
+                    .put("server", "local-dns")
+                val nextDnsRules = org.json.JSONArray().put(bypassDns)
+                for (i in 0 until dnsRules.length()) nextDnsRules.put(dnsRules.get(i))
+                dnsObj.put("rules", nextDnsRules)
+            }
+            val routeObj = root.optJSONObject("route")
+            val routeRules = routeObj?.optJSONArray("rules")
+            if (routeRules != null) {
+                val dotRule = JSONObject()
+                    .put("port", 853)
+                    .put("domain", org.json.JSONArray().put(dnsHost))
+                    .put("outbound", "direct")
+                val nextRouteRules = org.json.JSONArray()
+                var inserted = false
+                for (i in 0 until routeRules.length()) {
+                    val item = routeRules.get(i)
+                    nextRouteRules.put(item)
+                    if (!inserted && item is JSONObject && item.optInt("port") == 53 && item.optString("action") == "hijack-dns") {
+                        nextRouteRules.put(dotRule)
+                        inserted = true
+                    }
+                }
+                if (!inserted) nextRouteRules.put(dotRule)
+                routeObj.put("rules", nextRouteRules)
+            }
+            lifecycleLog.record("STRICT_PDNS_BYPASS", dnsHost)
+            root.toString()
+        }.getOrDefault(configJson)
+    }
 
     private fun inspectConfig(configJson: String): ConfigSummary {
         if (configJson.isBlank()) return ConfigSummary(hasProxyOutbounds = false, mtu = 1400)
@@ -577,11 +632,16 @@ class SereneVpnService : VpnService() {
                 showStopAction = VpnNotificationBuilder.shouldShowStopAction(lockdown),
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    VpnNotificationBuilder.NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-                )
+                try {
+                    startForeground(
+                        VpnNotificationBuilder.NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                    )
+                } catch (typeErr: Throwable) {
+                    lifecycleLog.record("SVC_FG_TYPE_FALLBACK", typeErr.javaClass.simpleName)
+                    startForeground(VpnNotificationBuilder.NOTIFICATION_ID, notification)
+                }
             } else {
                 startForeground(VpnNotificationBuilder.NOTIFICATION_ID, notification)
             }

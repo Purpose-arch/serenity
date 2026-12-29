@@ -77,70 +77,127 @@ internal object AndroidNetworkHelper {
             }
         }
 
+        val seenIfNames = HashSet<String>()
         val raw = runCatching { JavaNetworkInterface.getNetworkInterfaces() }.getOrNull()
-            ?: return result
+        if (raw != null) {
+            for (iface in Collections.list(raw)) {
+                val ifName = iface.name.orEmpty()
+                if (ifName.isBlank() || ifName.startsWith("tun")) continue
+                val isUp = runCatching { iface.isUp }.getOrDefault(false)
+                val isLoopback = runCatching { iface.isLoopback }.getOrDefault(false)
+                if (!isUp || isLoopback) continue
 
-        for (iface in Collections.list(raw)) {
-            val ifName = iface.name.orEmpty()
-            if (ifName.isBlank() || ifName.startsWith("tun")) continue
-            val isUp = runCatching { iface.isUp }.getOrDefault(false)
-            val isLoopback = runCatching { iface.isLoopback }.getOrDefault(false)
-            if (!isUp || isLoopback) continue
-
-            val rawAddresses = runCatching { iface.interfaceAddresses }.getOrNull() ?: continue
-            val addresses = rawAddresses.mapNotNull { ia ->
-                val addr = ia.address
-                val host = when (addr) {
-                    is Inet4Address -> addr.hostAddress
-                    is Inet6Address -> addr.hostAddress?.substringBefore('%')
-                    else -> null
-                } ?: return@mapNotNull null
-                "$host/${ia.networkPrefixLength}"
-            }
-            if (addresses.isEmpty()) continue
-
-            val androidNet = netByIfName[ifName]
-            val linkProps = if (cm != null && androidNet != null) {
-                runCatching { cm.getLinkProperties(androidNet) }.getOrNull()
-            } else null
-            val caps = if (cm != null && androidNet != null) {
-                runCatching { cm.getNetworkCapabilities(androidNet) }.getOrNull()
-            } else null
-
-            val dnsServers = linkProps?.dnsServers
-                ?.mapNotNull { it.hostAddress?.substringBefore('%') }
-                ?.filter { it.isNotBlank() }
-                .orEmpty()
-            val gateways = linkProps?.routes
-                ?.filter { it.isDefaultRoute }
-                ?.mapNotNull { it.gateway?.hostAddress?.substringBefore('%') }
-                ?.filter { it.isNotBlank() && it != "0.0.0.0" && it != "::" }
-                ?.distinct()
-                .orEmpty()
-
-            val libIf = NetworkInterface().apply {
-                index = iface.index
-                mtu = runCatching { iface.mtu }.getOrDefault(1500)
-                name = ifName
-                this.addresses = stringIteratorFactory(addresses)
-                if (dnsServers.isNotEmpty()) {
-                    this.dnsServer = stringIteratorFactory(dnsServers)
+                val rawAddresses = runCatching { iface.interfaceAddresses }.getOrNull() ?: continue
+                val addresses = rawAddresses.mapNotNull { ia ->
+                    val addr = ia.address
+                    val host = when (addr) {
+                        is Inet4Address -> addr.hostAddress
+                        is Inet6Address -> addr.hostAddress?.substringBefore('%')
+                        else -> null
+                    } ?: return@mapNotNull null
+                    "$host/${ia.networkPrefixLength}"
                 }
-                if (gateways.isNotEmpty()) {
-                    this.gateway = stringIteratorFactory(gateways)
+                if (addresses.isEmpty()) continue
+
+                val androidNet = netByIfName[ifName]
+                val linkProps = if (cm != null && androidNet != null) {
+                    runCatching { cm.getLinkProperties(androidNet) }.getOrNull()
+                } else null
+                val caps = if (cm != null && androidNet != null) {
+                    runCatching { cm.getNetworkCapabilities(androidNet) }.getOrNull()
+                } else null
+
+                val dnsServers = linkProps?.dnsServers
+                    ?.mapNotNull { it.hostAddress?.substringBefore('%') }
+                    ?.filter { it.isNotBlank() }
+                    .orEmpty()
+                val gateways = linkProps?.routes
+                    ?.filter { it.isDefaultRoute }
+                    ?.mapNotNull { it.gateway?.hostAddress?.substringBefore('%') }
+                    ?.filter { it.isNotBlank() && it != "0.0.0.0" && it != "::" }
+                    ?.distinct()
+                    .orEmpty()
+
+                val libIf = NetworkInterface().apply {
+                    index = iface.index
+                    mtu = runCatching { iface.mtu }.getOrDefault(1500)
+                    name = ifName
+                    this.addresses = stringIteratorFactory(addresses)
+                    if (dnsServers.isNotEmpty()) {
+                        this.dnsServer = stringIteratorFactory(dnsServers)
+                    }
+                    if (gateways.isNotEmpty()) {
+                        this.gateway = stringIteratorFactory(gateways)
+                    }
+                    metered = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
+                    flags = buildGoFlags(iface)
+                    type = inferInterfaceType(ifName)
                 }
-                metered = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
-                flags = buildGoFlags(iface)
-                type = inferInterfaceType(ifName)
+                seenIfNames.add(ifName)
+                if (ifName == defaultIfName) {
+                    result.add(0, libIf)
+                } else {
+                    result.add(libIf)
+                }
             }
-            if (ifName == defaultIfName) {
-                result.add(0, libIf)
-            } else {
-                result.add(libIf)
+        }
+
+        // Fallback for OEM ROMs (Xiaomi HyperOS, Nothing OS, etc.) where JavaNetworkInterface
+        // omits active cellular/Wi-Fi interfaces due to stricter SELinux/getifaddrs restrictions.
+        if (cm != null) {
+            for ((ifName, androidNet) in netByIfName) {
+                if (ifName in seenIfNames) continue
+                val linkProps = runCatching { cm.getLinkProperties(androidNet) }.getOrNull() ?: continue
+                val addresses = linkProps.linkAddresses.mapNotNull { la ->
+                    val addr = la.address ?: return@mapNotNull null
+                    val host = when (addr) {
+                        is Inet4Address -> addr.hostAddress
+                        is Inet6Address -> addr.hostAddress?.substringBefore('%')
+                        else -> null
+                    } ?: return@mapNotNull null
+                    "$host/${la.prefixLength}"
+                }
+                if (addresses.isEmpty()) continue
+                val caps = runCatching { cm.getNetworkCapabilities(androidNet) }.getOrNull()
+                val dnsServers = linkProps.dnsServers
+                    .mapNotNull { it.hostAddress?.substringBefore('%') }
+                    .filter { it.isNotBlank() }
+                val gateways = linkProps.routes
+                    .filter { it.isDefaultRoute }
+                    .mapNotNull { it.gateway?.hostAddress?.substringBefore('%') }
+                    .filter { it.isNotBlank() && it != "0.0.0.0" && it != "::" }
+                    .distinct()
+                val ifIndex = runCatching { JavaNetworkInterface.getByName(ifName)?.index ?: -1 }
+                    .getOrDefault(-1)
+                    .let { if (it >= 0) it else readSysfsIfIndex(ifName) }
+                val libIf = NetworkInterface().apply {
+                    index = ifIndex
+                    mtu = linkProps.mtu.takeIf { it > 0 } ?: 1500
+                    name = ifName
+                    this.addresses = stringIteratorFactory(addresses)
+                    if (dnsServers.isNotEmpty()) {
+                        this.dnsServer = stringIteratorFactory(dnsServers)
+                    }
+                    if (gateways.isNotEmpty()) {
+                        this.gateway = stringIteratorFactory(gateways)
+                    }
+                    metered = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
+                    flags = GO_FLAG_UP or GO_FLAG_RUNNING or GO_FLAG_MULTICAST
+                    type = inferInterfaceType(ifName)
+                }
+                if (ifName == defaultIfName) {
+                    result.add(0, libIf)
+                } else {
+                    result.add(libIf)
+                }
             }
         }
         return result
     }
+
+    internal fun readSysfsIfIndex(ifName: String): Int = runCatching {
+        java.io.File("/sys/class/net/$ifName/ifindex").readText(Charsets.UTF_8).trim().toIntOrNull() ?: -1
+    }.getOrDefault(-1)
 
     fun buildGoFlags(iface: JavaNetworkInterface): Int {
         var f = 0
