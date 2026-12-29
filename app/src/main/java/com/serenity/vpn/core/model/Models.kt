@@ -282,7 +282,7 @@ data class AppSettings(
     val fakeIpEnabled: Boolean = true,
     val antiQuicEnabled: Boolean = true,
     val tlsFragmentEnabled: Boolean = false,
-    val tunStack: TunStack = TunStack.GVISOR,
+    val tunStack: TunStack = TunStack.MIXED,
     val endpointIndependentNat: Boolean = false,
     val strictRouteEnabled: Boolean = false,
     val diagnosticsApiEnabled: Boolean = false,

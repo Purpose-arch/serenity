@@ -49,7 +49,7 @@ data class SerenitySnapshot(
     val pinnedGroupId: String? = null,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
     }
 }
 
@@ -237,13 +237,17 @@ class SerenityStore(
             version = 1
         }
         if (version < 2) {
-            val nextSettings = if (current.settings.tunStack == com.serenity.vpn.core.model.TunStack.MIXED) {
-                current.settings.copy(tunStack = com.serenity.vpn.core.model.TunStack.GVISOR)
+            current = current.copy(schemaVersion = 2)
+            version = 2
+        }
+        if (version < 3) {
+            val nextSettings = if (current.settings.tunStack == com.serenity.vpn.core.model.TunStack.GVISOR) {
+                current.settings.copy(tunStack = com.serenity.vpn.core.model.TunStack.MIXED)
             } else {
                 current.settings
             }
-            current = current.copy(schemaVersion = 2, settings = nextSettings)
-            version = 2
+            current = current.copy(schemaVersion = 3, settings = nextSettings)
+            version = 3
         }
         return if (current.schemaVersion != SerenitySnapshot.CURRENT_SCHEMA_VERSION && version <= SerenitySnapshot.CURRENT_SCHEMA_VERSION) {
             current.copy(schemaVersion = SerenitySnapshot.CURRENT_SCHEMA_VERSION)

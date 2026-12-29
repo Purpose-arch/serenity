@@ -151,8 +151,9 @@ class SereneVpnService : VpnService() {
                         (coreBridge as? LibboxVpnCoreBridge)?.onNetworkChanged()
                     }
                 } else if (wasActive) {
-                    lifecycleLog.record("NET_OFFLINE")
-                    (coreBridge as? LibboxVpnCoreBridge)?.onNetworkChanged()
+                    // Do not call resetNetwork() while temporarily offline — keep sockets alive
+                    // so transient cell/Wi-Fi blips recover without dropping the tunnel.
+                    lifecycleLog.record("NET_OFFLINE_HOLD")
                 }
             }
         }

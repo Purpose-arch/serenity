@@ -23,7 +23,7 @@ internal object SingBoxDnsRuleBuilder {
     ) {
         putJsonObject("dns") {
             put("strategy", strategy)
-            put("timeout", "5s")
+            put("timeout", "2s")
             put("cache_capacity", 4096)
             putJsonObject("optimistic") {
                 put("enabled", true)
@@ -118,7 +118,7 @@ internal object SingBoxDnsRuleBuilder {
         hevSocks5Port: Int = 10808,
     ) {
         val stackValue = when (settings.tunStack) {
-            TunStack.AUTO -> if (useSingBox115Stack) null else "gvisor"
+            TunStack.AUTO -> if (useSingBox115Stack) null else "mixed"
             TunStack.SYSTEM -> "system"
             TunStack.MIXED -> "mixed"
             TunStack.GVISOR -> "gvisor"
@@ -240,15 +240,6 @@ internal object SingBoxDnsRuleBuilder {
                 addJsonObject {
                     put("port", 53)
                     put("action", "hijack-dns")
-                }
-                addJsonObject {
-                    putJsonArray("ip_cidr") {
-                        add("172.19.0.1/30")
-                        if (settings.ipv6Mode != Ipv6Mode.OFF) {
-                            add("fdfe:dcba:9876::1/126")
-                        }
-                    }
-                    put("action", "reject")
                 }
                 addJsonObject {
                     put("ip_is_private", true)

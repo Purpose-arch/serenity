@@ -71,9 +71,6 @@ class LibboxVpnCoreBridge(
     private val logExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "serenity-libbox-logs-${threadSeq.incrementAndGet()}").apply { isDaemon = true }
     }
-    private val dnsExecutor = Executors.newFixedThreadPool(2) { runnable ->
-        Thread(runnable, "serenity-libbox-dns-${threadSeq.incrementAndGet()}").apply { isDaemon = true }
-    }
 
     private val appContext: Context = vpnService.applicationContext
     private val connectivityManager: ConnectivityManager? =
@@ -330,7 +327,6 @@ class LibboxVpnCoreBridge(
         stop()
         controlExecutor.shutdown()
         logExecutor.shutdown()
-        dnsExecutor.shutdown()
     }
 
     // ---- PlatformInterface ----
@@ -544,17 +540,9 @@ class LibboxVpnCoreBridge(
         network: Network?,
     ) {
         if (network == null) {
-            val emptySnap = InterfaceSnapshot("", -1, false, false)
-            val changed = synchronized(interfaceLock) {
-                if (lastInterfaceSnapshot == emptySnap) false else {
-                    lastInterfaceSnapshot = emptySnap
-                    true
-                }
-            }
-            if (changed) {
-                runCatching { vpnService.setUnderlyingNetworks(null) }
-                listener.updateDefaultInterface("", -1, false, false)
-            }
+            // Hold the last known underlying interface across brief handoffs/blips
+            // instead of clearing defaultInterface and tearing down live sockets.
+            Log.w(LOG_TAG, "pushCurrentDefaultInterface: transient null network, holding last interface")
             return
         }
         val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
@@ -617,49 +605,10 @@ class LibboxVpnCoreBridge(
     override fun clearDNSCache() = Unit
 
     override fun localDNSTransport(): LocalDNSTransport = object : LocalDNSTransport {
-        override fun raw(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        override fun raw(): Boolean = false
 
         override fun exchange(ctx: ExchangeContext, message: ByteArray) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                ctx.errnoCode(OsConstants.ENOSYS)
-                return
-            }
-            val signal = android.os.CancellationSignal()
-            runCatching {
-                ctx.onCancel(io.nekohasekai.libbox.Func { signal.cancel() })
-            }
-            val underlying = connectivityManager?.let { AndroidNetworkHelper.findUnderlyingNetwork(it) }
-            try {
-                android.net.DnsResolver.getInstance().rawQuery(
-                    underlying,
-                    message,
-                    android.net.DnsResolver.FLAG_EMPTY,
-                    dnsExecutor,
-                    signal,
-                    object : android.net.DnsResolver.Callback<ByteArray> {
-                        override fun onAnswer(answer: ByteArray, rcode: Int) {
-                            if (rcode == 0 || answer.isNotEmpty()) {
-                                ctx.rawSuccess(answer)
-                            } else {
-                                ctx.errorCode(rcode)
-                            }
-                        }
-
-                        override fun onError(error: android.net.DnsResolver.DnsException) {
-                            val cause = error.cause
-                            if (cause is android.system.ErrnoException) {
-                                ctx.errnoCode(cause.errno)
-                            } else {
-                                Log.w(LOG_TAG, "DnsResolver rawQuery failed: ${error.message}")
-                                ctx.errnoCode(OsConstants.EIO)
-                            }
-                        }
-                    },
-                )
-            } catch (t: Throwable) {
-                Log.w(LOG_TAG, "DnsResolver rawQuery dispatch failed: ${t.message}")
-                ctx.errnoCode(OsConstants.EIO)
-            }
+            ctx.errnoCode(OsConstants.ENOSYS)
         }
 
         override fun lookup(ctx: ExchangeContext, network: String, domain: String) {
@@ -669,19 +618,13 @@ class LibboxVpnCoreBridge(
                 return
             }
             val underlying = connectivityManager?.let { AndroidNetworkHelper.findUnderlyingNetwork(it) }
+            if (underlying == null) {
+                Log.w(LOG_TAG, "localDNS lookup skipped for $cleanDomain: no underlying physical network")
+                ctx.errnoCode(OsConstants.ENETUNREACH)
+                return
+            }
             try {
-                val resolved = if (underlying != null) {
-                    try {
-                        underlying.getAllByName(cleanDomain)
-                    } catch (uhe: UnknownHostException) {
-                        throw uhe
-                    } catch (t: Throwable) {
-                        Log.w(LOG_TAG, "underlying DNS failed for $cleanDomain (${t.message}), falling back to system")
-                        InetAddress.getAllByName(cleanDomain)
-                    }
-                } else {
-                    InetAddress.getAllByName(cleanDomain)
-                }
+                val resolved = underlying.getAllByName(cleanDomain)
                 if (resolved.isEmpty()) {
                     ctx.errorCode(3)
                     return
