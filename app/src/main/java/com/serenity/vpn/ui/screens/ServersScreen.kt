@@ -115,17 +115,33 @@ fun ServersScreen(
     liveLatencies: Map<String, Int> = emptyMap(),
     pingProgress: Pair<Int, Int>? = null,
     liveLatenciesFlow: kotlinx.coroutines.flow.StateFlow<Map<String, Int>>? = null,
+    cachedLatenciesFlow: kotlinx.coroutines.flow.StateFlow<Map<String, Int>>? = null,
     pingProgressFlow: kotlinx.coroutines.flow.StateFlow<Pair<Int, Int>?>? = null,
     displaySettings: NodeDisplaySettings = NodeDisplaySettings(),
     coreSelectedNodeId: String? = null,
     isActiveTab: Boolean = true,
     ui: com.serenity.vpn.core.model.UiCustomizationSettings = com.serenity.vpn.core.model.UiCustomizationSettings(),
 ) {
-    val resolvedLiveLatencies = if (liveLatenciesFlow != null) {
+    val rawLiveLatencies = if (liveLatenciesFlow != null) {
         val collected by liveLatenciesFlow.collectAsState()
         collected
     } else {
         liveLatencies
+    }
+    val cachedLatencies = if (cachedLatenciesFlow != null) {
+        val collected by cachedLatenciesFlow.collectAsState()
+        collected
+    } else {
+        emptyMap()
+    }
+    val resolvedLiveLatencies = remember(rawLiveLatencies, cachedLatencies) {
+        if (cachedLatencies.isEmpty()) {
+            rawLiveLatencies
+        } else if (rawLiveLatencies.isEmpty()) {
+            cachedLatencies
+        } else {
+            cachedLatencies + rawLiveLatencies
+        }
     }
     val resolvedPingProgress = if (pingProgressFlow != null) {
         val collected by pingProgressFlow.collectAsState()
@@ -229,7 +245,7 @@ fun ServersScreen(
         if (isTestingLatency) frozenRankMap else Unit,
     ) {
         val healthy = groupNodes.filter { node ->
-            val ms = if (isTestingLatency) node.latencyMs else (resolvedLiveLatencies[node.nodeId] ?: node.latencyMs)
+            val ms = if (isTestingLatency) (cachedLatencies[node.nodeId] ?: node.latencyMs) else (resolvedLiveLatencies[node.nodeId] ?: node.latencyMs)
             isTestingLatency || ms == null || ms > 0 || node.nodeId == manualNodeId
         }
         val base = if (healthy.isNotEmpty() || groupNodes.isEmpty()) healthy else groupNodes
@@ -272,27 +288,27 @@ fun ServersScreen(
         }
     }
 
-    val autoBestNode = remember(sortedNodes, if (isTestingLatency) Unit else resolvedLiveLatencies, selectionMode, isTestingLatency) {
+    val autoBestNode = remember(groupNodes, if (isTestingLatency) Unit else resolvedLiveLatencies, selectionMode, isTestingLatency) {
         if (selectionMode == SelectionMode.AUTO_URLTEST) {
-            val fastest = sortedNodes
+            val fastest = groupNodes
                 .mapNotNull { n ->
-                    val ms = if (isTestingLatency) n.latencyMs else (resolvedLiveLatencies[n.nodeId] ?: n.latencyMs)
+                    val ms = if (isTestingLatency) (cachedLatencies[n.nodeId] ?: n.latencyMs) else (resolvedLiveLatencies[n.nodeId] ?: n.latencyMs)
                     if (ms != null && ms > 0) n to ms else null
                 }
                 .minByOrNull { it.second }
                 ?.first
-            fastest ?: sortedNodes.firstOrNull()
+            fastest ?: groupNodes.firstOrNull()
         } else {
             null
         }
     }
 
-    val selectedNode = remember(uniqueNodes, selectionMode, manualNodeId, coreSelectedNodeId, autoBestNode) {
+    val selectedNode = remember(uniqueNodes, groupNodes, selectionMode, manualNodeId, coreSelectedNodeId, autoBestNode) {
         if (selectionMode == SelectionMode.MANUAL && manualNodeId != null) {
             uniqueNodes.firstOrNull { it.nodeId == manualNodeId }
         } else {
             val connected = coreSelectedNodeId?.let { id ->
-                uniqueNodes.firstOrNull { it.nodeId == id }
+                groupNodes.firstOrNull { it.nodeId == id }
             }
             connected ?: autoBestNode
         }
@@ -372,7 +388,7 @@ fun ServersScreen(
     LaunchedEffect(activeGroupKey, groupNodes.size) {
         if (groupNodes.isNotEmpty() &&
             activeGroupKey !in autoPingedGroups &&
-            groupNodes.all { it.latencyMs == null } &&
+            groupNodes.all { (cachedLatencies[it.nodeId] ?: it.latencyMs) == null } &&
             !isTestingLatency
         ) {
             autoPingedGroups = autoPingedGroups + activeGroupKey

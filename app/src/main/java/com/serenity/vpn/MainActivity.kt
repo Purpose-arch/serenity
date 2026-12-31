@@ -386,8 +386,10 @@ private fun SerenityRoot(
         }
     }
 
-    val activeNode = remember(snapshot, networkKind, coreSelectedNodeId) {
-        stateHolder.activeNode(snapshot, currentNodeId = coreSelectedNodeId)
+    val cachedLatencies by stateHolder.latencyCache.latencies.collectAsState()
+    val liveLatencies by stateHolder.liveLatencies.collectAsState()
+    val activeNode = remember(snapshot, networkKind, coreSelectedNodeId, cachedLatencies, liveLatencies) {
+        stateHolder.activeNode(snapshot, live = liveLatencies, currentNodeId = coreSelectedNodeId, cached = cachedLatencies)
     }
     val activeCountryCode = remember(activeNode) {
         activeNode?.let { node ->
@@ -395,8 +397,8 @@ private fun SerenityRoot(
                 ?: com.serenity.vpn.core.subgroup.CountryDictionary.detectCountryCode(node.name)
         }
     }
-    val activeLatencyMs = remember(activeNode) {
-        activeNode?.let { stateHolder.effectiveLatency(it) }
+    val activeLatencyMs = remember(activeNode, cachedLatencies, liveLatencies) {
+        activeNode?.let { liveLatencies[it.nodeId] ?: cachedLatencies[it.nodeId] ?: it.latencyMs }
     }
 
     // Periodic latency check strictly while lifecycle is STARTED, screen is interactive, and scoped to the selected group.
@@ -454,8 +456,8 @@ private fun SerenityRoot(
         label = "RootHomeAccentColor",
     )
 
-    val activeNodeLabel = remember(snapshot, networkKind, coreSelectedNodeId) {
-        stateHolder.activeNodeLabel(snapshot, currentNodeId = coreSelectedNodeId)
+    val activeNodeLabel = remember(snapshot, networkKind, coreSelectedNodeId, cachedLatencies, liveLatencies) {
+        stateHolder.activeNodeLabel(snapshot, live = liveLatencies, currentNodeId = coreSelectedNodeId)
     }
     Box(
         modifier = Modifier
@@ -549,6 +551,7 @@ private fun SerenityRoot(
                                 manualNodeId = snapshot.manualNodeId,
                                 isTestingLatency = isTestingLatency,
                                 liveLatenciesFlow = stateHolder.liveLatencies,
+                                cachedLatenciesFlow = stateHolder.latencyCache.latencies,
                                 pingProgressFlow = stateHolder.pingProgress,
                                 displaySettings = snapshot.settings.display,
                                 onSetSelectionMode = stateHolder::setSelectionMode,

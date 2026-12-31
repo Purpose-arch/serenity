@@ -238,7 +238,7 @@ internal object SingBoxOutboundBuilder {
                     p["username"]?.takeIf { it.isNotBlank() }?.let { put("username", it) }
                     p["password"]?.takeIf { it.isNotBlank() }?.let { put("password", it) }
                 }
-                if (p["quic"] == "true" || p["quic"] == "1") {
+                if (p["quic"] == "true" || p["quic"] == "1" || p["naive_proto"].equals("quic", ignoreCase = true)) {
                     put("quic", true)
                 }
                 p["quic_congestion_control"]?.takeIf { it.isNotBlank() }?.let {

@@ -61,6 +61,7 @@ class SereneVpnService : VpnService() {
     }
     private val startGeneration = AtomicInteger(0)
     private val lastDelaysBroadcastElapsedMs = AtomicLong(0L)
+    private val lastBroadcastSelectedTag = java.util.concurrent.atomic.AtomicReference<String?>(null)
 
     @Volatile
     private var currentBypassPackages: List<String> = emptyList()
@@ -552,10 +553,15 @@ class SereneVpnService : VpnService() {
 
     private fun onLibboxOutboundStatus(selectedTag: String?, delaysByTag: Map<String, Int>) {
         if (!isRunning) return
+        val selectionChanged = !selectedTag.isNullOrBlank() && selectedTag != lastBroadcastSelectedTag.get()
         val now = SystemClock.elapsedRealtime()
         val prev = lastDelaysBroadcastElapsedMs.get()
-        if (prev > 0L && now - prev < 2_000L) return
-        if (!lastDelaysBroadcastElapsedMs.compareAndSet(prev, now)) return
+        if (!selectionChanged && prev > 0L && now - prev < 2_000L) return
+        if (!selectionChanged && !lastDelaysBroadcastElapsedMs.compareAndSet(prev, now)) return
+        if (selectionChanged) {
+            lastBroadcastSelectedTag.set(selectedTag)
+            lastDelaysBroadcastElapsedMs.set(now)
+        }
         VpnStateBroadcasts.broadcastDelays(this, selectedTag, delaysByTag, cachedNodeIdByTag)
     }
 
@@ -600,6 +606,7 @@ class SereneVpnService : VpnService() {
         isRunning = false
         connectedSinceMs = 0L
         lastNetworkHandle.set(-1L)
+        lastBroadcastSelectedTag.set(null)
         lastPingCheckElapsedMs = 0L
         if (hevActive) {
             runCatching { hevBridge.stop() }.onFailure { Log.w(LOG_TAG, "hevBridge.stop failed: ${it.message}") }

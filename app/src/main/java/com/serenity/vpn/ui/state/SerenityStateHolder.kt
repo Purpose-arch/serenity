@@ -90,6 +90,7 @@ class SerenityStateHolder(
     private var startVpnJob: Job? = null
     private var rulesRefreshJob: Job? = null
     private var tunnelRestartJob: Job? = null
+    private var selectionActionJob: Job? = null
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -294,6 +295,7 @@ class SerenityStateHolder(
         snap: SerenitySnapshot = snapshot.value,
         live: Map<String, Int> = _liveLatencies.value,
         currentNodeId: String? = _coreSelectedNodeId.value,
+        cached: Map<String, Int> = latencyCache.latencies.value,
     ): Node? {
         if (snap.nodes.isEmpty()) return null
         if (snap.globalSelectionMode == SelectionMode.MANUAL && snap.manualNodeId != null) {
@@ -301,10 +303,13 @@ class SerenityStateHolder(
         }
         val pool = activeGroupNodes(snap)
         if (pool.isEmpty()) return null
+        if (!currentNodeId.isNullOrBlank()) {
+            pool.firstOrNull { it.nodeId == currentNodeId }?.let { return it }
+        }
         return com.serenity.vpn.data.LibboxRealDelayTester.selectWithTolerance(
             currentNodeId = currentNodeId,
             candidates = pool,
-            latencyProvider = { effectiveLatency(it, live) },
+            latencyProvider = { live[it.nodeId] ?: cached[it.nodeId] ?: it.latencyMs },
         )
     }
 
@@ -388,9 +393,20 @@ class SerenityStateHolder(
     private fun buildConfigNodes(snap: SerenitySnapshot, evalNodes: List<Node>): List<Node> =
         SerenityVpnLauncher.buildConfigNodes(snap, evalNodes)
 
+    private fun resolveRunningTag(
+        nodeId: String,
+        snap: SerenitySnapshot,
+        evalNodes: List<Node>,
+        activeTag: String,
+    ): String? = SerenityVpnLauncher.resolveRunningTag(context.filesDir, nodeId, snap, evalNodes, activeTag)
+
     fun setSelectionMode(mode: SelectionMode) {
-        scope.launch {
+        selectionActionJob?.cancel()
+        selectionActionJob = scope.launch {
             store.update { it.copy(globalSelectionMode = mode) }
+            if (mode == SelectionMode.AUTO_URLTEST) {
+                _coreSelectedNodeId.value = null
+            }
             if (_vpnState.value == VpnState.CONNECTED) {
                 val snap = snapshot.value
                 val rule = activeRule(snap)
@@ -398,22 +414,26 @@ class SerenityStateHolder(
                 val evalNodes = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
                 val targetTag = if (mode == SelectionMode.MANUAL) {
                     snap.manualNodeId?.let { id ->
-                        SingBoxConfigGenerator.resolveOutboundTags(buildConfigNodes(snap, evalNodes), activeTag)[id]
+                        resolveRunningTag(id, snap, evalNodes, activeTag)
                     }
                 } else {
                     activeTag
                 }
                 if (!targetTag.isNullOrBlank()) {
-                    launch(Dispatchers.IO) {
-                        if (coreBridge.selectOutbound("proxy", targetTag).isFailure) {
-                            lifecycleLog.record("mode_fallback", "restart_for:$targetTag")
-                            kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
-                                startVpnService()
-                            }
-                        } else if (mode == SelectionMode.AUTO_URLTEST) {
-                            val ok = com.serenity.vpn.data.LibboxRealDelayTester.testActiveGroupIfConnected(activeTag)
-                            lifecycleLog.record("auto_mode_urltest", "$activeTag:${if (ok) "ok" else "skip"}")
+                    val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        coreBridge.selectOutbound("proxy", targetTag)
+                    }
+                    if (snapshot.value.globalSelectionMode != mode) return@launch
+                    if (result.isFailure) {
+                        lifecycleLog.record("mode_fallback", "restart_for:$targetTag")
+                        startVpnService()
+                    } else if (mode == SelectionMode.MANUAL && snap.manualNodeId != null) {
+                        _coreSelectedNodeId.value = snap.manualNodeId
+                    } else if (mode == SelectionMode.AUTO_URLTEST) {
+                        val ok = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            com.serenity.vpn.data.LibboxRealDelayTester.testActiveGroupIfConnected(activeTag)
                         }
+                        lifecycleLog.record("auto_mode_urltest", "$activeTag:${if (ok) "ok" else "skip"}")
                     }
                 } else {
                     startVpnService()
@@ -423,26 +443,28 @@ class SerenityStateHolder(
     }
 
     fun selectManualNode(nodeId: String) {
-        scope.launch {
+        selectionActionJob?.cancel()
+        selectionActionJob = scope.launch {
             val snap = snapshot.value
             val rule = activeRule(snap)
             val activeTag = rule?.id ?: "auto_all"
             val evalNodes = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
-            val safeTag = SingBoxConfigGenerator.resolveOutboundTags(buildConfigNodes(snap, evalNodes), activeTag)[nodeId]
+            val safeTag = resolveRunningTag(nodeId, snap, evalNodes, activeTag)
             store.update { it.copy(globalSelectionMode = SelectionMode.MANUAL, manualNodeId = nodeId) }
             if (_vpnState.value == VpnState.CONNECTED) {
                 if (!safeTag.isNullOrBlank()) {
-                    launch(Dispatchers.IO) {
-                        val res = coreBridge.selectOutbound("proxy", safeTag)
-                        if (res.isSuccess) {
-                            _coreSelectedNodeId.value = nodeId
-                            lifecycleLog.record("manual_select", safeTag)
-                        } else {
-                            lifecycleLog.record("select_fallback", "restart_for:$safeTag")
-                            kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
-                                startVpnService()
-                            }
-                        }
+                    val res = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        coreBridge.selectOutbound("proxy", safeTag)
+                    }
+                    if (snapshot.value.manualNodeId != nodeId || snapshot.value.globalSelectionMode != SelectionMode.MANUAL) {
+                        return@launch
+                    }
+                    if (res.isSuccess) {
+                        _coreSelectedNodeId.value = nodeId
+                        lifecycleLog.record("manual_select", safeTag)
+                    } else {
+                        lifecycleLog.record("select_fallback", "restart_for:$safeTag")
+                        startVpnService()
                     }
                 } else {
                     lifecycleLog.record("select_fallback", "missing_tag:$nodeId")
@@ -671,6 +693,7 @@ class SerenityStateHolder(
                 evalNodes = evalNodes,
                 label = notificationNodeLabel(currentSnap),
                 networkKind = _networkKind.value,
+                cachedLatencies = latencyCache.latencies.value,
             )
             if (started.isFailure) {
                 _vpnState.value = VpnState.ERROR
@@ -704,14 +727,6 @@ class SerenityStateHolder(
         }
     }
 
-    private fun countryCodeToEmojiFlag(countryCode: String?): String {
-        val code = countryCode?.trim()?.uppercase(java.util.Locale.ROOT) ?: return ""
-        if (code.length != 2 || !code[0].isLetter() || !code[1].isLetter()) return ""
-        val first = 0x1F1E6 + (code[0] - 'A')
-        val second = 0x1F1E6 + (code[1] - 'A')
-        return String(Character.toChars(first)) + String(Character.toChars(second))
-    }
-
     /**
      * Builds the foreground VPN notification subtitle using the server's country flag emoji
      * and the display-filtered title from [NodeDisplayFormatter] (never the raw unfiltered name).
@@ -721,30 +736,8 @@ class SerenityStateHolder(
         live: Map<String, Int> = _liveLatencies.value,
         currentNodeId: String? = _coreSelectedNodeId.value,
     ): String {
-        val ctx = loc()
         val chosen = activeNode(snap, live, currentNodeId = currentNodeId)
-        if (chosen != null) {
-            val formatted = com.serenity.vpn.core.subgroup.NodeDisplayFormatter.format(
-                chosen,
-                snap.settings.display,
-            )
-            val code = chosen.countryCode?.uppercase(java.util.Locale.ROOT)?.takeIf { it.isNotBlank() }
-                ?: com.serenity.vpn.core.subgroup.CountryDictionary.detectCountryCode(chosen.name)
-            val flag = countryCodeToEmojiFlag(code)
-            val title = formatted.title.ifBlank { chosen.name }
-            val ms = effectiveLatency(chosen, live)
-            val base = if (flag.isNotEmpty()) "$flag $title" else title
-            return if (ms != null && ms > 0) {
-                "$base · ${ctx.getString(R.string.servers_ms, ms)}"
-            } else {
-                base
-            }
-        }
-        return if (snap.nodes.isNotEmpty()) {
-            ctx.getString(R.string.status_auto_count, snap.nodes.size)
-        } else {
-            ctx.getString(R.string.status_no_subs)
-        }
+        return SerenityVpnLauncher.formatNotificationNodeLabel(loc(), snap, chosen, chosen?.let { effectiveLatency(it, live) })
     }
 
     fun activeNodeLabel(
@@ -752,27 +745,8 @@ class SerenityStateHolder(
         live: Map<String, Int> = _liveLatencies.value,
         currentNodeId: String? = _coreSelectedNodeId.value,
     ): String {
-        val ctx = loc()
         val chosen = activeNode(snap, live, currentNodeId = currentNodeId)
-        if (chosen != null) {
-            val ms = effectiveLatency(chosen, live)
-            val prefix = if (snap.globalSelectionMode == SelectionMode.MANUAL) {
-                chosen.name
-            } else {
-                val rule = activeRule(snap)
-                if (rule != null) "${rule.name} · ${chosen.name}" else chosen.name
-            }
-            return if (ms != null && ms > 0) {
-                "$prefix · ${ctx.getString(R.string.servers_ms, ms)}"
-            } else {
-                prefix
-            }
-        }
-        return if (snap.nodes.isNotEmpty()) {
-            ctx.getString(R.string.status_auto_count, snap.nodes.size)
-        } else {
-            ctx.getString(R.string.status_no_subs)
-        }
+        return SerenityVpnLauncher.formatActiveNodeLabel(loc(), snap, activeRule(snap)?.name, chosen, chosen?.let { effectiveLatency(it, live) })
     }
 
     companion object {

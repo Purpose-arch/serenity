@@ -33,6 +33,86 @@ internal object SerenityVpnLauncher {
             snap.nodes
         }
 
+    fun resolveRunningTag(
+        filesDir: File,
+        nodeId: String,
+        snap: SerenitySnapshot,
+        evalNodes: List<Node>,
+        activeTag: String,
+    ): String? {
+        val runningNodeIdByTag = com.serenity.vpn.vpn.VpnConfigHelper.readActiveBundle(filesDir)
+            ?.meta
+            ?.takeIf { it.activeGroupTag == activeTag }
+            ?.nodeIdByTag
+        if (!runningNodeIdByTag.isNullOrEmpty()) {
+            runningNodeIdByTag.entries.firstOrNull { it.value == nodeId }?.key?.let { return it }
+        }
+        return SingBoxConfigGenerator.resolveOutboundTags(buildConfigNodes(snap, evalNodes), activeTag)[nodeId]
+    }
+
+    fun countryCodeToEmojiFlag(countryCode: String?): String {
+        val code = countryCode?.trim()?.uppercase(java.util.Locale.ROOT) ?: return ""
+        if (code.length != 2 || !code[0].isLetter() || !code[1].isLetter()) return ""
+        val first = 0x1F1E6 + (code[0] - 'A')
+        val second = 0x1F1E6 + (code[1] - 'A')
+        return String(Character.toChars(first)) + String(Character.toChars(second))
+    }
+
+    fun formatNotificationNodeLabel(
+        ctx: Context,
+        snap: SerenitySnapshot,
+        chosen: Node?,
+        ms: Int?,
+    ): String {
+        if (chosen != null) {
+            val formatted = com.serenity.vpn.core.subgroup.NodeDisplayFormatter.format(
+                chosen,
+                snap.settings.display,
+            )
+            val code = chosen.countryCode?.uppercase(java.util.Locale.ROOT)?.takeIf { it.isNotBlank() }
+                ?: com.serenity.vpn.core.subgroup.CountryDictionary.detectCountryCode(chosen.name)
+            val flag = countryCodeToEmojiFlag(code)
+            val title = formatted.title.ifBlank { chosen.name }
+            val base = if (flag.isNotEmpty()) "$flag $title" else title
+            return if (ms != null && ms > 0) {
+                "$base · ${ctx.getString(com.serenity.vpn.R.string.servers_ms, ms)}"
+            } else {
+                base
+            }
+        }
+        return if (snap.nodes.isNotEmpty()) {
+            ctx.getString(com.serenity.vpn.R.string.status_auto_count, snap.nodes.size)
+        } else {
+            ctx.getString(com.serenity.vpn.R.string.status_no_subs)
+        }
+    }
+
+    fun formatActiveNodeLabel(
+        ctx: Context,
+        snap: SerenitySnapshot,
+        activeRuleName: String?,
+        chosen: Node?,
+        ms: Int?,
+    ): String {
+        if (chosen != null) {
+            val prefix = if (snap.globalSelectionMode == SelectionMode.MANUAL) {
+                chosen.name
+            } else {
+                if (activeRuleName != null) "$activeRuleName · ${chosen.name}" else chosen.name
+            }
+            return if (ms != null && ms > 0) {
+                "$prefix · ${ctx.getString(com.serenity.vpn.R.string.servers_ms, ms)}"
+            } else {
+                prefix
+            }
+        }
+        return if (snap.nodes.isNotEmpty()) {
+            ctx.getString(com.serenity.vpn.R.string.status_auto_count, snap.nodes.size)
+        } else {
+            ctx.getString(com.serenity.vpn.R.string.status_no_subs)
+        }
+    }
+
     suspend fun prepareAndStart(
         context: Context,
         store: SerenityStore,
@@ -41,6 +121,7 @@ internal object SerenityVpnLauncher {
         evalNodes: List<Node>,
         label: String,
         networkKind: NetworkKind = NetworkKind.OTHER,
+        cachedLatencies: Map<String, Int> = emptyMap(),
     ): Result<Unit> {
         val activeTag = rule?.id ?: "auto_all"
         val rulesDir = File(context.filesDir, "rules").absolutePath
@@ -67,11 +148,35 @@ internal object SerenityVpnLauncher {
         val tagByNodeId = SingBoxConfigGenerator.resolveOutboundTags(configNodes, activeTag)
         val nodeIdByTag = tagByNodeId.entries.associate { (id, tag) -> tag to id }
         val isSingBox115 = LibboxVersionPolicy.isSingBox115OrNewer(BuildConfig.LIBBOX_TAG)
+        val effectiveEvalNodes = if (cachedLatencies.isNotEmpty()) {
+            evalNodes.map { node ->
+                val cached = cachedLatencies[node.nodeId]
+                if (cached != null && cached > 0 && cached != node.latencyMs) {
+                    node.copy(latencyMs = cached)
+                } else {
+                    node
+                }
+            }
+        } else {
+            evalNodes
+        }
+        val effectiveAllNodes = if (cachedLatencies.isNotEmpty()) {
+            snap.nodes.map { node ->
+                val cached = cachedLatencies[node.nodeId]
+                if (cached != null && cached > 0 && cached != node.latencyMs) {
+                    node.copy(latencyMs = cached)
+                } else {
+                    node
+                }
+            }
+        } else {
+            snap.nodes
+        }
         val configJson = SingBoxConfigGenerator.generate(
             settings = effectiveSettings,
             activeGroupTag = activeTag,
-            activeGroupNodes = evalNodes,
-            allNodes = snap.nodes,
+            activeGroupNodes = effectiveEvalNodes,
+            allNodes = effectiveAllNodes,
             bypassPackages = snap.bypassPackages.toList(),
             localRulesDir = rulesDir,
             preferredDefaultTag = chosenManualTag,

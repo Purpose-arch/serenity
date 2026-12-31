@@ -116,16 +116,17 @@ internal fun createLibboxLogClientHandler(
     override fun writeDNSQuery(query: DnsQuery) = Unit
     override fun writeGroups(groups: OutboundGroupIterator) {
         runCatching {
-            var selectedTag: String? = null
+            var proxySelected: String? = null
+            val urltestSelectedByTag = LinkedHashMap<String, String>()
             val delays = LinkedHashMap<String, Int>()
             while (groups.hasNext()) {
                 val group = groups.next()
                 val groupTag = group.tag.orEmpty()
                 val sel = group.selected.orEmpty()
                 if (groupTag == "proxy" && sel.isNotBlank()) {
-                    selectedTag = sel
-                } else if (selectedTag == null && group.type == "urltest" && sel.isNotBlank()) {
-                    selectedTag = sel
+                    proxySelected = sel
+                } else if (group.type == "urltest" && groupTag.isNotBlank() && sel.isNotBlank()) {
+                    urltestSelectedByTag[groupTag] = sel
                 }
                 val items = group.items
                 while (items != null && items.hasNext()) {
@@ -136,6 +137,14 @@ internal fun createLibboxLogClientHandler(
                         delays[tag] = delay
                     }
                 }
+            }
+            // In AUTO_URLTEST mode, proxy.selected holds the urltest group tag (e.g. "auto_all"),
+            // so dereference it to the actual member node tag before broadcasting to the UI.
+            val selectedTag = when {
+                proxySelected != null && proxySelected in urltestSelectedByTag ->
+                    urltestSelectedByTag[proxySelected]
+                proxySelected != null -> proxySelected
+                else -> urltestSelectedByTag.values.firstOrNull()
             }
             if (selectedTag != null || delays.isNotEmpty()) {
                 onOutboundStatusUpdated(selectedTag, delays)

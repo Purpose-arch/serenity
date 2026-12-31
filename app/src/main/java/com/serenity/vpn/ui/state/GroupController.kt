@@ -51,7 +51,24 @@ internal class GroupController(
 
     fun pinGroup(groupId: String?) {
         scope.launch {
-            store.update { it.copy(pinnedGroupId = groupId) }
+            store.update { snap ->
+                if (groupId != null && snap.globalSelectionMode == com.serenity.vpn.core.model.SelectionMode.MANUAL && snap.manualNodeId != null) {
+                    val targetRule = snap.groups.firstOrNull { it.id == groupId }
+                    val targetNodes = if (targetRule != null) evaluateRule(targetRule, snap).matched else snap.nodes
+                    val stillInGroup = targetNodes.any { it.nodeId == snap.manualNodeId }
+                    if (!stillInGroup) {
+                        snap.copy(
+                            pinnedGroupId = groupId,
+                            globalSelectionMode = com.serenity.vpn.core.model.SelectionMode.AUTO_URLTEST,
+                            manualNodeId = null,
+                        )
+                    } else {
+                        snap.copy(pinnedGroupId = groupId)
+                    }
+                } else {
+                    snap.copy(pinnedGroupId = groupId)
+                }
+            }
             if (isConnected()) {
                 restartTunnel()
             }
@@ -60,6 +77,7 @@ internal class GroupController(
 
     fun saveGroup(rule: NodeGroupRule) {
         scope.launch {
+            val wasActive = activeRule(store.snapshot.value)?.id == rule.id
             store.update { snap ->
                 val resolved = DynamicGroupRefresher.rebuildRule(rule, snap.nodes)
                 val exists = snap.groups.any { it.id == resolved.id }
@@ -70,16 +88,23 @@ internal class GroupController(
                 }
                 snap.copy(groups = updated)
             }
+            if (isConnected() && wasActive) {
+                scheduleTunnelRestart()
+            }
         }
     }
 
     fun deleteGroup(groupId: String) {
         scope.launch {
+            val wasActive = activeRule(store.snapshot.value)?.id == groupId
             store.update { snap ->
                 snap.copy(
                     groups = snap.groups.filterNot { it.id == groupId },
                     pinnedGroupId = snap.pinnedGroupId?.takeIf { it != groupId },
                 )
+            }
+            if (isConnected() && wasActive) {
+                scheduleTunnelRestart()
             }
         }
     }
