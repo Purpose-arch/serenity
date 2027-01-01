@@ -37,7 +37,8 @@ object SingBoxConfigGenerator {
     const val URL_TEST_ENDPOINT = "https://www.gstatic.com/generate_204"
     const val DEFAULT_URL_TEST_INTERVAL = "5m"
     const val DEFAULT_URL_TEST_IDLE_TIMEOUT = "30m"
-    const val DEFAULT_URL_TEST_TOLERANCE_MS = 150
+    // Use 1ms (not 0): sing-box treats 0/empty tolerance as the 50ms default.
+    const val DEFAULT_URL_TEST_TOLERANCE_MS = 1
 
     /**
      * Deterministically maps each supported node's `nodeId` to a collision-free outbound tag.
@@ -233,7 +234,7 @@ object SingBoxConfigGenerator {
 
                 if (uniqueGroupTags.isNotEmpty()) {
                     val safeInterval = "${urlTestIntervalMinutes.coerceIn(1, 1440)}m"
-                    val safeTolerance = urlTestToleranceMs.coerceIn(10, 5000)
+                    val safeTolerance = urlTestToleranceMs.coerceIn(1, 5000)
                     addJsonObject {
                         put("type", "urltest")
                         put("tag", activeGroupTag)

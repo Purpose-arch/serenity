@@ -86,10 +86,13 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { /* Persistent notification works best when granted; VPN still runs either way. */ }
 
+    private val delaysBroadcastSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
     private val vpnStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 SereneVpnService.ACTION_DELAYS_UPDATED -> {
+                    val seq = delaysBroadcastSeq.incrementAndGet()
                     val selectedNodeId = intent.getStringExtra(SereneVpnService.EXTRA_SELECTED_NODE_ID)
                     val delaysJson = intent.getStringExtra(SereneVpnService.EXTRA_DELAYS_JSON)
                     if (!delaysJson.isNullOrBlank()) {
@@ -105,7 +108,8 @@ class MainActivity : ComponentActivity() {
                                 }
                                 map
                             }.getOrDefault(emptyMap())
-                            stateHolder.applyLibboxOutboundStatus(selectedNodeId, parsedDelays)
+                            val effectiveSelected = if (delaysBroadcastSeq.get() == seq) selectedNodeId else null
+                            stateHolder.applyLibboxOutboundStatus(effectiveSelected, parsedDelays)
                         }
                     } else {
                         stateHolder.applyLibboxOutboundStatus(selectedNodeId, emptyMap())

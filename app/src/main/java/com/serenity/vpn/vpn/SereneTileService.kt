@@ -79,9 +79,7 @@ class SereneTileService : TileService() {
                 updateTile(isActive = stillAlive, subtitleText = null, hasSubscriptions = true)
             }
         } else {
-            val startIntent = Intent(this, SereneVpnService::class.java).apply {
-                putExtra(SereneVpnService.EXTRA_ACTIVE_LABEL, locCtx.getString(R.string.mode_auto))
-            }
+            val startIntent = Intent(this, SereneVpnService::class.java)
             val started = runCatching {
                 ContextCompat.startForegroundService(this, startIntent)
             }.onFailure {

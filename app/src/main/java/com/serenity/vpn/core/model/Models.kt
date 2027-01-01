@@ -214,7 +214,7 @@ data class NodeGroupRule(
     val networkScope: NetworkScope = NetworkScope.ALL,
     val selectionMode: SelectionMode = SelectionMode.AUTO_URLTEST,
     val urlTestIntervalMinutes: Int = 5,
-    val urlTestToleranceMs: Int = 150,
+    val urlTestToleranceMs: Int = 1,
     val include: GroupFilter = GroupFilter(),
     val exclude: GroupFilter = GroupFilter(),
     val manualNodeId: String? = null,

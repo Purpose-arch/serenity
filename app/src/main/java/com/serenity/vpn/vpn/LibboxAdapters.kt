@@ -34,6 +34,16 @@ internal object LibboxCommandHelper {
             runCatching { client.disconnect() }
         }
     }
+
+    /** Switches a selector without tearing down connections or DNS cache (used on tunnel start). */
+    fun selectOutboundSilent(groupTag: String, outboundTag: String): Result<Unit> = runCatching {
+        val client = Libbox.newStandaloneCommandClient()
+        try {
+            client.selectOutbound(groupTag, outboundTag)
+        } finally {
+            runCatching { client.disconnect() }
+        }
+    }
 }
 
 /**

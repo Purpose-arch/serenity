@@ -68,6 +68,7 @@ class SereneVpnService : VpnService() {
 
     @Volatile
     private var cachedNodeIdByTag: Map<String, String> = emptyMap()
+    private val pendingOutboundStatus = java.util.concurrent.atomic.AtomicReference<Pair<String?, Map<String, Int>>?>(null)
     private val hevBridge by lazy { HevSocks5TunnelBridge() }
     @Volatile
     private var hevActive: Boolean = false
@@ -246,7 +247,7 @@ class SereneVpnService : VpnService() {
                 else -> readPersistedBypassPackages().takeIf { it.isNotEmpty() } ?: intentBypass
             }
             val metaLabel = persistedMeta?.activeLabel
-            if (activeLabel.isBlank() && !metaLabel.isNullOrBlank()) {
+            if (!metaLabel.isNullOrBlank()) {
                 activeLabel = metaLabel
             }
             currentBypassPackages = bypass
@@ -259,11 +260,12 @@ class SereneVpnService : VpnService() {
             val configSummary = inspectConfig(configJson)
             if (configJson.isBlank() || !configSummary.hasProxyOutbounds) {
                 lifecycleLog.record("CONFIG_EMPTY")
+                if (isRunning) stopTunnel(broadcast = false)
                 VpnKeepAlive.setDesiredConnected(this, false)
                 VpnKeepAlive.cancelWatchdog(this)
                 VpnNotificationBuilder.showErrorNotification(this, locCtx, locCtx.getString(R.string.status_no_subs))
                 broadcastState(STATE_ERROR, error = locCtx.getString(R.string.vpn_error_empty_config))
-                if (!isRunning && startGeneration.get() == gen) {
+                if (startGeneration.get() == gen) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelfResult(startId)
                 }
@@ -276,11 +278,12 @@ class SereneVpnService : VpnService() {
                 val errMsg = preflight.exceptionOrNull()?.message ?: locCtx.getString(R.string.vpn_error_invalid_config)
                 lifecycleLog.record("CONFIG_INVALID", errMsg)
                 crashBreaker.recordFailure()
+                if (isRunning) stopTunnel(broadcast = false)
                 VpnKeepAlive.setDesiredConnected(this, false)
                 VpnKeepAlive.cancelWatchdog(this)
                 VpnNotificationBuilder.showErrorNotification(this, locCtx, errMsg)
                 broadcastState(STATE_ERROR, error = errMsg)
-                if (!isRunning && startGeneration.get() == gen) {
+                if (startGeneration.get() == gen) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelfResult(startId)
                 }
@@ -330,6 +333,13 @@ class SereneVpnService : VpnService() {
                 return
             }
 
+            // Override any stale selection restored from cache.db so AUTO/MANUAL mode always matches the UI.
+            val desiredProxyDefault = configSummary.proxyDefaultTag
+            if (!desiredProxyDefault.isNullOrBlank()) {
+                LibboxCommandHelper.selectOutboundSilent("proxy", desiredProxyDefault)
+                    .onFailure { Log.w(LOG_TAG, "initial selector sync failed for $desiredProxyDefault: ${it.message}") }
+            }
+
             isRunning = true
             connectedSinceMs = System.currentTimeMillis()
             lastPingCheckElapsedMs = SystemClock.elapsedRealtime()
@@ -345,6 +355,9 @@ class SereneVpnService : VpnService() {
                 isConnected = true,
             )
             broadcastState(STATE_CONNECTED)
+            pendingOutboundStatus.getAndSet(null)?.let { (sel, delays) ->
+                onLibboxOutboundStatus(sel, delays)
+            }
         } catch (t: Throwable) {
             if (t is Error) throw t
             if (startGeneration.get() != gen) return
@@ -369,7 +382,11 @@ class SereneVpnService : VpnService() {
         }
     }
 
-    private data class ConfigSummary(val hasProxyOutbounds: Boolean, val mtu: Int)
+    private data class ConfigSummary(
+        val hasProxyOutbounds: Boolean,
+        val mtu: Int,
+        val proxyDefaultTag: String? = null,
+    )
 
     private fun injectStrictPrivateDnsBypass(configJson: String): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return configJson
@@ -419,13 +436,17 @@ class SereneVpnService : VpnService() {
         return runCatching {
             val root = JSONObject(configJson)
             var hasProxy = false
+            var proxyDefaultTag: String? = null
             val outbounds = root.optJSONArray("outbounds")
             if (outbounds != null) {
                 for (i in 0 until outbounds.length()) {
-                    val type = outbounds.optJSONObject(i)?.optString("type") ?: continue
+                    val ob = outbounds.optJSONObject(i) ?: continue
+                    val type = ob.optString("type")
+                    if (type == "selector" && ob.optString("tag") == "proxy") {
+                        proxyDefaultTag = ob.optString("default").takeIf { it.isNotBlank() }
+                    }
                     if (type !in NON_PROXY_OUTBOUND_TYPES) {
                         hasProxy = true
-                        break
                     }
                 }
             }
@@ -440,7 +461,7 @@ class SereneVpnService : VpnService() {
                     }
                 }
             }
-            ConfigSummary(hasProxyOutbounds = hasProxy, mtu = mtu)
+            ConfigSummary(hasProxyOutbounds = hasProxy, mtu = mtu, proxyDefaultTag = proxyDefaultTag)
         }.getOrDefault(ConfigSummary(hasProxyOutbounds = false, mtu = 1400))
     }
 
@@ -552,7 +573,10 @@ class SereneVpnService : VpnService() {
     }.getOrDefault(emptyList())
 
     private fun onLibboxOutboundStatus(selectedTag: String?, delaysByTag: Map<String, Int>) {
-        if (!isRunning) return
+        if (!isRunning) {
+            pendingOutboundStatus.set(selectedTag to delaysByTag)
+            return
+        }
         val selectionChanged = !selectedTag.isNullOrBlank() && selectedTag != lastBroadcastSelectedTag.get()
         val now = SystemClock.elapsedRealtime()
         val prev = lastDelaysBroadcastElapsedMs.get()
@@ -607,6 +631,8 @@ class SereneVpnService : VpnService() {
         connectedSinceMs = 0L
         lastNetworkHandle.set(-1L)
         lastBroadcastSelectedTag.set(null)
+        lastDelaysBroadcastElapsedMs.set(0L)
+        pendingOutboundStatus.set(null)
         lastPingCheckElapsedMs = 0L
         if (hevActive) {
             runCatching { hevBridge.stop() }.onFailure { Log.w(LOG_TAG, "hevBridge.stop failed: ${it.message}") }

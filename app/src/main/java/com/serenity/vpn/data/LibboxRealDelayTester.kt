@@ -53,5 +53,5 @@ object LibboxRealDelayTester {
         return fastest.first
     }
 
-    const val DEFAULT_TOLERANCE_MS = 60
+    const val DEFAULT_TOLERANCE_MS = 0
 }

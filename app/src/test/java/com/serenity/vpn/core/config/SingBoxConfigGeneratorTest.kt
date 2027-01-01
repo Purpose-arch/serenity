@@ -48,7 +48,7 @@ class SingBoxConfigGeneratorTest {
         assertFalse(json.contains("\"store_rdrc\""))
         assertTrue(json.contains("\"store_fakeip\":true"))
         assertTrue(json.contains("\"idle_timeout\":\"30m\""))
-        assertTrue(json.contains("\"tolerance\":150"))
+        assertTrue(json.contains("\"tolerance\":1"))
         assertTrue(json.contains("\"protocol\":\"quic\",\"action\":\"reject\""))
         assertTrue(json.contains("\"inet6_range\":\"2001:2::/48\""))
         assertTrue(json.contains("\"fingerprint\":\"firefox\""))

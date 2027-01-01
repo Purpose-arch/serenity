@@ -106,7 +106,7 @@ class SerenityStateHolder(
         scope = scope,
         store = store,
         networkKind = { _networkKind.value },
-        isConnected = { _vpnState.value == VpnState.CONNECTED },
+        isConnected = { _vpnState.value == VpnState.CONNECTED || _vpnState.value == VpnState.CONNECTING },
         restartTunnel = ::startVpnService,
         scheduleTunnelRestart = ::scheduleDebouncedTunnelRestart,
         setStatusBanner = { _statusBanner.value = it },
@@ -211,6 +211,9 @@ class SerenityStateHolder(
         selectedNodeId: String?,
         delaysByNodeId: Map<String, Int>,
     ) {
+        if (_vpnState.value == VpnState.DISCONNECTED || _vpnState.value == VpnState.DISCONNECTING) {
+            return
+        }
         if (!selectedNodeId.isNullOrBlank()) {
             _coreSelectedNodeId.value = selectedNodeId
         }
@@ -403,7 +406,18 @@ class SerenityStateHolder(
     fun setSelectionMode(mode: SelectionMode) {
         selectionActionJob?.cancel()
         selectionActionJob = scope.launch {
-            store.update { it.copy(globalSelectionMode = mode) }
+            val prevSnap = snapshot.value
+            val fallbackManualId = if (mode == SelectionMode.MANUAL && prevSnap.manualNodeId == null) {
+                _coreSelectedNodeId.value ?: activeNode(prevSnap)?.nodeId
+            } else {
+                prevSnap.manualNodeId
+            }
+            store.update {
+                it.copy(
+                    globalSelectionMode = mode,
+                    manualNodeId = if (mode == SelectionMode.MANUAL) fallbackManualId else it.manualNodeId,
+                )
+            }
             if (mode == SelectionMode.AUTO_URLTEST) {
                 _coreSelectedNodeId.value = null
             }
@@ -412,8 +426,9 @@ class SerenityStateHolder(
                 val rule = activeRule(snap)
                 val activeTag = rule?.id ?: "auto_all"
                 val evalNodes = if (rule != null) evaluateRule(rule, snap).matched else snap.nodes
+                val effectiveManualId = snap.manualNodeId ?: fallbackManualId
                 val targetTag = if (mode == SelectionMode.MANUAL) {
-                    snap.manualNodeId?.let { id ->
+                    effectiveManualId?.let { id ->
                         resolveRunningTag(id, snap, evalNodes, activeTag)
                     }
                 } else {
@@ -427,8 +442,8 @@ class SerenityStateHolder(
                     if (result.isFailure) {
                         lifecycleLog.record("mode_fallback", "restart_for:$targetTag")
                         startVpnService()
-                    } else if (mode == SelectionMode.MANUAL && snap.manualNodeId != null) {
-                        _coreSelectedNodeId.value = snap.manualNodeId
+                    } else if (mode == SelectionMode.MANUAL && effectiveManualId != null) {
+                        _coreSelectedNodeId.value = effectiveManualId
                     } else if (mode == SelectionMode.AUTO_URLTEST) {
                         val ok = kotlinx.coroutines.withContext(Dispatchers.IO) {
                             com.serenity.vpn.data.LibboxRealDelayTester.testActiveGroupIfConnected(activeTag)
@@ -680,10 +695,16 @@ class SerenityStateHolder(
         }
         startVpnJob?.cancel()
         rulesRefreshJob?.cancel()
+        selectionActionJob?.cancel()
+        tunnelRestartJob?.cancel()
+        networkRuleSwitchJob?.cancel()
         startVpnJob = scope.launch {
             val currentSnap = snapshot.value
             val rule = activeRule(currentSnap)
             val evalNodes = if (rule != null) evaluateRule(rule, currentSnap).matched else currentSnap.nodes
+            if (currentSnap.globalSelectionMode == SelectionMode.AUTO_URLTEST) {
+                _coreSelectedNodeId.value = null
+            }
             _vpnState.value = VpnState.CONNECTING
             val started = SerenityVpnLauncher.prepareAndStart(
                 context = context,
@@ -719,6 +740,7 @@ class SerenityStateHolder(
     fun stopVpnService() {
         startVpnJob?.cancel()
         rulesRefreshJob?.cancel()
+        selectionActionJob?.cancel()
         tunnelRestartJob?.cancel()
         networkRuleSwitchJob?.cancel()
         _vpnState.value = VpnState.DISCONNECTING

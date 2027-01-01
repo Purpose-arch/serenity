@@ -45,7 +45,7 @@ internal object SerenityVpnLauncher {
             ?.takeIf { it.activeGroupTag == activeTag }
             ?.nodeIdByTag
         if (!runningNodeIdByTag.isNullOrEmpty()) {
-            runningNodeIdByTag.entries.firstOrNull { it.value == nodeId }?.key?.let { return it }
+            return runningNodeIdByTag.entries.firstOrNull { it.value == nodeId }?.key
         }
         return SingBoxConfigGenerator.resolveOutboundTags(buildConfigNodes(snap, evalNodes), activeTag)[nodeId]
     }
