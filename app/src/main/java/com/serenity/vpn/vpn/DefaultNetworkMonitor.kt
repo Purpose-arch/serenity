@@ -44,8 +44,11 @@ class DefaultNetworkMonitor(
     }
 
     fun start() {
-        if (registered.get()) return
-        val manager = cm ?: return
+        if (!registered.compareAndSet(false, true)) return
+        val manager = cm ?: run {
+            registered.set(false)
+            return
+        }
         val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
@@ -55,9 +58,8 @@ class DefaultNetworkMonitor(
         }.isSuccess || runCatching {
             manager.registerDefaultNetworkCallback(callback)
         }.isSuccess
-        if (!ok) return
-        if (!registered.compareAndSet(false, true)) {
-            runCatching { manager.unregisterNetworkCallback(callback) }
+        if (!ok) {
+            registered.set(false)
             return
         }
         refresh()

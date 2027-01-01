@@ -286,10 +286,13 @@ internal class SubscriptionController(
                     if (retainedIds.isNotEmpty()) onRetainNodeIds(retainedIds)
                 }
                 setStatusBanner(
-                    if (succeeded.isEmpty() && failedCount > 0) {
-                        loc().getString(R.string.banner_refresh_error, "$failedCount")
-                    } else {
-                        loc().getString(R.string.banner_refresh_done, updatedTotal)
+                    when {
+                        succeeded.isEmpty() && failedCount > 0 ->
+                            loc().getString(R.string.banner_refresh_error, "$failedCount")
+                        failedCount > 0 ->
+                            "${loc().getString(R.string.banner_refresh_done, updatedTotal)} · ${loc().getString(R.string.banner_refresh_error, "$failedCount")}"
+                        else ->
+                            loc().getString(R.string.banner_refresh_done, updatedTotal)
                     },
                 )
                 lifecycleLog.record("sub_refresh_all", "nodes=$updatedTotal failed=$failedCount")

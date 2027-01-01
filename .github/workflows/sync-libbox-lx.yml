@@ -343,24 +343,17 @@ jobs:
           fi
           python3 scripts/check_16kb_alignment.py "$APK"
 
-      - name: Promote new libbox.aar (publish release + update libbox.lock.json)
+      - name: Promote new libbox.aar (upload Actions artifact + update libbox.lock.json)
         id: promote
         if: steps.check.outputs.should_build == 'true' && steps.verify_app.outcome == 'success'
-        uses: softprops/action-gh-release@v2
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ steps.check.outputs.release_tag }}
-          name: "libbox slim 16 KB (${{ steps.check.outputs.target_tag }})"
-          body: |
-            Automated slim `arm64-v8a` 16 KB-aligned build of `Leadaxe/sing-box-lx` (`${{ steps.check.outputs.target_tag }}`).
-
-            - SHA-256: `${{ steps.build_aar.outputs.new_sha256 }}`
-            - Previous working tag: `${{ steps.check.outputs.current_tag }}`
-            - Verification passed: `testDebugUnitTest`, `lintDebug`, `assembleRelease`, 16 KB ELF alignment.
-          prerelease: ${{ contains(steps.check.outputs.target_tag, 'rc') || contains(steps.check.outputs.target_tag, 'beta') || contains(steps.check.outputs.target_tag, 'alpha') }}
-          make_latest: "false"
-          files: |
+          name: ${{ steps.check.outputs.release_tag }}
+          path: |
             ${{ runner.temp }}/dist/${{ steps.check.outputs.asset_name }}
             ${{ runner.temp }}/dist/SHA256SUMS.txt
+          retention-days: 90
+          if-no-files-found: error
 
       - name: Commit updated libbox.lock.json
         if: steps.check.outputs.should_build == 'true' && steps.promote.outcome == 'success'
@@ -378,7 +371,17 @@ jobs:
           echo "### Updated libbox.aar to \`${{ steps.check.outputs.target_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Previous (rollback target): \`${{ steps.check.outputs.current_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- SHA-256: \`${{ steps.build_aar.outputs.new_sha256 }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Release: \`${{ steps.check.outputs.release_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Actions artifact: \`${{ steps.check.outputs.release_tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove legacy libbox entries from GitHub Releases
+        if: steps.check.outputs.should_build == 'true' && steps.promote.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for REL_TAG in $(gh release list --limit 100 --json tagName --jq '.[] | select(.tagName | startswith("libbox-")) | .tagName' 2>/dev/null || true); do
+            echo "Removing legacy libbox release: ${REL_TAG}"
+            gh release delete "${REL_TAG}" --yes --cleanup-tag || true
+          done
 
       - name: Rollback lockfile & keep previous working libbox.aar on failure
         if: >

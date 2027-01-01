@@ -76,4 +76,10 @@ class ClashApiSocketClientTest {
         val chunked = "${bytes.size.toString(16)}\r\n$payload\r\n0\r\n\r\n"
         assertEquals(payload, ClashApiSocketClient.decodeChunkedBody(chunked))
     }
+
+    @Test
+    fun rejectsTruncatedOrMalformedChunkedHttpBody() {
+        assertEquals(null, ClashApiSocketClient.decodeChunkedBytesOrNull("5\r\nhello\r\n".toByteArray(Charsets.UTF_8)))
+        assertEquals(null, ClashApiSocketClient.decodeChunkedBytesOrNull("5\r\nhello0\r\n\r\n".toByteArray(Charsets.UTF_8)))
+    }
 }

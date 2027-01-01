@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build-and-test:
@@ -36,7 +37,24 @@ jobs:
           ASSET_NAME="$(python3 -c 'import json; print(json.load(open("libbox.lock.json", encoding="utf-8"))["asset_name"])')"
           EXPECTED_SHA="$(python3 -c 'import json; print(json.load(open("libbox.lock.json", encoding="utf-8"))["sha256"])')"
           echo "Using Leadaxe/sing-box-lx ${LIBBOX_TAG} (${ASSET_NAME})"
-          gh release download "${RELEASE_TAG}" --pattern "${ASSET_NAME}" --output app/libs/libbox.aar --clobber
+          DOWNLOADED=0
+          TMP_ART="$(mktemp -d)"
+          for RUN_ID in $(gh run list --workflow=sync-libbox-lx.yml --status success --limit 10 --json databaseId --jq '.[].databaseId' 2>/dev/null || true); do
+            rm -rf "${TMP_ART}/dl"
+            if gh run download "${RUN_ID}" --name "${RELEASE_TAG}" --dir "${TMP_ART}/dl" >/dev/null 2>&1; then
+              FOUND="$(find "${TMP_ART}/dl" -maxdepth 2 -name "${ASSET_NAME}" -o -name 'libbox*.aar' | head -n 1 || true)"
+              if [ -n "${FOUND}" ] && echo "${EXPECTED_SHA}  ${FOUND}" | sha256sum -c - >/dev/null 2>&1; then
+                cp "${FOUND}" app/libs/libbox.aar
+                DOWNLOADED=1
+                echo "Downloaded verified libbox.aar from Actions artifact (run ${RUN_ID})"
+                break
+              fi
+            fi
+          done
+          rm -rf "${TMP_ART}"
+          if [ "${DOWNLOADED}" -eq 0 ]; then
+            gh release download "${RELEASE_TAG}" --pattern "${ASSET_NAME}" --output app/libs/libbox.aar --clobber
+          fi
           echo "${EXPECTED_SHA}  app/libs/libbox.aar" | sha256sum -c -
 
       - name: Check 16 KB ELF alignment

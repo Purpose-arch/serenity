@@ -128,7 +128,89 @@ if [[ -n "$TRACKED_KS" || -n "$UNTRACKED_KS" ]]; then
   exit 1
 fi
 
-# 3.2. Обязательный прогон unit-тестов перед релизом
+# 3.2. Проверка SHA-256 libbox.aar по libbox.lock.json и автоподгрузка при расхождении
+sync_libbox_if_needed() {
+  local lock_file="libbox.lock.json"
+  local target_aar="app/libs/libbox.aar"
+  [[ -f "$lock_file" ]] || return 0
+
+  local expected_sha release_tag asset_name
+  read -r expected_sha release_tag asset_name < <(python3 -c '
+import json
+lock = json.load(open("libbox.lock.json", encoding="utf-8"))
+print(lock.get("sha256", "").strip(), lock.get("release_tag", "").strip(), lock.get("asset_name", "").strip())
+')
+  [[ -n "$expected_sha" ]] || return 0
+
+  calc_sha() {
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "$1" | awk '{print $1}'
+    else
+      shasum -a 256 "$1" | awk '{print $1}'
+    fi
+  }
+
+  local actual_sha=""
+  if [[ -f "$target_aar" ]]; then
+    actual_sha="$(calc_sha "$target_aar")"
+  fi
+  if [[ "$actual_sha" == "$expected_sha" ]]; then
+    return 0
+  fi
+
+  echo "libbox.aar SHA-256 не совпадает (ожидается ${expected_sha}, локально ${actual_sha:-отсутствует})."
+  echo "Подтягиваю ${asset_name} (${release_tag})..."
+
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "Ошибка: gh CLI не установлен; невозможно автоматически скачать libbox.aar."
+    exit 1
+  fi
+
+  mkdir -p app/libs
+  local tmp_dir tmp_aar downloaded=0
+  tmp_dir=$(mktemp -d)
+  tmp_aar="${tmp_dir}/libbox.aar"
+
+  # 1. Ищем свежий артефакт в Actions (sync-libbox-lx.yml), чтобы не светить libbox в Releases
+  local run_id
+  for run_id in $(gh run list --workflow=sync-libbox-lx.yml --status success --limit 10 --json databaseId --jq '.[].databaseId' 2>/dev/null || true); do
+    if gh run download "$run_id" --name "$release_tag" --dir "$tmp_dir/art" >/dev/null 2>&1; then
+      local found_aar
+      found_aar=$(find "$tmp_dir/art" -maxdepth 2 -name "$asset_name" -o -name 'libbox*.aar' | head -n 1 || true)
+      if [[ -n "$found_aar" && -f "$found_aar" && "$(calc_sha "$found_aar")" == "$expected_sha" ]]; then
+        cp "$found_aar" "$tmp_aar"
+        downloaded=1
+        echo "Загружено из Actions artifact (run ${run_id})."
+        break
+      fi
+    fi
+    rm -rf "$tmp_dir/art"
+  done
+
+  # 2. Fallback на существующий GitHub Release (для уже закреплённых старых тегов)
+  if [[ "$downloaded" -eq 0 ]]; then
+    if gh release download "$release_tag" --pattern "$asset_name" --output "$tmp_aar" --clobber >/dev/null 2>&1; then
+      if [[ "$(calc_sha "$tmp_aar")" == "$expected_sha" ]]; then
+        downloaded=1
+        echo "Загружено из GitHub Release (${release_tag})."
+      fi
+    fi
+  fi
+
+  if [[ "$downloaded" -ne 1 ]]; then
+    rm -rf "$tmp_dir"
+    echo "Ошибка: не удалось скачать libbox.aar с SHA-256 ${expected_sha}."
+    exit 1
+  fi
+
+  mv "$tmp_aar" "$target_aar"
+  rm -rf "$tmp_dir"
+  echo "libbox.aar обновлён и проверен (SHA-256 OK)."
+}
+
+sync_libbox_if_needed
+
+# 3.3. Обязательный прогон unit-тестов перед релизом
 if [[ -z "${JAVA_HOME:-}" && -d "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home" ]]; then
   export JAVA_HOME="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
 fi
@@ -151,9 +233,15 @@ fi
 
 git commit -m "${MESSAGE} (${TAG})"
 COMMITTED=1
-git tag -a "$TAG" -m "${TAG}: ${MESSAGE}"
 
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
+echo "Подтягиваю свежие изменения из origin/${BRANCH} (rebase)..."
+if ! git pull --rebase origin "$BRANCH"; then
+  echo "Ошибка: конфликт при git pull --rebase origin ${BRANCH}. Разрешите конфликт вручную, затем поставьте тег ${TAG} и выполните push."
+  exit 1
+fi
+
+git tag -a "$TAG" -m "${TAG}: ${MESSAGE}"
 git push origin "$BRANCH"
 git push origin "$TAG"
 

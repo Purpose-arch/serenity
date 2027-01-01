@@ -163,11 +163,12 @@ object ClashApiSocketClient {
             if (dataEnd > raw.size) return null
             out.write(raw, dataStart, chunkSize)
             pos = dataEnd
-            if (pos + CRLF.size <= raw.size && raw[pos] == '\r'.code.toByte() && raw[pos + 1] == '\n'.code.toByte()) {
-                pos += CRLF.size
+            if (pos + CRLF.size > raw.size || raw[pos] != '\r'.code.toByte() || raw[pos + 1] != '\n'.code.toByte()) {
+                return null
             }
+            pos += CRLF.size
         }
-        return out.toByteArray()
+        return null
     }
 
     private fun indexOfBytes(haystack: ByteArray, needle: ByteArray, start: Int = 0): Int {
